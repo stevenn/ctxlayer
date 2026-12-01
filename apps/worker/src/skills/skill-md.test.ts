@@ -41,6 +41,15 @@ describe('renderSkillMd', () => {
     expect(out).toContain('description: "ratio a:b matters"')
   })
 
+  it.each(['42', 'true', '- starts like a list', '[flow]', 'trailing space ', "'quoted'", ''])(
+    'quotes %j, which YAML would not read back as the same string',
+    (description) => {
+      expect(renderSkillMd(entry({ description }))).toContain(
+        `description: ${JSON.stringify(description)}\n`
+      )
+    }
+  )
+
   it('forces LF line endings only when opts.forceLf', () => {
     const crlf = entry({ bodyMd: 'line1\r\nline2' })
     expect(renderSkillMd(crlf)).toContain('line1\r\nline2')

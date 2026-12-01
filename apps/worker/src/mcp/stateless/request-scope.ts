@@ -38,6 +38,9 @@ export function requestScope(request: Request | undefined): RequestScope {
   }
   if (method.startsWith('tools/')) return { family: 'tools', method, toolName: null }
   if (method.startsWith('prompts/')) return { family: 'prompts', method, toolName: null }
-  if (method.startsWith('resources/')) return { family: 'resources', method, toolName: null }
+  // `skills/*` (the Skills extension) is served from the resource surface.
+  if (method.startsWith('resources/') || method.startsWith('skills/')) {
+    return { family: 'resources', method, toolName: null }
+  }
   return { family: 'all', method, toolName: null }
 }

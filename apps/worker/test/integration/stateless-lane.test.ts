@@ -1,6 +1,7 @@
 import { env } from 'cloudflare:test'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { Client, StreamableHTTPClientTransport } from '@modelcontextprotocol/client'
+import { SkillsClient } from '@modelcontextprotocol/client/ext/skills'
 import type { Env as WorkerEnv, McpProps } from '../../src/env'
 import { mcpLaneRouter, type LaneHandler } from '../../src/mcp/stateless/handler'
 import { HINT_REARM_SECONDS } from '../../src/mcp/stateless/upstream-tools'
@@ -403,7 +404,7 @@ describe('prompts + resources', () => {
       expect.arrayContaining([
         'mcp://ctxlayer/docs/{id}',
         'mcp://ctxlayer/skills/{slug}',
-        'skill://{slug}/SKILL.md'
+        'skill://{+path}'
       ])
     )
   })
@@ -412,6 +413,125 @@ describe('prompts + resources', () => {
     const client = await connect()
     const res = await client.readResource({ uri: 'mcp://ctxlayer/docs/nope' })
     expect((res.contents[0] as { text: string }).text).toBe('doc not found: nope')
+  })
+})
+
+describe('skills extension', () => {
+  beforeEach(async () => {
+    await testEnv.DB.batch([
+      testEnv.DB.prepare(
+        `INSERT INTO skills (id, slug, title, description, status, visibility, created_by, created_at, updated_at)
+         VALUES ('sk-1', 'sk-open-playbook', 'Open Playbook', 'Use when: opening things', 'published', 'org', 'u-alice', 0, 0),
+                ('sk-2', 'sk-private-draft', 'Draft', 'not yet', 'draft', 'private', 'u-alice', 0, 0),
+                ('sk-3', 'Old_Slug', 'Grandfathered', 'still served by get_skill', 'published', 'org', 'u-alice', 0, 0)`
+      ),
+      testEnv.DB.prepare(
+        `INSERT INTO skill_attachments (skill_id, upstream_id, tool_name, created_at, created_by)
+         VALUES ('sk-1', 'ups-open', '', 0, 'u-alice'), ('sk-3', 'ups-open', '', 0, 'u-alice')`
+      )
+    ])
+  })
+
+  it('declares the extension on discover', async () => {
+    const client = await connect()
+    expect(new SkillsClient(client).supported).toBe(true)
+  })
+
+  it('lists published skills with a manifest the served bytes verify against', async () => {
+    const skills = new SkillsClient(await connect())
+    const listing = await skills.list()
+    expect(listing.skills.map((s) => s.uri)).toEqual(['skill://sk-open-playbook/SKILL.md'])
+    // The description names the upstream the skill is attached to.
+    expect(listing.skills[0]!.frontmatter).toEqual({
+      name: 'sk-open-playbook',
+      description: 'Use when: opening things. Load before calling `up-open__*` tools.'
+    })
+    // `read` checks size, digest and frontmatter against the entry.
+    const file = await skills.read(listing.skills[0]!)
+    expect(file.verified).toBe(true)
+    expect(usage.at(-1)).toMatchObject({ tool: 'skills/read', status: 'ok', lane: 'stateless' })
+  })
+
+  it('gets one skill by URI, with caching fields', async () => {
+    const skills = new SkillsClient(await connect())
+    const got = await skills.get('skill://sk-open-playbook/SKILL.md')
+    expect(got.skill.frontmatter.name).toBe('sk-open-playbook')
+    expect(got).toMatchObject({ ttlMs: 60_000, cacheScope: 'private' })
+  })
+
+  it.each(['skill://sk-private-draft/SKILL.md', 'skill://nope/SKILL.md', 'skill://index.json'])(
+    'answers -32602 for %s, a draft being indistinguishable from a missing skill',
+    async (uri) => {
+      const client = await connect()
+      await expect(new SkillsClient(client).get(uri)).rejects.toMatchObject({ code: -32602 })
+      await expect(client.readResource({ uri })).rejects.toMatchObject({ code: -32602 })
+    }
+  )
+})
+
+describe('a skills-capable client', () => {
+  beforeEach(async () => {
+    await testEnv.DB.batch([
+      testEnv.DB.prepare(
+        `INSERT INTO skills (id, slug, title, description, status, visibility, created_by, created_at, updated_at)
+         VALUES ('sk-1', 'sk-open-playbook', 'Open Playbook', 'Opening things', 'published', 'org', 'u-alice', 0, 0),
+                ('sk-3', 'Old_Slug', 'Grandfathered', 'not servable natively', 'published', 'org', 'u-alice', 0, 0)`
+      ),
+      testEnv.DB.prepare(
+        `INSERT INTO skill_attachments (skill_id, upstream_id, tool_name, created_at, created_by)
+         VALUES ('sk-1', 'ups-open', '', 0, 'u-alice'), ('sk-3', 'ups-open', '', 0, 'u-alice')`
+      )
+    ])
+  })
+
+  const promptNames = async (client: Client) => (await client.listPrompts()).prompts.map((p) => p.name)
+  const callOpen = async (client: Client) =>
+    textOf(await client.callTool({ name: 'up-open__alpha', arguments: { q: 'x' } }))
+
+  it('gets the full hinting until it has listed skills', async () => {
+    const client = await connect()
+    expect(client.getInstructions()).toContain('skill `sk-open-playbook`')
+    expect(client.getInstructions()).toContain('check its `attached_skills`')
+    expect(await promptNames(client)).toEqual(
+      expect.arrayContaining(['sk-open-playbook', 'Old_Slug', 'draft-skill'])
+    )
+    expect(await callOpen(client)).toHaveLength(2)
+  })
+
+  it('then gets slim instructions that still name what it cannot load natively', async () => {
+    await new SkillsClient(await connect()).list()
+    const instructions = (await connect()).getInstructions() ?? ''
+    expect(instructions).toContain('in your skill list')
+    expect(instructions).not.toContain('skill `sk-open-playbook`')
+    expect(instructions).toContain('skill `Old_Slug`')
+  })
+
+  it('then lists prompts only for skills the extension cannot serve', async () => {
+    const client = await connect()
+    await new SkillsClient(client).list()
+    const names = await promptNames(client)
+    expect(names).not.toContain('sk-open-playbook')
+    expect(names).toEqual(expect.arrayContaining(['Old_Slug', 'draft-skill']))
+    // A prompt listed before the switch still resolves.
+    const got = await client.getPrompt({ name: 'sk-open-playbook' })
+    expect(JSON.stringify(got.messages)).toContain('Open Playbook')
+  })
+
+  it('is per client: another user keeps the full hinting', async () => {
+    await new SkillsClient(await connect()).list()
+    await testEnv.DB.prepare(
+      `INSERT INTO users (id, email, idp, idp_sub, created_at)
+       VALUES ('u-bob', 'bob@example.test', 'github', 'gh-b', 0)`
+    ).run()
+    const bob = await connect({ userId: 'u-bob', email: 'bob@example.test', role: 'user' })
+    expect(bob.getInstructions()).toContain('skill `sk-open-playbook`')
+  })
+
+  it('gets no first-result hint for an upstream whose playbook it loaded natively', async () => {
+    const client = await connect()
+    const skills = new SkillsClient(client)
+    await skills.read((await skills.get('skill://sk-open-playbook/SKILL.md')).skill)
+    expect(await callOpen(client)).toEqual(['hello'])
   })
 })
 

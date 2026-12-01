@@ -35,10 +35,17 @@ import {
   guidanceBudget
 } from '../server-instructions'
 import { registerSkillPrompts, registerSkillResources } from '../skill-mcp'
-import { SKILLS_EXTENSION_ID } from '../skill-sep2640'
+import { servableOverExtension } from '../skill-render'
+import { SKILLS_EXTENSION_ID, attachSkillsExtension } from '../skill-extension'
 import { surfaceOf } from '../surface'
 import { reloadUpstreamsStateless } from './reload-upstreams'
 import { requestScope, type RequestScope } from './request-scope'
+import {
+  noteSkillsClientSafely,
+  skillsClient,
+  skipHintsFor,
+  withoutNativeSkills
+} from './skills-client'
 import { registerUpstreamToolForCall, registerUpstreamToolList } from './upstream-tools'
 import { sendUsage, sessionKeyFor } from './usage'
 
@@ -88,9 +95,18 @@ export function statelessServerFactory(env: Env, deps: StatelessDeps = {}): McpS
       }
     }
 
+    const sessionKey = await sessionKeyFor(userId ?? '', ctx.authInfo?.clientId ?? '')
+    // Whether this (user, client) loads our skills through the Skills
+    // extension. It only changes instructions and the prompt list, so it is
+    // only looked up for the requests that carry those.
+    const nativeSkills =
+      userId != null &&
+      (scope.family === 'discover' || scope.family === 'all' || scope.method === 'prompts/list') &&
+      (await skillsClient(env, userId, sessionKey))
+
     const server = new McpServer(SERVER_INFO, {
       capabilities: CAPABILITIES,
-      instructions: await instructionsFor(env, userId, scope)
+      instructions: await instructionsFor(env, userId, scope, nativeSkills)
     })
     if (scope.family === 'discover') return server
 
@@ -103,7 +119,6 @@ export function statelessServerFactory(env: Env, deps: StatelessDeps = {}): McpS
         STATELESS_PROTOCOL_VERSION,
       clientName: null
     }
-    const sessionKey = await sessionKeyFor(userId ?? '', ctx.authInfo?.clientId ?? '')
     const wants = (family: RequestScope['family']) =>
       scope.family === 'all' || scope.family === family
 
@@ -152,11 +167,45 @@ export function statelessServerFactory(env: Env, deps: StatelessDeps = {}): McpS
       if (wants('resources')) {
         registerSkillResources(surface, env)
         registerDocResource(surface, env)
+        // The Skills extension: skills/list, skills/get and skill:// reads.
+        // A listing marks the client as skills-capable (which slims its
+        // instructions and prompt list from then on); a SKILL.md read is the
+        // host loading the skill, so it is recorded and stands in for the
+        // first-result hint of the upstreams that skill belongs to.
+        const who = { userId: userId ?? '', clientKey: sessionKey }
+        attachSkillsExtension(server, env, {
+          onList: async () => {
+            if (userId) await noteSkillsClientSafely(env, who)
+          },
+          onRead: async ({ slug, uri, bytes, latencyMs }) => {
+            if (userId) await skipHintsFor(env, who, slug)
+            await sendUsage(env, {
+              userId: who.userId,
+              sessionId: sessionKey,
+              upstreamId: null,
+              tool: 'skills/read',
+              reqJson: JSON.stringify({ uri }),
+              respJson: JSON.stringify({ bytes }),
+              latencyMs,
+              status: 'ok',
+              origin
+            })
+          }
+        })
       }
       if (wants('prompts')) {
         // Skill prompts first: `skillPromptEntries` skips the reserved
         // /draft-skill name, so the hand-registered prompt cannot collide.
-        await registerSkillPrompts(surface, env, getUserId)
+        // A skills-capable client already lists every servable skill as
+        // `<server>:<slug>`; a prompt of the same name would only duplicate
+        // it. Narrowed on `prompts/list` alone, so a prompt listed earlier
+        // still resolves on `prompts/get`.
+        await registerSkillPrompts(
+          surface,
+          env,
+          getUserId,
+          nativeSkills ? (row) => !servableOverExtension(row) : undefined
+        )
         registerDraftSkillPrompt(surface, env, getUserId)
       }
     }
@@ -173,14 +222,16 @@ export function statelessServerFactory(env: Env, deps: StatelessDeps = {}): McpS
 async function instructionsFor(
   env: Env,
   userId: string | undefined,
-  scope: RequestScope
+  scope: RequestScope,
+  nativeSkills: boolean
 ): Promise<string> {
   if (!userId || (scope.family !== 'discover' && scope.family !== 'all')) {
     return SERVER_INSTRUCTIONS
   }
+  const alias = env.GATEWAY_ALIAS
   try {
-    const ctx = await loadUserContext(env, userId)
-    const alias = env.GATEWAY_ALIAS
+    const loaded = await loadUserContext(env, userId)
+    const ctx = nativeSkills ? await withoutNativeSkills(env, loaded) : loaded
     const creds = await getUserCredentialStatuses(
       env,
       userId,
@@ -188,16 +239,14 @@ async function instructionsFor(
     )
     const alert = connectionAlert(
       { rows: ctx.rows, creds, upstreamsUrl: spaUrl(env, UPSTREAMS_PAGE) },
-      alertBudget(alias)
+      alertBudget(alias, nativeSkills)
     )
-    const guidance = upstreamGuidance(ctx, guidanceBudget(alias, alert.length))
-    if (alert || guidance || (alias ?? '').trim()) {
-      return composeInstructions({ alert, guidance, alias })
-    }
+    const guidance = upstreamGuidance(ctx, guidanceBudget(alias, alert.length, nativeSkills))
+    return composeInstructions({ alert, guidance, alias, nativeSkills })
   } catch (err) {
     console.error('[stateless] instructions build failed:', err)
   }
-  return SERVER_INSTRUCTIONS
+  return composeInstructions({ alias, nativeSkills })
 }
 
 /** Record the client's self-reported name from the per-request envelope. */

@@ -4,8 +4,8 @@
  * `/mcp` is served by two lanes on two SDKs (v1 `@modelcontextprotocol/sdk`
  * for the session lane, v2 `@modelcontextprotocol/server` for the stateless
  * lane). Their `McpServer` classes are different types, but for what we
- * register — prompts, resources, resource templates, one extension
- * capability — the method shapes are the same. Code that registers those
+ * register — prompts, resources, resource templates — the method shapes are
+ * the same. Code that registers those
  * (skills, docs, the draft-skill prompt) is written once against this
  * interface; each lane adapts its own server with `surfaceOf`, handing in its
  * own SDK's `ResourceTemplate` class.
@@ -55,15 +55,12 @@ export interface McpSurface {
     uriTemplate: string,
     list: () => Promise<{ resources: ResourceListing[] }>
   ): ResourceTemplateHandle
-  /** Advertise an MCP extension (empty object = supported, no settings). */
-  registerExtension(id: string): void
 }
 
 /** What `surfaceOf` needs from either SDK's `McpServer`. */
 interface ServerLike {
   registerPrompt(...args: never[]): unknown
   registerResource(...args: never[]): unknown
-  server: { registerCapabilities(caps: never): void }
 }
 
 type TemplateCtor = new (
@@ -88,12 +85,7 @@ export function surfaceOf(server: ServerLike, ResourceTemplate: TemplateCtor): M
       registerResource(name, uriOrTemplate, config, read)
     },
     resourceTemplate: (uriTemplate, list) =>
-      new ResourceTemplate(uriTemplate, { list }) as unknown as ResourceTemplateHandle,
-    registerExtension: (id) => {
-      ;(server.server.registerCapabilities as unknown as Loose).call(server.server, {
-        extensions: { [id]: {} }
-      })
-    }
+      new ResourceTemplate(uriTemplate, { list }) as unknown as ResourceTemplateHandle
   }
 }
 

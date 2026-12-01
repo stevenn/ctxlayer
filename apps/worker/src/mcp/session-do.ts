@@ -31,6 +31,7 @@ import {
   guidanceBudget
 } from './server-instructions'
 import { getUserCredentialStatuses } from '../db/queries/upstream-credentials'
+import { registerSkillUriResource } from './skill-extension'
 import { registerSkillPrompts, registerSkillResources } from './skill-mcp'
 import { RELOAD_UPSTREAMS_POSITION, SHARED_BUILTINS } from './builtins'
 import { registerBuiltinsV1 } from './builtins/register-v1'
@@ -237,13 +238,15 @@ export class McpSessionDO extends McpAgent<Env, undefined, McpProps> {
     // ----- prompts + resources -----
     // Written once against `McpSurface` (shared with the stateless lane) and
     // registered here on this lane's SDK v1 server: skill resources
-    // (mcp://ctxlayer/skills/{slug} + the SEP-2640 set), one prompt per
+    // (mcp://ctxlayer/skills/{slug} + plain skill:// reads; the Skills
+    // extension itself is stateless-lane only), one prompt per
     // published skill — registered before /draft-skill, whose reserved name
     // `skillPromptEntries` skips — and the /draft-skill prompt. The doc
     // resource follows the upstream tools below.
     const surface = surfaceOf(this.server, ResourceTemplate)
     const getUserId = () => this.props?.userId
     registerSkillResources(surface, this.env)
+    registerSkillUriResource(surface, this.env)
     await registerSkillPrompts(surface, this.env, getUserId)
     registerDraftSkillPrompt(surface, this.env, getUserId)
 

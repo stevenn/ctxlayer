@@ -1,8 +1,9 @@
 /**
  * MCP resources + prompts for skills: the `mcp://ctxlayer/skills/{slug}`
- * resource template, the SEP-2640 skill resources, and one prompt per
- * published skill. (The `list_skills` / `get_skill` TOOLS are lane-neutral
- * built-ins in `mcp/builtins/skills.ts`.)
+ * resource template and one prompt per published skill. (The `list_skills` /
+ * `get_skill` TOOLS are lane-neutral built-ins in `mcp/builtins/skills.ts`;
+ * the `skill://` scheme and the MCP Skills extension are in
+ * `skill-extension.ts`, wired per lane.)
  *
  * Everything here only ever surfaces `status='published'` skills; drafts and
  * archived stay out of every MCP path.
@@ -11,7 +12,6 @@
 import type { Env } from '../env'
 import { listPublishedSkills, type SkillWithUsersRow } from '../db/queries/skills'
 import { loadPublishedSkillMarkdown } from './skill-render'
-import { registerSkillSep2640 } from './skill-sep2640'
 import { skillAccessAdvisory } from '../skills/skill-requires'
 import { errMessage } from '../util/errors'
 import { firstVar, type McpSurface } from './surface'
@@ -48,11 +48,6 @@ export function registerSkillResources(surface: McpSurface, env: Env): void {
       return { contents: [{ uri: uri.toString(), mimeType: 'text/markdown', text: md }] }
     }
   )
-
-  // Additive SEP-2640 future-proofing: serve the same skills over the
-  // standard `skill://` scheme + a discovery document, and advertise the
-  // skills extension capability. See skill-sep2640.ts.
-  registerSkillSep2640(surface, env)
 }
 
 // ----- prompt surface -----------------------------------------------------
@@ -79,11 +74,13 @@ export function registerSkillResources(surface: McpSurface, env: Env): void {
 export async function registerSkillPrompts(
   surface: McpSurface,
   env: Env,
-  getUserId: () => string | undefined
+  getUserId: () => string | undefined,
+  /** Narrow which skills get a prompt (default: all published). */
+  include: (row: SkillWithUsersRow) => boolean = () => true
 ): Promise<void> {
   let rows: SkillWithUsersRow[]
   try {
-    rows = await listPublishedSkills(env)
+    rows = (await listPublishedSkills(env)).filter(include)
   } catch (err) {
     console.error(`[skill-prompts] list failed: ${errMessage(err)}`)
     return

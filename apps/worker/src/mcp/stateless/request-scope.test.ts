@@ -38,6 +38,8 @@ describe('requestScope', () => {
     ['prompts/list', 'prompts'],
     ['prompts/get', 'prompts'],
     ['resources/list', 'resources'],
+    ['skills/list', 'resources'],
+    ['skills/get', 'resources'],
     ['resources/read', 'resources'],
     ['resources/templates/list', 'resources']
   ])('maps %s to the %s family', (method, family) => {
