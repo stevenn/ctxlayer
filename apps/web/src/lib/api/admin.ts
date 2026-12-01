@@ -11,7 +11,8 @@ import {
   OAuthClientsResponse,
   UpdateUserRoleRequest,
   UsageErrorsResponse,
-  UsageResponse
+  UsageResponse,
+  type UsageLane
 } from '@ctxlayer/shared'
 import type { UsageRange } from '@ctxlayer/shared'
 import { z } from 'zod'
@@ -60,6 +61,8 @@ export function fetchUsage(
 export interface FetchAdminUsageOpts extends FetchUsageOpts {
   userId?: string
   upstreamId?: string
+  /** Only calls served by this MCP lane (session-based vs stateless clients). */
+  lane?: UsageLane
 }
 
 export function fetchAdminUsage(
@@ -71,6 +74,7 @@ export function fetchAdminUsage(
   params.set('tz', String(browserTzOffsetMin()))
   if (opts.userId) params.set('userId', opts.userId)
   if (opts.upstreamId) params.set('upstreamId', opts.upstreamId)
+  if (opts.lane) params.set('lane', opts.lane)
   const qs = params.toString()
   const path = qs ? `/api/admin/usage?${qs}` : '/api/admin/usage'
   return request(path, (b) => AdminUsageResponse.parse(b), { signal })
@@ -95,6 +99,7 @@ export function fetchAdminUsageErrors(
   params.set('tz', String(browserTzOffsetMin()))
   if (opts.userId) params.set('userId', opts.userId)
   if (opts.upstreamId) params.set('upstreamId', opts.upstreamId)
+  if (opts.lane) params.set('lane', opts.lane)
   return request(`/api/admin/usage/errors?${params}`, (b) => UsageErrorsResponse.parse(b), {
     signal
   })

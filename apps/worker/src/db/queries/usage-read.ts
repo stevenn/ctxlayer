@@ -14,10 +14,11 @@ import {
 } from '@ctxlayer/shared'
 
 /**
- * Read helpers for the usage dashboards. All reads hit
+ * Read helpers for the usage dashboards. The totals and leaderboards read
  * `usage_rollups_daily` (cheap; one row per day×user×upstream×tool).
  * `usage_events` is reserved for forensic drill-downs within the
- * 30-day raw-retention window.
+ * 30-day raw-retention window — and for a LANE-filtered view, because the
+ * rollups carry no lane (see `rollupSource`).
  *
  * `userId` filter: required for `/api/usage` (callers see their own
  * rows only). Optional for `/api/admin/usage` (admins can scope to
@@ -31,6 +32,9 @@ export interface UsageScope {
   sinceDay: number | null
   userId?: string | null
   upstreamId?: string | null
+  // Only calls served by this MCP lane (session-based vs stateless clients).
+  // Null/absent = every call, including rows from before lane tracking.
+  lane?: UsageLane | null
 }
 
 export interface DailyTotalRow {
@@ -98,6 +102,42 @@ export function rangeCutoff(range: UsageRange, offsetSec: number): number | null
   return cutoffIndex * SECONDS_PER_DAY - SECONDS_PER_DAY / 2 - offsetSec
 }
 
+const retentionFloor = (): number =>
+  Math.floor(Date.now() / 1000) - RAW_RETENTION_DAYS * SECONDS_PER_DAY
+
+/**
+ * The table the totals + leaderboards aggregate over, for a scope.
+ *
+ * Unfiltered, that is `usage_rollups_daily`. The rollups have no lane column
+ * (adding one means rebuilding their primary key and still leaves history
+ * unattributed), so a lane-filtered view instead reads the raw events of
+ * that lane, shaped row-for-row like a rollup: same UTC-day bucket, same ''
+ * upstream sentinel, same error/timeout/truncation counting as the writer
+ * (db/queries/usage.ts). The queries on top are identical either way, so
+ * the two views cannot drift.
+ *
+ * Cost of the raw path: it only reaches back the 30-day raw retention,
+ * whatever range is asked for. `binds` belong to the source and come first
+ * (it precedes the WHERE in every query).
+ */
+function rollupSource(scope: UsageScope): { source: string; binds: unknown[] } {
+  if (!scope.lane) return { source: 'usage_rollups_daily', binds: [] }
+  return {
+    source: `(SELECT (ts / ${SECONDS_PER_DAY}) * ${SECONDS_PER_DAY} AS day,
+                    user_id,
+                    COALESCE(upstream_id, '') AS upstream_id,
+                    tool,
+                    1 AS calls,
+                    req_bytes, resp_bytes, req_tokens, resp_tokens,
+                    (status <> 'ok')     AS errors,
+                    (status = 'timeout') AS timeouts,
+                    truncated            AS truncations
+             FROM usage_events
+             WHERE lane = ? AND ts >= ?)`,
+    binds: [scope.lane, retentionFloor()]
+  }
+}
+
 // Build the WHERE clause for a scope. `dayCol` is the (possibly
 // table-qualified) day column for this query; the day filter is omitted
 // entirely when `sinceDay` is null (the `all` range).
@@ -128,7 +168,9 @@ function whereFor(scope: UsageScope, dayCol: string): { where: string; binds: un
 }
 
 export async function dailyTotals(env: Env, scope: UsageScope): Promise<DailyTotalRow[]> {
-  const { where, binds } = whereFor(scope, 'day')
+  const { where, binds: whereBinds } = whereFor(scope, 'day')
+  const src = rollupSource(scope)
+  const binds = [...src.binds, ...whereBinds]
   const sql = `
     SELECT day,
            SUM(calls)       AS calls,
@@ -137,7 +179,7 @@ export async function dailyTotals(env: Env, scope: UsageScope): Promise<DailyTot
            SUM(req_bytes)   AS req_bytes,
            SUM(resp_bytes)  AS resp_bytes,
            SUM(errors)      AS errors
-    FROM usage_rollups_daily
+    FROM ${src.source}
     ${where}
     GROUP BY day
     ORDER BY day ASC
@@ -165,7 +207,9 @@ export async function dailyTotals(env: Env, scope: UsageScope): Promise<DailyTot
 }
 
 export async function topTools(env: Env, scope: UsageScope, limit = 10): Promise<TopToolRow[]> {
-  const { where, binds } = whereFor(scope, 'day')
+  const { where, binds: whereBinds } = whereFor(scope, 'day')
+  const src = rollupSource(scope)
+  const binds = [...src.binds, ...whereBinds]
   const sql = `
     SELECT tool, upstream_id,
            SUM(calls)       AS calls,
@@ -174,7 +218,7 @@ export async function topTools(env: Env, scope: UsageScope, limit = 10): Promise
            SUM(errors)      AS errors,
            SUM(timeouts)    AS timeouts,
            SUM(truncations) AS truncations
-    FROM usage_rollups_daily
+    FROM ${src.source}
     ${where}
     GROUP BY tool, upstream_id
     ORDER BY calls DESC
@@ -209,7 +253,9 @@ export async function topUpstreams(
   scope: UsageScope,
   limit = 10
 ): Promise<TopUpstreamRow[]> {
-  const { where, binds } = whereFor(scope, 'u.day')
+  const { where, binds: whereBinds } = whereFor(scope, 'u.day')
+  const src = rollupSource(scope)
+  const binds = [...src.binds, ...whereBinds]
   const sql = `
     SELECT u.upstream_id,
            us.slug         AS upstream_slug,
@@ -220,7 +266,7 @@ export async function topUpstreams(
            SUM(u.errors)      AS errors,
            SUM(u.timeouts)    AS timeouts,
            SUM(u.truncations) AS truncations
-    FROM usage_rollups_daily u
+    FROM ${src.source} u
     LEFT JOIN upstream_servers us ON us.id = u.upstream_id
     ${where}
     GROUP BY u.upstream_id, us.slug, us.display_name
@@ -257,7 +303,9 @@ export async function topUsers(env: Env, scope: UsageScope, limit = 10): Promise
   // No userId filter — even when an admin passes one, it short-circuits
   // to a single-row "top user" which is exactly what the dashboard
   // wants for a drill-down summary.
-  const { where, binds } = whereFor(scope, 'r.day')
+  const { where, binds: whereBinds } = whereFor(scope, 'r.day')
+  const src = rollupSource(scope)
+  const binds = [...src.binds, ...whereBinds]
   const sql = `
     SELECT r.user_id,
            u.email AS email,
@@ -265,7 +313,7 @@ export async function topUsers(env: Env, scope: UsageScope, limit = 10): Promise
            SUM(r.req_tokens)  AS req_tokens,
            SUM(r.resp_tokens) AS resp_tokens,
            SUM(r.errors)      AS errors
-    FROM usage_rollups_daily r
+    FROM ${src.source} r
     LEFT JOIN users u ON u.id = r.user_id
     ${where}
     GROUP BY r.user_id, u.email
@@ -306,8 +354,8 @@ export async function recentErrors(
   scope: UsageScope,
   limit = RECENT_ERRORS_LIMIT
 ): Promise<RecentErrorRow[]> {
-  const retentionFloor = Math.floor(Date.now() / 1000) - RAW_RETENTION_DAYS * SECONDS_PER_DAY
-  const since = scope.sinceDay == null ? retentionFloor : Math.max(scope.sinceDay, retentionFloor)
+  const floor = retentionFloor()
+  const since = scope.sinceDay == null ? floor : Math.max(scope.sinceDay, floor)
   const where: string[] = [`e.status <> 'ok'`, `e.ts >= ?`]
   const binds: unknown[] = [since]
   if (scope.userId) {
@@ -317,6 +365,10 @@ export async function recentErrors(
   if (scope.upstreamId != null) {
     where.push(`e.upstream_id = ?`)
     binds.push(scope.upstreamId)
+  }
+  if (scope.lane) {
+    where.push(`e.lane = ?`)
+    binds.push(scope.lane)
   }
   const sql = `
     SELECT e.ts, e.tool, e.upstream_id, us.slug AS upstream_slug,
@@ -468,7 +520,8 @@ const ASYNC_JOBS_LIMIT = 100
  * Async submit→poll analytics for the admin usage dashboard (WI-6). Reads the
  * `async_jobs` table (NOT usage_events): a summary aggregate + the most-recent
  * jobs, both honouring the same user/upstream/time scope as the other panels
- * (clamped to the 30-day retention floor). `durationMs` is a completed job's
+ * (clamped to the 30-day retention floor) — except `scope.lane`, which is
+ * ignored: `async_jobs` does not record the lane. `durationMs` is a completed job's
  * background run time. Metrics read only lightweight columns, so the 1-day
  * result_json clear doesn't affect them.
  */
@@ -477,8 +530,8 @@ export async function asyncJobStats(
   scope: UsageScope,
   limit = ASYNC_JOBS_LIMIT
 ): Promise<{ summary: UsageAsyncSummary; jobs: UsageAsyncJobRow[] }> {
-  const retentionFloor = Math.floor(Date.now() / 1000) - ASYNC_RETENTION_DAYS * SECONDS_PER_DAY
-  const since = scope.sinceDay == null ? retentionFloor : Math.max(scope.sinceDay, retentionFloor)
+  const floor = Math.floor(Date.now() / 1000) - ASYNC_RETENTION_DAYS * SECONDS_PER_DAY
+  const since = scope.sinceDay == null ? floor : Math.max(scope.sinceDay, floor)
   const where: string[] = ['a.created_at >= ?']
   const binds: unknown[] = [since]
   if (scope.userId) {
@@ -578,15 +631,16 @@ export async function asyncJobStats(
  * Reads the RAW `usage_events` rows — lanes are not in the daily rollups, and
  * adding them there would mean rebuilding the rollup primary key — so the
  * lower bound is clamped to the 30-day raw-retention floor whatever the
- * requested range. Honours the same user / upstream scope as the other
- * panels. Rows from before lane tracking group under a null lane.
+ * requested range. Honours the same user / upstream / lane scope as the
+ * other panels (a lane filter leaves just that lane's row). Rows from
+ * before lane tracking group under a null lane.
  *
  * Percentiles are computed in SQL with a window rank per lane, so the rows
  * never leave D1; `p50`/`p95` are the nearest-rank values.
  */
 export async function laneStats(env: Env, scope: UsageScope): Promise<UsageLaneStats[]> {
-  const retentionFloor = Math.floor(Date.now() / 1000) - RAW_RETENTION_DAYS * SECONDS_PER_DAY
-  const since = scope.sinceDay == null ? retentionFloor : Math.max(scope.sinceDay, retentionFloor)
+  const floor = retentionFloor()
+  const since = scope.sinceDay == null ? floor : Math.max(scope.sinceDay, floor)
   const where: string[] = ['e.ts >= ?']
   const binds: unknown[] = [since]
   if (scope.userId) {
@@ -596,6 +650,10 @@ export async function laneStats(env: Env, scope: UsageScope): Promise<UsageLaneS
   if (scope.upstreamId != null) {
     where.push('e.upstream_id = ?')
     binds.push(scope.upstreamId)
+  }
+  if (scope.lane) {
+    where.push('e.lane = ?')
+    binds.push(scope.lane)
   }
   const whereSql = where.join(' AND ')
 

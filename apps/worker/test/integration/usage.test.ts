@@ -1,7 +1,14 @@
 import { env } from 'cloudflare:test'
 import { beforeEach, describe, expect, it } from 'vitest'
 import { pruneUsageEvents, writeUsageEvent } from '../../src/db/queries/usage'
-import { laneStats, recentErrors } from '../../src/db/queries/usage-read'
+import {
+  dailyTotals,
+  laneStats,
+  recentErrors,
+  topTools,
+  topUpstreams,
+  topUsers
+} from '../../src/db/queries/usage-read'
 import type { UsageEventMsg } from '../../src/usage/event'
 import type { Env as WorkerEnv } from '../../src/env'
 
@@ -329,5 +336,86 @@ describe('protocol lanes', () => {
     )
     const [err] = await recentErrors(testEnv, scope)
     expect(err).toMatchObject({ lane: 'stateless', clientName: 'claude-ai' })
+  })
+})
+
+describe('lane filter (session-based vs stateless clients)', () => {
+  // The filtered view reads raw events (30-day retention from the real
+  // clock), so these are stamped relative to now.
+  const now = Math.floor(Date.now() / 1000)
+  const today = Math.floor(now / SECONDS_PER_DAY) * SECONDS_PER_DAY
+
+  async function seed() {
+    const write = (over: Partial<UsageEventMsg>) => writeUsageEvent(testEnv, event({ ts: now, ...over }))
+    // Session lane: 3 calls by alice (one timeout, one truncated), on two tools.
+    await write({ lane: 'session', tool: 'whoami' })
+    await write({ lane: 'session', tool: 'whoami', status: 'timeout' })
+    await write({ lane: 'session', tool: 'up-x__search', upstreamId: 'up-x', truncated: true })
+    // Stateless lane: 2 calls by bob, one failed.
+    await write({ lane: 'stateless', userId: 'u-bob', tool: 'whoami' })
+    await write({ lane: 'stateless', userId: 'u-bob', tool: 'up-x__search', upstreamId: 'up-x', status: 'error' })
+    // Before lane tracking: counted only when no lane is selected.
+    await write({ tool: 'whoami' })
+  }
+
+  it('narrows the totals to one lane, counted exactly like the rollups', async () => {
+    await seed()
+    const all = await dailyTotals(testEnv, { sinceDay: null })
+    expect(all).toEqual([expect.objectContaining({ day: today, calls: 6, errors: 2 })])
+
+    const session = await dailyTotals(testEnv, { sinceDay: null, lane: 'session' })
+    // Same UTC-day bucket and the same per-call sums as an unfiltered row.
+    expect(session).toEqual([
+      { day: today, calls: 3, reqTokens: 6, respTokens: 15, reqBytes: 12, respBytes: 36, errors: 1 }
+    ])
+    const stateless = await dailyTotals(testEnv, { sinceDay: null, lane: 'stateless' })
+    expect(stateless).toEqual([expect.objectContaining({ calls: 2, errors: 1 })])
+  })
+
+  it('narrows the tool, upstream and user leaderboards', async () => {
+    await seed()
+    const scope = { sinceDay: null, lane: 'session' as const }
+    expect(await topTools(testEnv, scope)).toEqual([
+      expect.objectContaining({ tool: 'whoami', upstreamId: '', calls: 2, errors: 1, timeouts: 1 }),
+      expect.objectContaining({ tool: 'up-x__search', upstreamId: 'up-x', calls: 1, truncations: 1 })
+    ])
+    expect((await topUpstreams(testEnv, scope)).map((u) => [u.upstreamId, u.calls])).toEqual([
+      ['', 2],
+      ['up-x', 1]
+    ])
+    expect((await topUsers(testEnv, scope)).map((u) => [u.userId, u.calls])).toEqual([['u-alice', 3]])
+    expect(
+      (await topUsers(testEnv, { sinceDay: null, lane: 'stateless' })).map((u) => u.userId)
+    ).toEqual(['u-bob'])
+  })
+
+  it('combines with the user, upstream and day filters', async () => {
+    await seed()
+    await writeUsageEvent(
+      testEnv,
+      event({ ts: now - 3 * SECONDS_PER_DAY, lane: 'session', tool: 'old' })
+    )
+    const base = { sinceDay: null, lane: 'session' as const }
+    expect(await topTools(testEnv, { ...base, upstreamId: 'up-x' })).toHaveLength(1)
+    expect(await dailyTotals(testEnv, { ...base, userId: 'u-bob' })).toEqual([])
+    expect(await dailyTotals(testEnv, base)).toHaveLength(2)
+    expect(await dailyTotals(testEnv, { ...base, sinceDay: today })).toHaveLength(1)
+  })
+
+  it('reaches back the 30-day raw retention only', async () => {
+    await writeUsageEvent(
+      testEnv,
+      event({ ts: now - 31 * SECONDS_PER_DAY, lane: 'session' })
+    )
+    expect(await dailyTotals(testEnv, { sinceDay: null })).toHaveLength(1) // the rollup remembers
+    expect(await dailyTotals(testEnv, { sinceDay: null, lane: 'session' })).toEqual([])
+  })
+
+  it('narrows the lanes panel and the errors feed', async () => {
+    await seed()
+    const lanes = await laneStats(testEnv, { sinceDay: null, lane: 'stateless' })
+    expect(lanes.map((l) => [l.lane, l.calls])).toEqual([['stateless', 2]])
+    const errs = await recentErrors(testEnv, { sinceDay: null, lane: 'session' })
+    expect(errs.map((e) => [e.lane, e.userId])).toEqual([['session', 'u-alice']])
   })
 })
