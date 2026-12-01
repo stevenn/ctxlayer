@@ -62,8 +62,11 @@ export const saveDraftSkillTool = defineBuiltin({
           ? '\n\nSchema-linter warnings (non-blocking):\n' +
             res.lintFindings.map((f) => `- ${f.reference} (${f.kind})`).join('\n')
           : ''
-      // Create vs update-in-place; when updating a PUBLISHED skill the
-      // change is live to the org, so say so.
+      // Create vs update-in-place. A new version of a PUBLISHED skill is an
+      // unpublished change — say so, or the agent will report it as live.
+      const frozen = res.metadataSkipped
+        ? ' Its title and description were left unchanged: they are fixed while the skill is published or in review.'
+        : ''
       let text: string
       if (res.created) {
         text =
@@ -71,12 +74,13 @@ export const saveDraftSkillTool = defineBuiltin({
           `Refine and share it at /app/skills/${res.id}/edit.`
       } else if (res.status === 'published') {
         text =
-          `Updated your PUBLISHED skill "${args.title}" (slug: ${res.slug}, now version ${res.version}). ` +
-          `This change is LIVE to the org. Edit or roll back at /app/skills/${res.id}/edit.`
+          `Saved version ${res.version} of the PUBLISHED skill ${res.slug} as an UNPUBLISHED change. ` +
+          `The org still gets the previously published copy. Test this one with get_skill ` +
+          `({ slug: "${res.slug}", draft: true }), then publish it at /app/skills/${res.id}/edit.${frozen}`
       } else {
         text =
           `Updated your ${res.status} skill "${args.title}" (slug: ${res.slug}, now version ${res.version}). ` +
-          `Refine and share it at /app/skills/${res.id}/edit.`
+          `Refine and share it at /app/skills/${res.id}/edit.${frozen}`
       }
       return { content: [{ type: 'text', text: text + warnings }] }
     } catch (err) {

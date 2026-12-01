@@ -29,6 +29,11 @@ GITHUB_CLIENT_SECRET=
 # join-code only). Override here to exercise the request/invite flows locally.
 # ACCESS_POLICY=request
 
+# Skill publish policy: open (default — authors publish their own skills) |
+# review (a non-admin's publish waits for an admin, Admin · Skills › Awaiting
+# review). Override here to exercise the review flow locally.
+# SKILL_PUBLISH_POLICY=review
+
 # Comma-separated emails auto-promoted to admin on first sign-in. Set this to
 # your own email so the admin pages are reachable in local dev.
 ADMIN_EMAILS=

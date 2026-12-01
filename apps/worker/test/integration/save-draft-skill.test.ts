@@ -2,7 +2,9 @@ import { env } from 'cloudflare:test'
 import { beforeEach, describe, expect, it } from 'vitest'
 import type { Env as WorkerEnv } from '../../src/env'
 import { saveDraftSkill, SaveDraftSkillError } from '../../src/skills/save-draft-skill'
-import { getSkillById, listSkillRevisions, patchSkill } from '../../src/db/queries/skills'
+import { getSkillById, listSkillRevisions } from '../../src/db/queries/skills'
+import { applyLifecycleAction } from '../../src/skills/lifecycle'
+import { loadPublishedSkillMarkdown } from '../../src/mcp/skill-render'
 
 /**
  * Upsert + versioning for save_draft_skill: iterating a skill must version
@@ -72,14 +74,19 @@ describe('saveDraftSkill upsert', () => {
     expect(second.version).toBe(2)
   })
 
-  it('reports a live update when the target is already published', async () => {
+  it('saves an UNPUBLISHED change when the target is already published', async () => {
     await seedUser('alice')
     const first = await save({ userId: 'alice', slug: 'sk-deploy' })
-    await patchSkill(testEnv, first.id, { status: 'published', visibility: 'org' })
-    const res = await save({ userId: 'alice', skillId: first.id, body: '# Deploy\n\nLive edit.' })
+    const row = (await getSkillById(testEnv, first.id))!
+    await applyLifecycleAction(testEnv, row, { userId: 'alice', role: 'user' }, 'publish')
+    const res = await save({ userId: 'alice', skillId: first.id, body: '# Deploy\n\nNot live yet.' })
     expect(res.created).toBe(false)
-    expect(res.status).toBe('published') // stays published — edit is live
+    expect(res.status).toBe('published') // lifecycle state is untouched
     expect(res.version).toBe(2)
+    // The org is still served the copy that was published.
+    const served = await loadPublishedSkillMarkdown(testEnv, 'sk-deploy')
+    expect(served).toContain('Step one.')
+    expect(served).not.toContain('Not live yet.')
   })
 
   it('refuses an explicit skillId owned by someone else, and never touches it', async () => {

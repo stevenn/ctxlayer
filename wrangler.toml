@@ -242,6 +242,12 @@ ALLOWED_GITHUB_USERS = ""            # e.g. "octocat,hubot" (comma-sep GitHub lo
 # from `.prod.vars` by scripts/deploy.mjs, so this committed default stays
 # generic.
 ACCESS_POLICY = "open_domain"        # open_domain | request | invite
+# Who may publish a skill to the org. A published skill lands in every user's
+# agent skill list, so "review" puts an admin in between: a non-admin's
+# publish becomes a request (Admin · Skills › Awaiting review). "open" lets
+# every author publish their own skill directly. Injectable at deploy from
+# `.prod.vars`, like ACCESS_POLICY.
+SKILL_PUBLISH_POLICY = "open"        # open | review
 # Consent interstitial (July review §1e): /oauth/authorize always shows an
 # approve/deny page naming the client — including on Cloudflare-Access-fronted
 # deploys, where the edge identity turns it into a plain Approve/Deny (no IdP

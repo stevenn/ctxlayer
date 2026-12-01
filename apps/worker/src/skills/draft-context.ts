@@ -26,7 +26,7 @@ import {
 import { sanitizeUntrustedStructured, sanitizeUntrustedText } from '../mcp/provenance'
 import { listCachedTools } from '../db/queries/upstream-tools'
 import { listPublishedSkills } from '../db/queries/skills'
-import { readSnapshot } from '../storage/skills-r2'
+import { readPublishedBody } from '../storage/skills-r2'
 import { renderBlocksToMarkdown } from '../rag/markdown'
 import { isDialableTransport } from '../upstream/upstream-client'
 import { buildUsageAggregates, findRelatedDocs } from './draft-context-bundle'
@@ -102,7 +102,7 @@ export async function buildDraftContext(
   const styleRows = (await listPublishedSkills(env)).slice(0, STYLE_SKILL_COUNT)
   const styleSkills = await Promise.all(
     styleRows.map(async (row) => {
-      const content = await readSnapshot(env, row.id)
+      const content = await readPublishedBody(env, row)
       const bodyMd = content ? renderBlocksToMarkdown(content.blocks) : ''
       return { slug: row.slug, title: row.title, bodyMd }
     })

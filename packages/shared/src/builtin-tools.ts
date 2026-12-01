@@ -66,12 +66,13 @@ export const BUILTIN_TOOLS: BuiltinTool[] = [
     name: 'list_skills',
     title: 'List skills',
     description:
-      'Lists org-curated skills (procedural playbooks the agent can load on demand). Each entry carries the SKILL.md `name`, a one-line `description` (when to invoke), and the upstream tools it is attached to. Only published skills surface.'
+      'Lists org-curated skills (procedural playbooks the agent can load on demand). Each entry carries the SKILL.md `name`, a one-line `description` (when to invoke), and the upstream tools it is attached to. Published skills, plus your own unpublished drafts (flagged `own_draft: true`, visible only to you).'
   },
   {
     name: 'get_skill',
     title: 'Get skill',
-    description: 'Fetches a skill body by slug. Returns SKILL.md frontmatter + body in markdown.'
+    description:
+      'Fetches a skill body by slug. Returns SKILL.md frontmatter + body in markdown. Serves the published copy; pass `draft: true` to test your own unpublished working copy.'
   },
   {
     name: 'poll_task',
@@ -101,7 +102,7 @@ export const BUILTIN_TOOLS: BuiltinTool[] = [
     name: 'save_draft_skill',
     title: 'Save draft skill',
     description:
-      'Saves a drafted skill (markdown `body` + `title`/`description`) owned by you, as a new PRIVATE draft — or, when you pass a `skillId` (or a `slug` that matches one of your own skills; org admins may target any skill this way), UPDATES that skill in place as a new version (its revision history is preserved; editing a published skill goes live to the org). Pair with `draft_skill` (or the `/draft-skill` prompt): it hands you this org\'s context, you draft the playbook, then call this to persist or revise it. Returns the skill id + slug + version + any schema-linter warnings. Refine and share from /app/skills.'
+      'Saves a drafted skill (markdown `body` + `title`/`description`) owned by you, as a new PRIVATE draft — or, when you pass a `skillId` (or a `slug` that matches one of your own skills; org admins may target any skill this way), UPDATES that skill in place as a new version (its revision history is preserved). A new version of a PUBLISHED skill is saved as an unpublished change — the org keeps the published copy until someone publishes it from /app/skills; test it first with `get_skill` + `draft: true`. Pair with `draft_skill` (or the `/draft-skill` prompt): it hands you this org\'s context, you draft the playbook, then call this to persist or revise it. Returns the skill id + slug + version + any schema-linter warnings. Refine and share from /app/skills.'
   }
 ]
 

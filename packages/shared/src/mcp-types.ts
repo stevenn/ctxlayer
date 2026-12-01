@@ -135,7 +135,10 @@ export const McpSkillSummary = z.object({
   // was drafted against). `missing_upstreams` is the subset the CALLER can't
   // currently reach — connect them before following the skill.
   requires_upstreams: z.array(z.string()),
-  missing_upstreams: z.array(z.string())
+  missing_upstreams: z.array(z.string()),
+  // Present (true) only on the caller's OWN skill that is not live to the
+  // org: nobody else can see or load it. Absent on published skills.
+  own_draft: z.boolean().optional()
 })
 export type McpSkillSummary = z.infer<typeof McpSkillSummary>
 

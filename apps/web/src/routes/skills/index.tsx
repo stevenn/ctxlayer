@@ -9,14 +9,16 @@ import { useLoad } from '../../lib/use-load'
 import { explain } from './helpers'
 import { CreateSkillModal } from './CreateSkillModal'
 import { SkillDrawer } from './SkillDrawer'
-import { StatusBadge, VisibilityBadge } from './badges'
+import { LifecycleBadge } from './badges'
+import { personLabel } from '../../lib/person'
 
 /**
  * User-facing skills area (/app/skills). Everyone — not just admins — can
  * author here: the list shows the caller's own skills (private drafts
- * included) plus the org-shared library, and the drawer's Private↔Shared
- * control lets an owner share their own. Attaching a skill to an upstream
- * stays admin-only (the drawer hides it for non-admins).
+ * included) plus the org's published library, and the drawer's Publishing
+ * control takes an owner's skill live (or files it for review, when the org
+ * requires that). Attaching a skill to an upstream stays admin-only (the
+ * drawer hides it for non-admins).
  */
 export function SkillsHome() {
   const [editingId, setEditingId] = useState<string | null>(null)
@@ -78,7 +80,8 @@ export function SkillsHome() {
         }
         description={
           <Text fz="sm" c="dimmed" mb="md">
-            Reusable playbooks your agent can load. Draft privately, then share with the org.
+            Reusable playbooks your agent can load. Draft and test privately, then publish to the
+            org.
           </Text>
         }
         error={error}
@@ -101,8 +104,8 @@ export function SkillsHome() {
               <tr>
                 <th>Title</th>
                 <th>Slug</th>
-                <th>Sharing</th>
-                <th>Status</th>
+                <th>State</th>
+                <th>Author</th>
                 <th>Updated</th>
               </tr>
             </thead>
@@ -114,10 +117,10 @@ export function SkillsHome() {
                     <code style={{ fontSize: 11 }}>{s.slug}</code>
                   </td>
                   <td>
-                    <VisibilityBadge visibility={s.visibility} />
+                    <LifecycleBadge skill={s} />
                   </td>
-                  <td>
-                    <StatusBadge status={s.status} />
+                  <td className="text-muted" title={s.createdBy?.email || undefined}>
+                    {personLabel(s.createdBy)}
                   </td>
                   <td className="text-muted">{relativeTime(s.updatedAt)}</td>
                 </tr>

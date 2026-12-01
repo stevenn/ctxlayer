@@ -24,6 +24,11 @@ PUBLIC_BASE_URL=https://your-worker.workers.dev
 # any policy.
 # ACCESS_POLICY=request
 
+# Skill publish policy. Default "open": every author publishes their own
+# skills to the org. Set "review" to have an admin approve a non-admin's
+# publish first (Admin · Skills › Awaiting review).
+# SKILL_PUBLISH_POLICY=review
+
 # Operator alerting (optional). Slack/Discord/generic incoming-webhook URL —
 # when set, cron/queue/poison-message failures are POSTed here (ops/alert.ts).
 # Set via `wrangler secret put ALERT_WEBHOOK_URL`. Unset ⇒ alerting is a no-op.

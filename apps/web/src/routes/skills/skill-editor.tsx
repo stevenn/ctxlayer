@@ -1,13 +1,13 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import { Link, useParams } from 'react-router-dom'
 import { Alert, Button, Group, Stack, Text, Title } from '@mantine/core'
 import type { DocContent, SkillDetail, SkillLintFinding } from '@ctxlayer/shared'
 import {
+  fetchMe,
   fetchSkill,
   fetchSkillContent,
   fetchSkillRevisionContent,
   fetchSkillRevisions,
-  patchSkill,
   putSkillContent,
   restoreSkillRevision,
   skillExportUrl
@@ -24,6 +24,10 @@ import {
   type SaveState
 } from '../../components/editor/save-controls'
 import { RevisionHistoryButton } from '../../components/editor/revision-history'
+import { useDialogs } from '../../lib/dialogs'
+import { useLoad } from '../../lib/use-load'
+import { LifecycleBadge } from './badges'
+import { useLifecycleControl } from './LifecycleControl'
 
 // Hard ceiling on a single save request so a hung connection can't leave
 // the editor stuck "saving…" forever — the abort surfaces as an error.
@@ -36,8 +40,11 @@ const SAVE_TIMEOUT_MS = 15_000
  *   - owner-or-admin write (backend-authorized); no Yjs / WS collab, just a
  *     single-writer REST PUT on debounce
  *   - no folder / lock
- *   - metadata (title, description, status, sharing, attachments) lives in
- *     the SkillDrawer; this page is body-focused
+ *   - metadata (title, description, attachments) lives in the SkillDrawer;
+ *     this page is body-focused
+ *   - every save lands on the WORKING copy; the org only gets it once it is
+ *     published (the header's publish control), so autosave is always safe
+ *   - a reader who can't write the skill gets its published copy, read-only
  */
 export function SkillEditor({
   basePath = '/app/skills',
@@ -76,6 +83,11 @@ export function SkillEditor({
     return () => ctrl.abort()
   }, [skillId])
 
+  const refreshDetail = useCallback(async () => {
+    const fresh = await fetchSkill(skillId).catch(() => null)
+    if (fresh) setDetail(fresh)
+  }, [skillId])
+
   // The single save path. `explicit` distinguishes a user Save/Discard
   // (clears the dirty state + advances the discard baseline, badge ->
   // "saved") from a background autosave (badge -> "autosaved", nav guard
@@ -99,6 +111,9 @@ export function SkillEditor({
           setSaveState({ kind: 'autosaved' })
         }
         setLintFindings(res.lintFindings)
+        // A save on a live skill turns into "unpublished changes" — refresh
+        // the detail so the header says so.
+        void refreshDetail()
         return true
       } catch (err) {
         // Re-flag dirty so the next idle attempt retries.
@@ -107,7 +122,7 @@ export function SkillEditor({
         return false
       }
     },
-    [skillId]
+    [skillId, refreshDetail]
   )
 
   // Stable explicit-save wrapper for the Save button + leave guard.
@@ -180,7 +195,10 @@ export function SkillEditor({
   }
 
   return (
-    <Stack gap="md" style={{ height: 'calc(100vh - 120px)' }}>
+    <LoadedEditor
+      detail={detail}
+      header={(lifecycle) => (
+        <>
       <Group justify="space-between" align="center">
         <div>
           <Text fz="xs" c="dimmed">
@@ -190,38 +208,38 @@ export function SkillEditor({
             {' / '}
             <code style={{ fontSize: 11 }}>{detail.slug}</code>
           </Text>
-          <Title order={2} fz={20} fw={600}>
-            {detail.title}
-          </Title>
+          <Group gap="xs" align="center">
+            <Title order={2} fz={20} fw={600}>
+              {detail.title}
+            </Title>
+            <LifecycleBadge skill={detail} />
+          </Group>
           <Text fz="sm" c="dimmed">
             {detail.description}
           </Text>
         </div>
         <Group gap="xs">
-          <SaveControls state={saveState} dirty={dirty} onSave={saveExplicit} onDiscard={discard} />
-          <RevisionHistoryButton
-            title={detail.title}
-            list={() => fetchSkillRevisions(skillId)}
-            fetchContent={(revId) => fetchSkillRevisionContent(skillId, revId)}
-            restore={(revId) => restoreSkillRevision(skillId, { revisionId: revId })}
-            onRestored={restoreFromHistory}
-          />
-          <ShareButton
-            skillId={skillId}
-            visibility={detail.visibility}
-            onChanged={async () => {
-              const fresh = await fetchSkill(skillId).catch(() => null)
-              if (fresh) setDetail(fresh)
-            }}
-          />
-          <StatusButton
-            skillId={skillId}
-            current={detail.status}
-            onChanged={async () => {
-              const fresh = await fetchSkill(skillId).catch(() => null)
-              if (fresh) setDetail(fresh)
-            }}
-          />
+          {detail.canWrite && (
+            <>
+              <SaveControls
+                state={saveState}
+                dirty={dirty}
+                onSave={saveExplicit}
+                onDiscard={discard}
+              />
+              <RevisionHistoryButton
+                title={detail.title}
+                list={() => fetchSkillRevisions(skillId)}
+                fetchContent={(revId) => fetchSkillRevisionContent(skillId, revId)}
+                restore={(revId) => restoreSkillRevision(skillId, { revisionId: revId })}
+                onRestored={(content) => {
+                  restoreFromHistory(content)
+                  void refreshDetail()
+                }}
+              />
+            </>
+          )}
+          {lifecycle.buttons}
           <Button
             size="xs"
             variant="default"
@@ -237,16 +255,27 @@ export function SkillEditor({
         </Group>
       </Group>
 
+      {lifecycle.notices}
+      {!detail.canWrite && (
+        <Alert color="gray" variant="light" radius="sm">
+          Read-only — this is the published version. Only its author and admins can edit it.
+        </Alert>
+      )}
+        </>
+      )}
+      // Publishing copies the SAVED working copy, so flush the editor first.
+      beforePublish={() => (dirtyRef.current ? doSave(true) : Promise.resolve(true))}
+      onChanged={refreshDetail}
+    >
       {lintFindings.length > 0 && (
         <Alert color="yellow" variant="light" radius="sm">
           <div style={{ fontWeight: 500, marginBottom: 4 }}>
-            ⚠ Schema linter found references that don't exist on attached upstreams
+            ⚠ Tool references worth checking
           </div>
           <ul style={{ margin: 0, paddingLeft: 18 }}>
             {lintFindings.map((f, i) => (
               <li key={i} style={{ fontSize: 12 }}>
-                <code>{f.reference}</code> — {f.kind}
-                {f.upstreamSlug ? ` (${f.upstreamSlug}${f.toolName ? `.${f.toolName}` : ''})` : ''}
+                <code>{f.reference}</code> — {lintText(f)}
               </li>
             ))}
           </ul>
@@ -268,94 +297,58 @@ export function SkillEditor({
         <BlockNoteEditor
           ref={editorRef}
           initialBlocks={initialBlocks}
-          editable={true}
+          editable={detail.canWrite}
           onChange={onChange}
         />
       </div>
 
       <LeaveGuard dirty={dirty} onSave={saveExplicit} onDiscard={discard} />
+    </LoadedEditor>
+  )
+}
+
+/**
+ * The page frame once the skill has loaded. Split out so the lifecycle
+ * control's hook (which needs a non-null `detail`) is not called
+ * conditionally; the header is a render prop because it lays out both the
+ * control's buttons and its notices.
+ */
+function LoadedEditor({
+  detail,
+  header,
+  beforePublish,
+  onChanged,
+  children
+}: {
+  detail: SkillDetail
+  header: (lifecycle: { buttons: ReactNode; notices: ReactNode }) => ReactNode
+  beforePublish: () => Promise<boolean>
+  onChanged: () => Promise<void>
+  children: ReactNode
+}) {
+  const { confirm } = useDialogs()
+  const { data: me } = useLoad((signal) => fetchMe(signal), [])
+  const lifecycle = useLifecycleControl({
+    detail,
+    isAdmin: me?.role === 'admin',
+    confirm,
+    onChanged,
+    beforePublish
+  })
+  return (
+    <Stack gap="md" style={{ height: 'calc(100vh - 120px)' }}>
+      {header(lifecycle)}
+      {children}
     </Stack>
   )
 }
 
-// ----- inline sharing toggle ---------------------------------------------
-
-// Mirrors the drawer's Sharing control: "Share with org" flips visibility to
-// org AND publishes in one move (so a freshly-shared skill actually surfaces);
-// "Make private" only narrows the audience, leaving status untouched.
-function ShareButton({
-  skillId,
-  visibility,
-  onChanged
-}: {
-  skillId: string
-  visibility: 'private' | 'org'
-  onChanged: () => Promise<void>
-}) {
-  const [busy, setBusy] = useState(false)
-  const shared = visibility === 'org'
-  return (
-    <Button
-      size="xs"
-      variant={shared ? 'default' : 'filled'}
-      color={shared ? 'gray' : 'blue'}
-      loading={busy}
-      title={
-        shared
-          ? 'Shared with the org. Click to make this skill private again.'
-          : 'Private to you. Click to share it org-wide (also publishes it).'
-      }
-      onClick={async () => {
-        setBusy(true)
-        try {
-          await patchSkill(
-            skillId,
-            shared ? { visibility: 'private' } : { visibility: 'org', status: 'published' }
-          )
-          await onChanged()
-        } finally {
-          setBusy(false)
-        }
-      }}
-    >
-      {shared ? 'Make private' : 'Share with org'}
-    </Button>
-  )
-}
-
-// ----- inline status toggle ----------------------------------------------
-
-function StatusButton({
-  skillId,
-  current,
-  onChanged
-}: {
-  skillId: string
-  current: 'draft' | 'published' | 'archived'
-  onChanged: () => Promise<void>
-}) {
-  const [busy, setBusy] = useState(false)
-  const next = current === 'published' ? 'draft' : 'published'
-  const label = current === 'published' ? 'Unpublish' : 'Publish'
-  return (
-    <Button
-      size="xs"
-      variant={current === 'published' ? 'default' : 'filled'}
-      color={current === 'published' ? 'gray' : 'green'}
-      loading={busy}
-      onClick={async () => {
-        setBusy(true)
-        try {
-          await patchSkill(skillId, { status: next })
-          await onChanged()
-        } finally {
-          setBusy(false)
-        }
-      }}
-    >
-      {label}
-    </Button>
-  )
+function lintText(f: SkillLintFinding): string {
+  if (f.kind === 'mangled_reference') {
+    return `works here, but write the tool's own name (${f.toolName}) so the skill survives a renamed upstream`
+  }
+  if (f.kind === 'unknown_upstream') return `no tool list is cached for ${f.upstreamSlug} yet`
+  return `not a tool you can reach on ${f.upstreamSlug}`
 }
 
 // ----- helpers -----------------------------------------------------------

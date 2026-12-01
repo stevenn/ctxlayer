@@ -1,14 +1,14 @@
 /**
  * D1 queries for `skills` + `skill_revisions`. Mirrors `docs.ts` in
  * shape but with skills-specific differences:
- *   - no folder / lock / per-skill ACL (open-read for any signed-in
- *     user, admin-write only)
- *   - status gate: drafts + archived are admin-only on read paths
+ *   - no folder / lock / per-skill ACL: who may read and write is decided
+ *     by skills/skill-access.ts (owner-or-admin write; org-published read)
  *   - no chunk count (skills aren't indexed into Vectorize in v1)
  *
- * The single MCP layer reads via `listSkillsForReader` /
- * `getSkillBySlug` which already apply the status filter for non-admin
- * callers; SPA admin routes use `listSkillsForAdmin` to see drafts.
+ * These queries do NOT gate by themselves, except the list helpers whose
+ * names say so (`listPublishedSkills`, `listSkillsVisibleToUser`,
+ * `listOwnDraftSkills`). Publish / review state transitions live in
+ * skill-lifecycle.ts.
  */
 
 import type { Env } from '../../env'
@@ -31,6 +31,15 @@ export interface SkillRow {
   created_at: number
   updated_at: number
   deleted_at: number | null
+  // Publishing (migration 0043). `published_hash` is the content hash of the
+  // copy agents are served; NULL `published_at` on a published skill means it
+  // predates the published copy and still serves its snapshot.
+  published_hash: string | null
+  published_at: number | null
+  review_state: '' | 'pending' | 'rejected'
+  review_hash: string | null
+  review_requested_at: number | null
+  review_note: string
 }
 
 export interface SkillWithUsersRow extends SkillRow {
@@ -43,12 +52,19 @@ export interface SkillWithUsersRow extends SkillRow {
   // skill's updated_at. 0 otherwise. Computed at read time via EXISTS
   // subquery; no persisted column needed.
   is_stale: number
+  // Content hash of the head revision (the working copy), or null when the
+  // skill has no body yet. Differs from `published_hash` when a published
+  // skill carries unpublished changes.
+  current_hash: string | null
 }
 
 const SELECT_SKILL_WITH_USERS = `
   SELECT s.id, s.slug, s.title, s.description, s.trigger_text, s.status,
          s.visibility, s.current_rev_id, s.drafter_meta, s.created_by,
          s.created_at, s.updated_at, s.deleted_at,
+         s.published_hash, s.published_at, s.review_state, s.review_hash,
+         s.review_requested_at, s.review_note,
+         r.content_hash AS current_hash,
          cu.email AS created_by_email,
          cu.name  AS created_by_name,
          ru.id    AS updated_by_id,
@@ -111,6 +127,23 @@ export async function listSkillsVisibleToUser(
     `${SELECT_SKILL_WITH_USERS}
      WHERE s.deleted_at IS NULL
        AND ( (s.status = 'published' AND s.visibility = 'org') OR s.created_by = ?1 )
+     ORDER BY s.updated_at DESC`
+  )
+    .bind(userId)
+    .all<SkillWithUsersRow>()
+  return res.results ?? []
+}
+
+/**
+ * The caller's own skills that are not live to the org and not archived:
+ * the drafts `list_skills` adds (flagged) so an author can find and test
+ * their own work over MCP.
+ */
+export async function listOwnDraftSkills(env: Env, userId: string): Promise<SkillWithUsersRow[]> {
+  const res = await env.DB.prepare(
+    `${SELECT_SKILL_WITH_USERS}
+     WHERE s.deleted_at IS NULL AND s.created_by = ?1 AND s.status != 'archived'
+       AND NOT (s.status = 'published' AND s.visibility = 'org')
      ORDER BY s.updated_at DESC`
   )
     .bind(userId)
@@ -220,7 +253,9 @@ export async function createSkill(env: Env, input: CreateSkillInput): Promise<Sk
       const row = await env.DB.prepare(
         `SELECT id, slug, title, description, trigger_text, status, visibility,
                 current_rev_id, drafter_meta, created_by,
-                created_at, updated_at, deleted_at
+                created_at, updated_at, deleted_at,
+                published_hash, published_at, review_state, review_hash,
+                review_requested_at, review_note
          FROM skills WHERE id = ?1`
       )
         .bind(id)
@@ -237,12 +272,12 @@ export async function createSkill(env: Env, input: CreateSkillInput): Promise<Sk
 
 export interface PatchSkillInput {
   // slug intentionally omitted: skill slugs are immutable after creation
-  // (public MCP id + on-disk SKILL.md path).
+  // (public MCP id + on-disk SKILL.md path). Status / visibility are not
+  // patchable either: they only move through skill-lifecycle.ts, which is
+  // what stamps the published copy and clears review state.
   title?: string
   description?: string
   triggerText?: string
-  status?: 'draft' | 'published' | 'archived'
-  visibility?: 'private' | 'org'
 }
 
 export async function patchSkill(env: Env, id: string, patch: PatchSkillInput): Promise<void> {
@@ -251,9 +286,7 @@ export async function patchSkill(env: Env, id: string, patch: PatchSkillInput): 
     {
       title: patch.title,
       description: patch.description,
-      trigger_text: patch.triggerText,
-      status: patch.status,
-      visibility: patch.visibility
+      trigger_text: patch.triggerText
     },
     id,
     { andWhere: 'deleted_at IS NULL' }

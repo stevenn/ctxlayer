@@ -1,6 +1,6 @@
 /**
  * Skill ↔ upstream(.tool) attachment management. Admin-only mutations;
- * reads are open (any signed-in user can see what's attached).
+ * reads follow the skill's own read gate (skills/skill-access.ts).
  */
 
 import { Hono } from 'hono'
@@ -10,6 +10,7 @@ import { requireAdmin, requireUser, type AuthedVariables } from '../auth/middlew
 import { requireCsrf } from '../auth/csrf'
 import { attachSkill, detachSkill, listAttachmentsForSkill } from '../db/queries/skill-attachments'
 import { getSkillById } from '../db/queries/skills'
+import { canReadSkill } from '../skills/skill-access'
 import { getUpstreamForAdmin } from '../db/queries/upstreams'
 import { audit } from '../audit/log'
 import { notFound, parseJsonBody } from './respond'
@@ -23,8 +24,10 @@ skillAttachmentsRoute.get('/', async (c) => {
   if (!skillId) return c.json({ error: 'missing_skill_id' }, 400)
   const skill = await getSkillById(c.env, skillId)
   if (!skill) return notFound(c)
-  if (c.get('user').role !== 'admin' && skill.status !== 'published')
-    return notFound(c)
+  // Same gate as the skill itself: a private skill's attachments are not
+  // readable by someone who can't read the skill.
+  const { userId, role } = c.get('user')
+  if (!canReadSkill(skill, userId, role)) return notFound(c)
   const rows = await listAttachmentsForSkill(c.env, skillId)
   return c.json(
     rows.map((r) => ({

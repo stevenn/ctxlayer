@@ -1,15 +1,24 @@
 /**
- * Skills REST surface. Reads follow the skill read gate (admin, owner,
- * or org-shared+published — see skills/skill-access.ts); writes are
- * owner-or-admin. Attaching a skill to an upstream stays admin-only
- * (api/skill-attachments.ts) — that surface fans the skill onto every
- * tool description, so it's the one authoring action non-owners can't do.
+ * Skills REST surface: authoring (create, metadata, body, revisions) and
+ * reads. Reads follow the skill read gate (admin, owner, or
+ * org-shared+published — see skills/skill-access.ts); writes are
+ * owner-or-admin.
+ *
+ * Every write here lands on the author's WORKING copy. What the org is
+ * served only changes through the lifecycle + review routes in
+ * api/skill-publishing.ts, so nothing in this file can put a skill live —
+ * `status` / `visibility` are not accepted on create or patch. A caller who
+ * can read but not write a skill is served its PUBLISHED copy.
+ *
+ * Attaching a skill to an upstream stays admin-only
+ * (api/skill-attachments.ts).
  */
 
 import { Hono, type Context } from 'hono'
 import { z } from 'zod'
 import {
   CreateSkillRequest,
+  parseSkillMd,
   RestoreRequest,
   SkillStatus,
   UpdateSkillRequest,
@@ -41,6 +50,7 @@ import { listAttachmentsForSkill } from '../db/queries/skill-attachments'
 import {
   contentDigest,
   deleteRevisionObjects,
+  readPublishedBody,
   readRevision,
   readSnapshot,
   restoreFromRevision,
@@ -50,6 +60,9 @@ import { audit } from '../audit/log'
 import { lintSkillBody } from '../skills/schema-linter'
 import { buildSkillExport, buildSkillExportEntry } from '../skills/export'
 import { renderSkillMd } from '../skills/skill-md'
+import { markdownToBlocks } from '../skills/markdown-to-blocks'
+import { pinPublishedBeforeWrite } from '../skills/lifecycle'
+import { metadataLocked, publishNeedsReview } from '../skills/publish-policy'
 import { packArchive } from '../bundle/archive'
 import { notFound, parseJsonBody } from './respond'
 import { saveRevisionContent } from './revision-save'
@@ -73,24 +86,31 @@ skillsRoute.get('/', async (c) => {
     role === 'admin'
       ? await listSkillsForAdmin(c.env, { status })
       : await listSkillsVisibleToUser(c.env, userId)
-  const body: SkillSummary[] = rows.map(toSummary)
+  const body: SkillSummary[] = rows.map((row) =>
+    toSummary(row, canWriteSkill(row, userId, role))
+  )
   return c.json(body)
 })
 
 skillsRoute.post('/', async (c) => {
   const parsed = await parseJsonBody(c, CreateSkillRequest)
   if (!parsed.ok) return parsed.res
-  const { userId, role } = c.get('user')
+  const { userId } = c.get('user')
   try {
-    const { content, ...meta } = parsed.data
-    // New skills default to private so authors can draft and test before
-    // sharing; admins keep 'org' for parity with pre-visibility behavior.
-    // An explicit `visibility` in the request always wins.
-    const visibility = meta.visibility ?? (role === 'admin' ? 'org' : 'private')
-    const row = await createSkill(c.env, { ...meta, visibility, createdBy: userId })
-    // If the caller supplied an initial body (CLI draft-skill does),
-    // persist a first revision now so the skill isn't empty on first
-    // read.
+    const { content: blocks, bodyMd, ...meta } = parsed.data
+    // Always a private draft, for admins too: going live is the lifecycle
+    // endpoint's job (pre-publish checks, review gate, published copy).
+    const row = await createSkill(c.env, {
+      ...meta,
+      status: 'draft',
+      visibility: 'private',
+      createdBy: userId
+    })
+    // An initial body — blocks, or an imported SKILL.md (frontmatter
+    // stripped here too, whatever the client did) — becomes the first
+    // revision so the skill isn't empty on first read.
+    const content =
+      blocks ?? (bodyMd ? { blocks: markdownToBlocks(parseSkillMd(bodyMd).body) } : undefined)
     if (content) {
       const revisionId = newId()
       const put = await writeRevisionAndSnapshot(c.env, row.id, revisionId, content)
@@ -107,7 +127,7 @@ skillsRoute.post('/', async (c) => {
       actorId: userId,
       action: 'skill.create',
       target: row.id,
-      meta: { draftedBy: parsed.data.drafterMeta ? 'cli' : 'manual' }
+      meta: { draftedBy: parsed.data.drafterMeta ? 'cli' : bodyMd ? 'import' : 'manual' }
     })
     return c.json({ id: row.id, slug: row.slug }, 201)
   } catch (err) {
@@ -142,18 +162,19 @@ skillsRoute.get('/:id', async (c) => {
   const row = await getSkillById(c.env, id)
   if (!row || !canReadSkill(row, userId, role)) return notFound(c)
   const attachments = await listAttachmentsForSkill(c.env, id)
-  // `tags` left the shared schema in 2026-08: skill_tags never had a
-  // writer (always-empty arrays, one dead D1 round trip per detail).
-  // Emitted as a constant so pre-deploy SPA bundles keep parsing; drop
-  // the field on the next pass through this file.
-  const body = {
-    ...toSummary(row),
+  const canWrite = canWriteSkill(row, userId, role)
+  const body: SkillDetail = {
+    ...toSummary(row, canWrite),
     triggerText: row.trigger_text,
     currentRevId: row.current_rev_id,
     attachments: attachments.map(toAttachmentRef),
-    tags: { teams: [], products: [], tags: [] },
-    drafterMeta: parseDrafterMeta(row.drafter_meta)
-  } satisfies SkillDetail & { tags: unknown }
+    drafterMeta: parseDrafterMeta(row.drafter_meta),
+    canWrite,
+    publishNeedsReview: canWrite && publishNeedsReview(c.env, role),
+    metadataLocked: canWrite && metadataLocked(c.env, row, role),
+    reviewNote: canWrite ? row.review_note : '',
+    reviewRequestedAt: canWrite ? row.review_requested_at : null
+  }
   return c.json(body)
 })
 
@@ -163,6 +184,16 @@ skillsRoute.patch('/:id', async (c) => {
   if (gate instanceof Response) return gate
   const parsed = await parseJsonBody(c, UpdateSkillRequest)
   if (!parsed.ok) return parsed.res
+  if (metadataLocked(c.env, gate, c.get('user').role)) {
+    return c.json(
+      {
+        error: 'metadata_locked',
+        message:
+          'Title, description and trigger hints are fixed while this skill is published or in review. Ask an admin to change them, or unpublish it first.'
+      },
+      409
+    )
+  }
   try {
     await patchSkill(c.env, id, parsed.data)
     await audit(c.env, { actorId: c.get('user').userId, action: 'skill.patch', target: id })
@@ -187,18 +218,24 @@ skillsRoute.get('/:id/content', async (c) => {
   const { userId, role } = c.get('user')
   const row = await getSkillById(c.env, id)
   if (!row || !canReadSkill(row, userId, role)) return notFound(c)
-  const content = (await readSnapshot(c.env, id)) ?? { blocks: [] }
-  return c.json(content)
+  // An author gets the working copy they are editing; a reader gets what
+  // the org is served, never unpublished edits.
+  const content = canWriteSkill(row, userId, role)
+    ? await readSnapshot(c.env, id)
+    : await readPublishedBody(c.env, row)
+  return c.json(content ?? { blocks: [] })
 })
 
-// Per-skill SKILL.md download. Read-gated (canReadSkill), so an author can
-// export their own private draft to test it in Claude Code before sharing.
+// Per-skill SKILL.md download. Read-gated (canReadSkill). An author gets
+// their working copy (so a private draft can be tested in Claude Code
+// before sharing); a reader gets the published copy.
 skillsRoute.get('/:id/export', async (c) => {
   const id = c.req.param('id')
   const { userId, role } = c.get('user')
   const row = await getSkillById(c.env, id)
   if (!row || !canReadSkill(row, userId, role)) return notFound(c)
-  const md = renderSkillMd(await buildSkillExportEntry(c.env, row), {
+  const copy = canWriteSkill(row, userId, role) ? 'working' : 'published'
+  const md = renderSkillMd(await buildSkillExportEntry(c.env, row, copy), {
     provenance: true,
     forceLf: true
   })
@@ -214,9 +251,10 @@ skillsRoute.get('/:id/export', async (c) => {
 
 skillsRoute.put('/:id/content', async (c) => {
   const id = c.req.param('id')
-  const { userId } = c.get('user')
+  const { userId, role } = c.get('user')
   const gate = await loadForWrite(c, id)
   if (gate instanceof Response) return gate
+  await pinPublishedBeforeWrite(c.env, gate)
   const raw = await c.req.arrayBuffer()
   // Autosave coalescing — same policy as docs (see db/revision-policy.ts).
   // `?mode=autosave` opts into coalescing; absent/explicit cuts a checkpoint.
@@ -244,7 +282,7 @@ skillsRoute.put('/:id/content', async (c) => {
     // ride along but don't block. Lint failures themselves never fail
     // the save (skill body is already persisted).
     try {
-      lintFindings = await lintSkillBody(c.env, id, outcome.content)
+      lintFindings = await lintSkillBody(c.env, id, outcome.content, { userId, role })
     } catch (err) {
       console.error('skill linter failed (non-fatal):', err)
     }
@@ -291,6 +329,7 @@ skillsRoute.post('/:id/restore', async (c) => {
   if (!parsed.ok) return parsed.res
   const sourceRev = await getSkillRevision(c.env, id, parsed.data.revisionId)
   if (!sourceRev) return c.json({ error: 'revision_not_found' }, 404)
+  await pinPublishedBeforeWrite(c.env, gate)
   const newRevId = newId()
   const put = await restoreFromRevision(c.env, id, sourceRev.id, newRevId)
   if (!put) return c.json({ error: 'revision_body_missing' }, 410)
@@ -318,7 +357,7 @@ type SkillCtx = Context<{ Bindings: Env; Variables: AuthedVariables }>
  * but the caller isn't the owner or an admin. Use as:
  *   `const gate = await loadForWrite(c, id); if (gate instanceof Response) return gate`.
  */
-async function loadForWrite(c: SkillCtx, id: string): Promise<SkillWithUsersRow | Response> {
+export async function loadForWrite(c: SkillCtx, id: string): Promise<SkillWithUsersRow | Response> {
   const { userId, role } = c.get('user')
   const row = await getSkillById(c.env, id)
   if (!row || !canReadSkill(row, userId, role)) return notFound(c)
@@ -326,8 +365,21 @@ async function loadForWrite(c: SkillCtx, id: string): Promise<SkillWithUsersRow 
   return row
 }
 
-function toSummary(row: SkillWithUsersRow): SkillSummary {
+/**
+ * `canWrite` gates the author-side publishing facts: a reader of a live
+ * skill has no business knowing it has pending edits or a review request.
+ */
+function toSummary(row: SkillWithUsersRow, canWrite: boolean): SkillSummary {
+  const live = row.status === 'published' && row.visibility === 'org'
   return {
+    reviewState: canWrite ? row.review_state : '',
+    hasUnpublishedChanges:
+      canWrite &&
+      live &&
+      row.published_hash != null &&
+      row.current_hash != null &&
+      row.published_hash !== row.current_hash,
+    publishedAt: live ? row.published_at : null,
     id: row.id,
     slug: row.slug,
     title: row.title,
