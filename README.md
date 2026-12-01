@@ -326,6 +326,21 @@ identity, FK-cleans memberships/roles/credentials). A suspended or deleted user
 is cut on their next request — the session is re-checked against the DB every
 call. Design notes: [`docs/plan/L-entitlement.md`](docs/plan/L-entitlement.md).
 
+#### 2e. Skill publish policy (`SKILL_PUBLISH_POLICY`)
+
+Any signed-in user can write a skill; it starts as a private draft that only
+its author (and admins) can see and load. Publishing puts it in every user's
+agent skill list, so `SKILL_PUBLISH_POLICY` (`wrangler.toml [vars]`,
+injectable from `.prod.vars`) decides who may do that:
+
+| `SKILL_PUBLISH_POLICY` | Who publishes |
+| --- | --- |
+| `open` *(default)* | Every author publishes their own skill directly. |
+| `review` | A non-admin's publish becomes a request; an admin approves or rejects it in **Admin · Skills › Awaiting review**. Admins publish directly. |
+
+Under either policy, edits to a published skill stay private to its author
+until they are published again — the org keeps the last published version.
+
 ### 3. Deployment secrets
 
 Beyond the IdP credentials, the worker needs:

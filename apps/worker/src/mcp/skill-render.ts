@@ -13,7 +13,8 @@ import {
   type SkillAttachmentRow
 } from '../db/queries/skill-attachments'
 import { getSkillBySlug, listPublishedSkills, type SkillWithUsersRow } from '../db/queries/skills'
-import { readSnapshot } from '../storage/skills-r2'
+import { readPublishedBody, readSnapshot } from '../storage/skills-r2'
+import { canWriteSkill } from '../skills/skill-access'
 import { renderBlocksToMarkdown } from '../rag/markdown'
 import { renderSkillMd } from '../skills/skill-md'
 
@@ -77,9 +78,11 @@ export function servableOverExtension(row: { slug: string; description: string }
 async function renderPublished(
   env: Env,
   row: SkillWithUsersRow,
-  attachments: SkillAttachmentRow[]
+  attachments: SkillAttachmentRow[],
+  copy: 'published' | 'working' = 'published'
 ): Promise<string> {
-  const content = await readSnapshot(env, row.id)
+  const content =
+    copy === 'working' ? await readSnapshot(env, row.id) : await readPublishedBody(env, row)
   const body = content ? renderBlocksToMarkdown(content.blocks) : ''
   // Agent-facing (no provenance comment); shared renderer keeps the shape
   // identical to the web SKILL.md download, bar the upstream clause.
@@ -100,14 +103,41 @@ async function renderPublished(
  * slug, or null if the slug is unknown / not org-shared+published.
  * Single-sourced read shared by get_skill and both resource surfaces
  * (mcp:// and skill://) so the visibility gate and rendering never drift
- * between them. Private skills never surface here — owner-scoped MCP
- * access (draft-and-test) threads a caller id in a later phase.
+ * between them. Only the PUBLISHED copy is served: unpublished edits and
+ * private drafts never surface here (an author tests those through
+ * `loadSkillMarkdownForCaller`).
  */
 export async function loadPublishedSkillMarkdown(env: Env, slug: string): Promise<string | null> {
   const row = await getSkillBySlug(env, slug)
   if (!row || row.status !== 'published' || row.visibility !== 'org') return null
   const attachments = (await listAttachmentsForSkills(env, [row.id])).get(row.id) ?? []
   return renderPublished(env, row, attachments)
+}
+
+/**
+ * `get_skill` for a known caller: the published copy for everyone, plus —
+ * for the skill's owner or an admin only — the WORKING copy, so a draft can
+ * be tested before it is published:
+ *   - a skill that is not live is served as its working copy (there is
+ *     nothing else to serve);
+ *   - a live skill serves the working copy only when `draft` is asked for.
+ * Anyone else gets null for a skill that is not live, exactly as for a slug
+ * that does not exist. Archived skills are never served.
+ */
+export async function loadSkillMarkdownForCaller(
+  env: Env,
+  slug: string,
+  caller: { userId: string | undefined; role: string | undefined },
+  opts: { draft?: boolean } = {}
+): Promise<{ markdown: string; copy: 'published' | 'working' } | null> {
+  const row = await getSkillBySlug(env, slug)
+  if (!row || row.status === 'archived') return null
+  const live = row.status === 'published' && row.visibility === 'org'
+  const mayWrite = canWriteSkill(row, caller.userId ?? null, caller.role ?? '')
+  const copy = live && !(opts.draft && mayWrite) ? 'published' : 'working'
+  if (copy === 'working' && !mayWrite) return null
+  const attachments = (await listAttachmentsForSkills(env, [row.id])).get(row.id) ?? []
+  return { markdown: await renderPublished(env, row, attachments, copy), copy }
 }
 
 /**

@@ -9,9 +9,10 @@
  *   readable = admin
  *           OR owner (created_by === caller)
  *           OR (visibility === 'org' AND status === 'published').
- * Write is owner-or-admin. Attaching a skill to an upstream is a
- * separate, stricter admin-only action (it fans the skill onto every
- * tool description) and is NOT governed here — see api/skill-attachments.ts.
+ * Write is owner-or-admin, and means the WORKING copy: whether a write may
+ * also go live is the publish policy's call (skills/publish-policy.ts).
+ * Attaching a skill to an upstream is a separate, stricter admin-only
+ * action and is NOT governed here — see api/skill-attachments.ts.
  */
 
 import type { SkillWithUsersRow } from '../db/queries/skills'

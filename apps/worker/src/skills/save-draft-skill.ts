@@ -7,9 +7,10 @@
  *     reusing the existing skill_revisions history (restorable in the editor).
  *   - otherwise → CREATE a new private draft.
  * Updates are owner-scoped and non-destructive (prior body stays a revision).
- * A published skill can be updated too — the edit is LIVE to the org, same as
- * editing it in the SPA — so the result flags `created`/`status` for a clear
- * "this went live" message.
+ * A published skill can be updated too, but the new body is an UNPUBLISHED
+ * change: the org keeps being served the published copy until a person
+ * publishes from the SPA (skills/lifecycle.ts). This tool never publishes —
+ * an agent must not be able to put text in front of the whole org.
  */
 
 import { SLUG_PREFIX, slugifyBody } from '@ctxlayer/shared'
@@ -28,6 +29,8 @@ import { lintSkillBody, type LintFinding } from './schema-linter'
 import { markdownToBlocks } from './markdown-to-blocks'
 import { DRAFTER_PROMPT_VERSION } from './drafter-prompt'
 import { audit } from '../audit/log'
+import { pinPublishedBeforeWrite } from './lifecycle'
+import { metadataLocked } from './publish-policy'
 import { newId } from '../db/queries/util'
 
 export interface SaveDraftSkillInput {
@@ -58,9 +61,12 @@ export interface SaveDraftSkillResult {
   lintFindings: LintFinding[]
   /** false when an existing skill was updated in place. */
   created: boolean
-  /** The (unchanged) status of the skill written to. 'published' means the
-   *  edit is live to the org. */
+  /** The (unchanged) status of the skill written to. On 'published' the
+   *  save is an unpublished change, not live. */
   status: 'draft' | 'published' | 'archived'
+  /** True when title / description / trigger hints were left as they were
+   *  because the review policy freezes them for this caller right now. */
+  metadataSkipped: boolean
   /** Total revisions after this save — i.e. the version number. */
   version: number
 }
@@ -121,16 +127,21 @@ async function updateExistingSkill(
   target: SkillWithUsersRow,
   content: SkillContent
 ): Promise<SaveDraftSkillResult> {
-  // Refresh identity; status/visibility are deliberately untouched (a
-  // published skill stays live — editing its body is the live edit, same as
-  // the SPA). drafter_meta is left as the original provenance.
-  await patchSkill(env, target.id, {
-    title: input.title,
-    description: input.description,
-    triggerText: input.triggerText
-  })
+  // Refresh identity; lifecycle state is deliberately untouched.
+  // drafter_meta is left as the original provenance. Title / description
+  // are served live, so they stay as approved when the review policy
+  // freezes them for this caller.
+  const metadataSkipped = metadataLocked(env, target, input.role ?? '')
+  if (!metadataSkipped) {
+    await patchSkill(env, target.id, {
+      title: input.title,
+      description: input.description,
+      triggerText: input.triggerText
+    })
+  }
+  await pinPublishedBeforeWrite(env, target)
   await writeRevision(env, target.id, input.userId, content)
-  const lintFindings = await lintQuietly(env, target.id, content)
+  const lintFindings = await lintQuietly(env, target.id, content, input)
   await audit(env, {
     actorId: input.userId,
     action: 'skill.update',
@@ -144,7 +155,15 @@ async function updateExistingSkill(
     }
   })
   const version = (await listSkillRevisions(env, target.id)).length
-  return { id: target.id, slug: target.slug, lintFindings, created: false, status: target.status, version }
+  return {
+    id: target.id,
+    slug: target.slug,
+    lintFindings,
+    created: false,
+    status: target.status,
+    version,
+    metadataSkipped
+  }
 }
 
 async function createDraftSkill(
@@ -168,14 +187,22 @@ async function createDraftSkill(
     createdBy: input.userId
   })
   await writeRevision(env, row.id, input.userId, content)
-  const lintFindings = await lintQuietly(env, row.id, content)
+  const lintFindings = await lintQuietly(env, row.id, content, input)
   await audit(env, {
     actorId: input.userId,
     action: 'skill.create',
     target: row.id,
     meta: { source: 'mcp', draftedBy: 'agent' }
   })
-  return { id: row.id, slug: row.slug, lintFindings, created: true, status: 'draft', version: 1 }
+  return {
+    id: row.id,
+    slug: row.slug,
+    lintFindings,
+    created: true,
+    status: 'draft',
+    version: 1,
+    metadataSkipped: false
+  }
 }
 
 async function writeRevision(
@@ -200,10 +227,14 @@ async function writeRevision(
 async function lintQuietly(
   env: Env,
   skillId: string,
-  content: SkillContent
+  content: SkillContent,
+  caller: Pick<SaveDraftSkillInput, 'userId' | 'role'>
 ): Promise<LintFinding[]> {
   try {
-    return await lintSkillBody(env, skillId, content)
+    return await lintSkillBody(env, skillId, content, {
+      userId: caller.userId,
+      role: caller.role ?? ''
+    })
   } catch (err) {
     console.error('skill linter failed (non-fatal):', err)
     return []

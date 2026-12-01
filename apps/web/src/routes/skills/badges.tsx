@@ -1,27 +1,49 @@
-import { Badge } from '@mantine/core'
-import type { SkillStatus, SkillVisibility } from '@ctxlayer/shared'
+import { Badge, Group } from '@mantine/core'
+import { skillLifecycleState, type SkillSummary } from '@ctxlayer/shared'
 
-/** Lifecycle badge (draft / published / archived). Shared by the user
- *  and admin skill lists so the colouring never drifts. */
-export function StatusBadge({ status }: { status: SkillStatus }) {
-  const colour = status === 'published' ? 'green' : status === 'draft' ? 'yellow' : 'gray'
+type LifecycleFields = Pick<
+  SkillSummary,
+  'status' | 'visibility' | 'reviewState' | 'hasUnpublishedChanges'
+>
+
+/**
+ * The one lifecycle a person sees — Private draft / Published / Archived —
+ * plus what is outstanding on it (a review request, unpublished edits).
+ * Shared by the user list, the admin list, the drawer and the editor so the
+ * wording and colours never drift.
+ */
+export function LifecycleBadge({ skill }: { skill: LifecycleFields }) {
+  const state = skillLifecycleState(skill)
   return (
-    <Badge color={colour} variant={status === 'published' ? 'filled' : 'light'}>
-      {status}
-    </Badge>
-  )
-}
-
-/** Audience badge (Private / Shared). Orthogonal to status — a skill is
- *  only live to the org when Shared AND published. */
-export function VisibilityBadge({ visibility }: { visibility: SkillVisibility }) {
-  return visibility === 'org' ? (
-    <Badge color="blue" variant="light">
-      Shared
-    </Badge>
-  ) : (
-    <Badge color="gray" variant="light">
-      Private
-    </Badge>
+    <Group gap={6} wrap="nowrap">
+      {state === 'published' ? (
+        <Badge color="green" variant="filled">
+          Published
+        </Badge>
+      ) : state === 'archived' ? (
+        <Badge color="gray" variant="light">
+          Archived
+        </Badge>
+      ) : (
+        <Badge color="yellow" variant="light">
+          Private draft
+        </Badge>
+      )}
+      {skill.reviewState === 'pending' && (
+        <Badge color="blue" variant="light">
+          In review
+        </Badge>
+      )}
+      {skill.reviewState === 'rejected' && (
+        <Badge color="red" variant="light">
+          Not approved
+        </Badge>
+      )}
+      {skill.reviewState !== 'pending' && skill.hasUnpublishedChanges && (
+        <Badge color="orange" variant="light">
+          Unpublished changes
+        </Badge>
+      )}
+    </Group>
   )
 }

@@ -14,27 +14,42 @@ export const SkillSlug = z
   .regex(/^[a-z0-9]+(?:-[a-z0-9]+)*$/, 'lowercase, digits and dashes only')
 export type SkillSlug = z.infer<typeof SkillSlug>
 
-// Lifecycle axis (independent of the `visibility` audience axis below).
-//   draft     — work in progress; not surfaced org-wide even when shared.
-//   published — finalized; surfaced to the org when visibility='org'.
-//   archived  — retired; hidden from list_skills, kept for audit/un-archive.
-// Who may READ combines status with visibility + ownership — see
-// SkillVisibility and apps/worker/src/skills/skill-access.ts.
+/** Cap on an imported SKILL.md (characters). */
+export const SKILL_IMPORT_MAX_CHARS = 200_000
+
+// The two stored columns behind a skill's lifecycle. The API only produces
+// three pairs — draft+private (the author's working draft), published+org
+// (live to the org), archived+private (retired) — and moves between them
+// through the lifecycle endpoint, never by patching a column. Older rows can
+// hold other pairs (org+draft, private+published); `skillLifecycleState`
+// reads those as not live, which is also how the read gate treats them:
+//   readable = admin OR created_by=caller OR (visibility='org' AND
+//   status='published')  — apps/worker/src/skills/skill-access.ts.
+// The owner (and admins) can load a not-yet-live skill over MCP with
+// get_skill, so a draft can be tested before it is published.
 export const SkillStatus = z.enum(['draft', 'published', 'archived'])
 export type SkillStatus = z.infer<typeof SkillStatus>
 
-// Audience axis, orthogonal to `status`.
-//   private — readable only by the owner (created_by) + admins. The
-//     owner's own MCP session still sees it, so a skill can be drafted
-//     and tested privately before sharing.
-//   org     — readable by any signed-in user WHEN status='published'
-//     (the existing org-wide open-read stance).
-// Read gate = admin OR created_by=caller OR (visibility='org' AND
-// status='published'). New user-authored skills default to private+draft;
-// "Share" flips to org+published. Existing skills grandfather to 'org'
-// (migration 0031 DEFAULT), preserving today's behavior.
 export const SkillVisibility = z.enum(['private', 'org'])
 export type SkillVisibility = z.infer<typeof SkillVisibility>
+
+// The one lifecycle a person sees, derived from the two columns.
+export const SkillLifecycleState = z.enum(['draft', 'published', 'archived'])
+export type SkillLifecycleState = z.infer<typeof SkillLifecycleState>
+
+export function skillLifecycleState(s: {
+  status: SkillStatus
+  visibility: SkillVisibility
+}): SkillLifecycleState {
+  if (s.status === 'archived') return 'archived'
+  return s.status === 'published' && s.visibility === 'org' ? 'published' : 'draft'
+}
+
+// Review gate (SKILL_PUBLISH_POLICY=review): '' = nothing outstanding,
+// 'pending' = a publish request awaits an admin, 'rejected' = the last
+// request was turned down (see the detail's `reviewNote`).
+export const SkillReviewState = z.enum(['', 'pending', 'rejected'])
+export type SkillReviewState = z.infer<typeof SkillReviewState>
 
 // One upstream-tool reference attached to a skill. tool_name empty
 // string means the attachment is to the whole upstream (shows on
@@ -62,7 +77,14 @@ export const SkillSummary = z.object({
   // Reserved for M8: true when an attached upstream tool's schema
   // changed after this skill's updated_at. M7a always emits false;
   // M8 wires the join.
-  isStale: z.boolean().optional()
+  isStale: z.boolean().optional(),
+  // Publishing. All three are author-side facts: they are blanked ('' /
+  // false) for a caller who can only read the skill.
+  //   hasUnpublishedChanges — live, and the working copy differs from the
+  //     copy the org is served.
+  reviewState: SkillReviewState.default(''),
+  hasUnpublishedChanges: z.boolean().default(false),
+  publishedAt: z.number().nullish()
 })
 export type SkillSummary = z.infer<typeof SkillSummary>
 
@@ -73,7 +95,19 @@ export const SkillDetail = SkillSummary.extend({
   // M8: opaque JSON blob set by the drafting flow (CLI's draft-skill
   // command). Null for manually-authored skills. Shape validated via
   // DrafterMeta in draft-context-types.ts when the SPA reads it.
-  drafterMeta: z.unknown().nullable()
+  drafterMeta: z.unknown().nullable(),
+  // Whether the CALLER may edit this skill (owner or admin). A reader gets
+  // the published copy and a read-only view.
+  canWrite: z.boolean().default(false),
+  // True when the caller's publish would file a review request instead of
+  // going live (review policy, caller is not an admin).
+  publishNeedsReview: z.boolean().default(false),
+  // True when the caller may not change title / description / trigger hints
+  // right now: under the review policy those are part of what an admin
+  // approved, so they are frozen for a non-admin while live or in review.
+  metadataLocked: z.boolean().default(false),
+  reviewNote: z.string().default(''),
+  reviewRequestedAt: z.number().nullish()
 })
 export type SkillDetail = z.infer<typeof SkillDetail>
 
@@ -85,10 +119,11 @@ export const CreateSkillRequest = z.object({
   title: z.string().min(1).max(200),
   description: z.string().min(1).max(500),
   triggerText: z.string().max(500).optional(),
-  status: SkillStatus.optional(),
-  // Defaults server-side to 'private' for owner-authored skills (admin
-  // create keeps 'org' for parity with the pre-visibility behavior).
-  visibility: SkillVisibility.optional(),
+  // A new skill is always a private draft; it goes live only through the
+  // lifecycle endpoint, which runs the pre-publish checks and review gate.
+  // Initial body as markdown (the "Import SKILL.md" path). Frontmatter, if
+  // any, is stripped server-side. Ignored when `content` is given.
+  bodyMd: z.string().max(SKILL_IMPORT_MAX_CHARS).optional(),
   // M8: opaque drafter metadata bag set by the CLI's draft-skill
   // command. Unparsed at the API boundary so additive fields don't
   // require schema bumps; the SPA validates shape on read.
@@ -107,12 +142,67 @@ export const UpdateSkillRequest = z.object({
   // Renaming would orphan every one of those — so it's never patched.
   title: z.string().min(1).max(200).optional(),
   description: z.string().min(1).max(500).optional(),
-  triggerText: z.string().max(500).optional(),
-  status: SkillStatus.optional(),
-  // Owner toggles private↔org to share/unshare their skill.
-  visibility: SkillVisibility.optional()
+  triggerText: z.string().max(500).optional()
+  // No status / visibility: see SkillLifecycleRequest.
 })
 export type UpdateSkillRequest = z.infer<typeof UpdateSkillRequest>
+
+// ----- lifecycle + review -------------------------------------------------
+
+// The only way a skill changes lifecycle state.
+//   publish   — go live with the current working copy (first publish, or
+//               "publish changes"). Under the review policy a non-admin's
+//               publish files a request instead.
+//   unpublish — back to a private draft.
+//   archive   — retire.  restore — archived → private draft.
+//   withdraw  — cancel a pending request / dismiss a rejection.
+export const SkillLifecycleAction = z.enum(['publish', 'unpublish', 'archive', 'restore', 'withdraw'])
+export type SkillLifecycleAction = z.infer<typeof SkillLifecycleAction>
+
+export const SkillLifecycleRequest = z.object({ action: SkillLifecycleAction })
+export type SkillLifecycleRequest = z.infer<typeof SkillLifecycleRequest>
+
+// One pre-publish finding. An 'error' blocks the publish (422); a 'warning'
+// rides along on a successful one.
+export const SkillPublishIssue = z.object({
+  code: z.enum(['empty_body', 'not_native_loadable', 'unknown_tool', 'unknown_upstream']),
+  severity: z.enum(['error', 'warning']),
+  message: z.string()
+})
+export type SkillPublishIssue = z.infer<typeof SkillPublishIssue>
+
+export const SkillLifecycleResult = z.object({
+  // 'pending' = the publish was filed for review rather than applied.
+  outcome: z.enum(['published', 'pending', 'draft', 'archived']),
+  warnings: z.array(SkillPublishIssue)
+})
+export type SkillLifecycleResult = z.infer<typeof SkillLifecycleResult>
+
+export const SkillPublishBlocked = z.object({
+  error: z.literal('publish_blocked'),
+  issues: z.array(SkillPublishIssue)
+})
+export type SkillPublishBlocked = z.infer<typeof SkillPublishBlocked>
+
+// What an admin reviews: the candidate exactly as it would go live, and the
+// copy currently live (null on a first publish).
+export const SkillReviewDetail = z.object({
+  title: z.string(),
+  description: z.string(),
+  triggerText: z.string(),
+  candidateMd: z.string(),
+  publishedMd: z.string().nullable(),
+  requestedAt: z.number().nullable(),
+  requestedBy: UserSummary.nullish()
+})
+export type SkillReviewDetail = z.infer<typeof SkillReviewDetail>
+
+export const SkillReviewDecision = z.object({
+  decision: z.enum(['approve', 'reject']),
+  // Shown to the author on a rejection.
+  note: z.string().max(1000).optional()
+})
+export type SkillReviewDecision = z.infer<typeof SkillReviewDecision>
 
 // Reuse DocContent shape — skill body is the same BlockNote block tree.
 export { DocContent as SkillContent }

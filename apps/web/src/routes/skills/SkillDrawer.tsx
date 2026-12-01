@@ -3,8 +3,10 @@ import { Alert, Badge, Button, Drawer, Group, Stack, Text, TextInput, Textarea }
 import type { SkillDetail } from '@ctxlayer/shared'
 import { KV, Section } from '../../components/admin-bits'
 import { deleteSkill, fetchSkill, patchSkill, skillExportUrl } from '../../lib/api'
+import { LifecycleBadge } from './badges'
+import { lifecycleHint, useLifecycleControl } from './LifecycleControl'
 import { useBusyAction } from '../../lib/use-busy'
-import { useDialogs, useDrawerConfirm } from '../../lib/dialogs'
+import { useDialogs, useDrawerConfirm, type ConfirmOpts } from '../../lib/dialogs'
 import { explain } from './helpers'
 import { AttachManager } from './AttachManager'
 import { DrafterMetaCard } from './DrafterMetaCard'
@@ -17,8 +19,8 @@ export function SkillDrawer({
   onOpenEditor
 }: {
   skillId: string
-  // Attaching a skill to an upstream is admin-only (it fans onto every
-  // tool description) — the Attachments section renders only for admins.
+  // Attaching a skill to an upstream is admin-only — the Attachments
+  // section renders only for admins.
   isAdmin: boolean
   onClose: () => void
   onChanged: () => void
@@ -78,35 +80,6 @@ export function SkillDrawer({
       onChanged()
     }, 'Save metadata')
 
-  const setStatus = (next: 'draft' | 'published' | 'archived') =>
-    withBusy(async () => {
-      if (detail?.status === 'published' && next !== 'published') {
-        const ok = await confirm({
-          title: `Move out of published?`,
-          message: `This skill is currently live. Setting it to "${next}" hides it from list_skills and the CLI export.`,
-          confirmLabel: 'Yes, change status',
-          danger: true
-        })
-        if (!ok) return
-      }
-      await patchSkill(skillId, { status: next })
-      await load()
-      onChanged()
-    }, 'Status change')
-
-  const setVisibility = (next: 'private' | 'org') =>
-    withBusy(async () => {
-      // "Shared" means live to the org — flip visibility AND publish in one
-      // move so a freshly-shared skill actually surfaces. "Private" only
-      // narrows the audience; it leaves the lifecycle status untouched.
-      await patchSkill(
-        skillId,
-        next === 'org' ? { visibility: 'org', status: 'published' } : { visibility: 'private' }
-      )
-      await load()
-      onChanged()
-    }, 'Sharing change')
-
   const remove = async () => {
     // The confirm slides this drawer out of the way and back on cancel
     // (useDrawerConfirm); keepHiddenOnConfirm holds it hidden through the
@@ -131,6 +104,10 @@ export function SkillDrawer({
       await alert({ title: 'Delete failed', message: explain(err) })
     }
   }
+
+  // A reader (not the owner, not an admin) gets a read-only view; so does
+  // an author whose metadata is frozen by the review policy.
+  const metaReadOnly = !detail?.canWrite || !!detail?.metadataLocked
 
   if (!detail && !error) {
     return (
@@ -193,11 +170,17 @@ export function SkillDrawer({
             )}
             <Section title="Identity">
               <Stack gap="xs">
+                {detail.metadataLocked && (
+                  <Text fz="xs" c="dimmed">
+                    Title, description and trigger hints are fixed while this skill is published or
+                    in review. Ask an admin to change them, or unpublish it first.
+                  </Text>
+                )}
                 <TextInput
                   label="Title"
                   value={draftTitle}
                   onChange={(e) => setDraftTitle(e.currentTarget.value)}
-                  disabled={busy}
+                  disabled={busy || metaReadOnly}
                 />
                 <Textarea
                   label="Description"
@@ -205,7 +188,7 @@ export function SkillDrawer({
                   value={draftDesc}
                   onChange={(e) => setDraftDesc(e.currentTarget.value)}
                   minRows={2}
-                  disabled={busy}
+                  disabled={busy || metaReadOnly}
                 />
                 <Textarea
                   label="Trigger hints"
@@ -213,60 +196,29 @@ export function SkillDrawer({
                   value={draftTrigger}
                   onChange={(e) => setDraftTrigger(e.currentTarget.value)}
                   minRows={2}
-                  disabled={busy}
+                  disabled={busy || metaReadOnly}
                 />
                 <KV k="Slug" v={<code style={{ fontSize: 11 }}>{detail.slug}</code>} />
-                <Group justify="flex-end">
-                  <Button size="xs" onClick={saveMetadata} loading={busy}>
-                    Save metadata
-                  </Button>
-                </Group>
+                {!metaReadOnly && (
+                  <Group justify="flex-end">
+                    <Button size="xs" onClick={saveMetadata} loading={busy}>
+                      Save metadata
+                    </Button>
+                  </Group>
+                )}
               </Stack>
             </Section>
 
-            <Section title="Sharing">
-              <Stack gap="xs">
-                <Text fz="xs" c="dimmed">
-                  {visibilityHint(detail)}
-                </Text>
-                <Group gap="xs">
-                  <Button
-                    size="xs"
-                    variant={detail.visibility === 'private' ? 'filled' : 'default'}
-                    color="gray"
-                    onClick={() => setVisibility('private')}
-                    disabled={busy || detail.visibility === 'private'}
-                  >
-                    Private
-                  </Button>
-                  <Button
-                    size="xs"
-                    variant={detail.visibility === 'org' ? 'filled' : 'default'}
-                    color="blue"
-                    onClick={() => setVisibility('org')}
-                    disabled={busy || (detail.visibility === 'org' && detail.status === 'published')}
-                  >
-                    Shared with org
-                  </Button>
-                </Group>
-              </Stack>
-            </Section>
-
-            <Section title="Status">
-              <Group gap="xs">
-                {(['draft', 'published', 'archived'] as const).map((s) => (
-                  <Button
-                    key={s}
-                    size="xs"
-                    variant={detail.status === s ? 'filled' : 'default'}
-                    color={s === 'published' ? 'green' : s === 'draft' ? 'yellow' : 'gray'}
-                    onClick={() => setStatus(s)}
-                    disabled={busy || detail.status === s}
-                  >
-                    {s}
-                  </Button>
-                ))}
-              </Group>
+            <Section title="Publishing">
+              <PublishingSection
+                detail={detail}
+                isAdmin={isAdmin}
+                confirm={confirm}
+                onChanged={async () => {
+                  await load()
+                  onChanged()
+                }}
+              />
             </Section>
 
             {isAdmin && (
@@ -287,7 +239,9 @@ export function SkillDrawer({
             <Section title="Body">
               <Stack gap="xs">
                 <Text fz="xs" c="dimmed">
-                  Edit the skill body in the full-page editor, or download it as a
+                  {detail.canWrite
+                    ? 'Edit the skill body in the full-page editor, or download it as a'
+                    : 'Read the skill, or download it as a'}
                   <code style={{ fontSize: 11 }}> SKILL.md</code> for Claude Code.
                 </Text>
                 <Group justify="flex-end">
@@ -301,19 +255,21 @@ export function SkillDrawer({
                     Download SKILL.md
                   </Button>
                   <Button size="xs" onClick={() => onOpenEditor(skillId)}>
-                    Open editor
+                    {detail.canWrite ? 'Open editor' : 'Open'}
                   </Button>
                 </Group>
               </Stack>
             </Section>
 
-            <Section title="Danger zone">
-              <Group justify="flex-end">
-                <Button size="xs" variant="default" color="red" onClick={remove} disabled={busy}>
-                  Delete skill
-                </Button>
-              </Group>
-            </Section>
+            {detail.canWrite && (
+              <Section title="Danger zone">
+                <Group justify="flex-end">
+                  <Button size="xs" variant="default" color="red" onClick={remove} disabled={busy}>
+                    Delete skill
+                  </Button>
+                </Group>
+              </Section>
+            )}
           </>
         )}
       </Stack>
@@ -333,9 +289,37 @@ function usedUpstreams(d: SkillDetail): string[] {
   return [...new Set([...fromAttach, ...fromDraft])]
 }
 
-function visibilityHint(d: SkillDetail): string {
-  if (d.visibility === 'private') return 'Private — only you (and admins) can see this skill.'
-  if (d.status === 'published') return 'Shared — live to everyone in the org.'
-  if (d.status === 'archived') return 'Shared, but archived (hidden from agents).'
-  return 'Shared, but still a draft — publish it (Status) to surface it to the org.'
+/**
+ * The drawer's one lifecycle control: where the skill stands, and the
+ * actions that apply. Its own component so the hook only runs once the
+ * detail has loaded.
+ */
+function PublishingSection({
+  detail,
+  isAdmin,
+  confirm,
+  onChanged
+}: {
+  detail: SkillDetail
+  isAdmin: boolean
+  confirm: (opts: ConfirmOpts) => Promise<boolean>
+  onChanged: () => Promise<void>
+}) {
+  const { buttons, notices } = useLifecycleControl({
+    detail,
+    isAdmin,
+    confirm,
+    onChanged,
+    showArchive: true
+  })
+  return (
+    <Stack gap="xs">
+      <LifecycleBadge skill={detail} />
+      <Text fz="xs" c="dimmed">
+        {lifecycleHint(detail)}
+      </Text>
+      {notices}
+      {buttons && <Group gap="xs">{buttons}</Group>}
+    </Stack>
+  )
 }

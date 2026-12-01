@@ -22,6 +22,11 @@ export interface Env {
   // env-allowlist behaviour; 'request' = domain match lands pending;
   // 'invite' = invite/join-code only. Parsed via parseAccessPolicy().
   ACCESS_POLICY?: string
+  // Who may publish a skill to the org. 'open' (default / unset) = any
+  // author publishes their own skill directly; 'review' = a non-admin's
+  // publish files a request an admin approves. Parsed via
+  // parsePublishPolicy() (skills/publish-policy.ts). Not a secret.
+  SKILL_PUBLISH_POLICY?: string
   // Cloudflare Access (Zero Trust) trust mode. When the app is deployed behind
   // Cloudflare Access, set BOTH of these to accept the edge-asserted identity
   // (the Cf-Access-Jwt-Assertion header) as a sign-in source — see

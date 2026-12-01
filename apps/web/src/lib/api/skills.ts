@@ -7,12 +7,18 @@ import {
   RestoreRequest,
   SkillContentSaveResult,
   SkillDetail,
+  SkillLifecycleResult,
+  SkillPublishBlocked,
+  SkillReviewDecision,
+  SkillReviewDetail,
   SkillRevisionSummary,
   SkillSummary,
-  UpdateSkillRequest
+  UpdateSkillRequest,
+  type SkillLifecycleAction,
+  type SkillPublishIssue
 } from '@ctxlayer/shared'
 import { z } from 'zod'
-import { request } from './core'
+import { ApiError, request } from './core'
 
 // ----- skills -------------------------------------------------------------
 
@@ -51,6 +57,54 @@ export function patchSkill(id: string, patch: UpdateSkillRequest): Promise<void>
   return request(`/api/skills/${encodeURIComponent(id)}`, () => undefined, {
     method: 'PATCH',
     body: JSON.stringify(UpdateSkillRequest.parse(patch))
+  })
+}
+
+/** A publish the server refused because a pre-publish check failed. */
+export class PublishBlockedError extends Error {
+  constructor(public issues: SkillPublishIssue[]) {
+    super('publish blocked')
+  }
+}
+
+/**
+ * The only way a skill changes lifecycle state (publish / unpublish /
+ * archive / restore / withdraw). A blocked publish (422) is rethrown as
+ * `PublishBlockedError` carrying the issues to show.
+ */
+export async function skillLifecycle(
+  id: string,
+  action: SkillLifecycleAction
+): Promise<SkillLifecycleResult> {
+  try {
+    return await request(
+      `/api/skills/${encodeURIComponent(id)}/lifecycle`,
+      (b) => SkillLifecycleResult.parse(b),
+      { method: 'POST', body: JSON.stringify({ action }) }
+    )
+  } catch (err) {
+    if (err instanceof ApiError && err.status === 422) {
+      const blocked = SkillPublishBlocked.safeParse(err.body)
+      if (blocked.success) throw new PublishBlockedError(blocked.data.issues)
+    }
+    throw err
+  }
+}
+
+/** Admin: the candidate awaiting review, next to the live copy. */
+export function fetchSkillReview(id: string, signal?: AbortSignal): Promise<SkillReviewDetail> {
+  return request(
+    `/api/skills/${encodeURIComponent(id)}/review`,
+    (b) => SkillReviewDetail.parse(b),
+    { signal }
+  )
+}
+
+/** Admin: approve or reject a pending publish request. */
+export function decideSkillReview(id: string, body: SkillReviewDecision): Promise<void> {
+  return request(`/api/skills/${encodeURIComponent(id)}/review`, () => undefined, {
+    method: 'POST',
+    body: JSON.stringify(SkillReviewDecision.parse(body))
   })
 }
 
