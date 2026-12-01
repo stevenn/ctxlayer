@@ -9,7 +9,13 @@
  */
 
 import { Hono } from 'hono'
-import { UsageRange, type UsageErrorsResponse, type UsageResponse } from '@ctxlayer/shared'
+import {
+  USAGE_LANES,
+  UsageRange,
+  type UsageErrorsResponse,
+  type UsageLane,
+  type UsageResponse
+} from '@ctxlayer/shared'
 import type { Env } from '../env'
 import { requireUser, type AuthedVariables } from '../auth/middleware'
 import {
@@ -70,6 +76,11 @@ usageRoute.get('/errors', async (c) => {
 export function parseRange(raw: string | null): UsageRange {
   const parsed = UsageRange.safeParse(raw)
   return parsed.success ? parsed.data : '30d'
+}
+
+// Parse the optional `lane` filter; anything but a known lane means "all".
+export function parseLane(raw: string | null): UsageLane | null {
+  return (USAGE_LANES as readonly string[]).includes(raw ?? '') ? (raw as UsageLane) : null
 }
 
 // Viewer UTC offset (seconds) from the `tz` query param (minutes east of UTC,

@@ -1,8 +1,13 @@
 /**
- * Admin usage REST. `GET /api/admin/usage?range=30d&userId=...&upstreamId=...`
- * returns rollups scoped to the (optional) user / upstream filters, plus a
- * top-users leaderboard for the org-wide view. All filters are AND-combined
- * and the leaderboards follow the selected time window.
+ * Admin usage REST. `GET /api/admin/usage?range=30d&userId=...&upstreamId=...&lane=...`
+ * returns rollups scoped to the (optional) user / upstream / lane filters,
+ * plus a top-users leaderboard for the org-wide view. All filters are
+ * AND-combined and the leaderboards follow the selected time window.
+ *
+ * `lane` (`session` | `stateless`) narrows every panel to calls served by
+ * that MCP lane — session-based vs stateless clients. It is computed from
+ * the raw events, so it reaches back 30 days at most; the async-jobs panel
+ * is the one thing it does not narrow (jobs carry no lane).
  *
  * Read-only and admin-gated — see `auth/middleware.ts:requireAdmin`.
  */
@@ -21,7 +26,7 @@ import {
   laneStats,
   rangeCutoff
 } from '../db/queries/usage-read'
-import { ERRORS_PAGE_LIMIT, parseRange, parseOffset } from './usage'
+import { ERRORS_PAGE_LIMIT, parseLane, parseRange, parseOffset } from './usage'
 
 export const adminUsageRoute = new Hono<{ Bindings: Env; Variables: AuthedVariables }>()
 adminUsageRoute.use('*', requireAdmin)
@@ -33,7 +38,9 @@ adminUsageRoute.get('/', async (c) => {
   const userId = url.searchParams.get('userId')?.trim() || null
   const upstreamId = url.searchParams.get('upstreamId')?.trim() || null
 
-  const scope = { sinceDay: rangeCutoff(range, offsetSec), userId, upstreamId }
+  const lane = parseLane(url.searchParams.get('lane'))
+
+  const scope = { sinceDay: rangeCutoff(range, offsetSec), userId, upstreamId, lane }
   const [daily, tools, upstreams, users, asyncStats, lanes] = await Promise.all([
     dailyTotals(c.env, scope),
     topTools(c.env, scope, 10),
@@ -57,14 +64,15 @@ adminUsageRoute.get('/', async (c) => {
 })
 
 // Dedicated feed for the Admin · Errors page. Accepts the same optional
-// userId / upstreamId scoping as `/` for deep-linked drill-downs.
+// userId / upstreamId / lane scoping as `/` for deep-linked drill-downs.
 adminUsageRoute.get('/errors', async (c) => {
   const url = new URL(c.req.url)
   const range = parseRange(url.searchParams.get('range'))
   const offsetSec = parseOffset(url.searchParams.get('tz'))
   const userId = url.searchParams.get('userId')?.trim() || null
   const upstreamId = url.searchParams.get('upstreamId')?.trim() || null
-  const scope = { sinceDay: rangeCutoff(range, offsetSec), userId, upstreamId }
+  const lane = parseLane(url.searchParams.get('lane'))
+  const scope = { sinceDay: rangeCutoff(range, offsetSec), userId, upstreamId, lane }
   const body: UsageErrorsResponse = {
     range,
     errors: await recentErrors(c.env, scope, ERRORS_PAGE_LIMIT)

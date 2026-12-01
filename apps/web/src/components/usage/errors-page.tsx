@@ -1,9 +1,15 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { Alert, Group, Select, Stack, Text, Title } from '@mantine/core'
-import { USAGE_RANGE_LABEL, type UsageErrorsResponse, type UsageRange } from '@ctxlayer/shared'
+import {
+  USAGE_RANGE_LABEL,
+  type UsageErrorsResponse,
+  type UsageLane,
+  type UsageRange
+} from '@ctxlayer/shared'
 import { explain } from '../../lib/explain'
 import { useUsageRange } from '../../lib/use-usage-range'
 import { ErrorsTable } from './errors-table'
+import { LaneFilter, useUsageLane } from './lane-filter'
 import { Panel } from './summary'
 
 /**
@@ -12,7 +18,9 @@ import { Panel } from './summary'
  * screen and grew every dashboard payload, so it now has its own menu item
  * fed by the dedicated `/errors` endpoints. The range selection shares the
  * sibling usage dashboard's stored value (same `useUsageRange` scope), so
- * flipping between Usage and Errors keeps one consistent window.
+ * flipping between Usage and Errors keeps one consistent window. The admin
+ * page (`showLane`) also gets the client-type filter, shared with Admin ·
+ * Usage the same way.
  */
 
 const RANGE_OPTIONS = (Object.keys(USAGE_RANGE_LABEL) as UsageRange[]).map((r) => ({
@@ -39,21 +47,25 @@ export function ErrorsPage({
   showUser?: boolean
   showLane?: boolean
   fetchErrors: (
-    opts: { range?: UsageRange },
+    opts: { range?: UsageRange; lane?: UsageLane },
     signal?: AbortSignal
   ) => Promise<UsageErrorsResponse>
 }) {
   const [range, setRange] = useUsageRange(scope)
+  // Only the admin page filters by lane; the personal page ignores the
+  // stored admin selection.
+  const [storedLane, setLane] = useUsageLane()
+  const lane = showLane ? storedLane : null
   const [status, setStatus] = useState<Status>({ kind: 'loading' })
   const ctrlRef = useRef<AbortController | null>(null)
 
   const load = useCallback(
-    (r: UsageRange) => {
+    (r: UsageRange, l: UsageLane | null) => {
       ctrlRef.current?.abort()
       const ctrl = new AbortController()
       ctrlRef.current = ctrl
       setStatus({ kind: 'loading' })
-      fetchErrors({ range: r }, ctrl.signal).then(
+      fetchErrors({ range: r, lane: l ?? undefined }, ctrl.signal).then(
         (data) => {
           if (!ctrl.signal.aborted) setStatus({ kind: 'ready', data })
         },
@@ -67,9 +79,9 @@ export function ErrorsPage({
   )
 
   useEffect(() => {
-    load(range)
+    load(range, lane)
     return () => ctrlRef.current?.abort()
-  }, [range, load])
+  }, [range, lane, load])
 
   return (
     <Stack gap="lg">
@@ -77,14 +89,17 @@ export function ErrorsPage({
         <Title order={2} fz={20} fw={600}>
           {title}
         </Title>
-        <Select
-          size="xs"
-          data={RANGE_OPTIONS}
-          value={range}
-          onChange={(v) => v && setRange(v as UsageRange)}
-          w={150}
-          allowDeselect={false}
-        />
+        <Group gap="xs" wrap="nowrap">
+          <Select
+            size="xs"
+            data={RANGE_OPTIONS}
+            value={range}
+            onChange={(v) => v && setRange(v as UsageRange)}
+            w={150}
+            allowDeselect={false}
+          />
+          {showLane && <LaneFilter value={lane} onChange={setLane} />}
+        </Group>
       </Group>
 
       {status.kind === 'error' && (
