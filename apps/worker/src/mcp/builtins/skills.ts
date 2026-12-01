@@ -1,6 +1,10 @@
 import { McpListSkillsResult, type McpSkillSummary } from '@ctxlayer/shared'
 import { listAttachmentsForSkills } from '../../db/queries/skill-attachments'
-import { listPublishedSkills } from '../../db/queries/skills'
+import {
+  listOwnDraftSkills,
+  listPublishedSkills,
+  type SkillWithUsersRow
+} from '../../db/queries/skills'
 import { listUpstreamsVisibleToUser } from '../../db/queries/upstreams'
 import {
   draftedForUpstreams,
@@ -9,21 +13,30 @@ import {
   skillAccessAdvisory
 } from '../../skills/skill-requires'
 import { BUILTIN_INPUT_SHAPES } from '../builtin-schemas'
-import { loadPublishedSkillMarkdown } from '../skill-render'
+import { loadSkillMarkdownForCaller } from '../skill-render'
 import { errText } from '../tool-result'
 import { defineBuiltin } from './types'
 
-// Both only ever surface `status='published'` skills; drafts and archived
-// stay out of every MCP path.
+// Everyone gets the org's published skills, served from their PUBLISHED
+// copy. On top of that a caller sees their OWN not-yet-live skills (flagged
+// `own_draft`) and can load a working copy, so a draft is testable over MCP
+// before it is published. Nobody else's draft, and no archived skill, ever
+// surfaces here.
 
-/** `list_skills` — published org playbooks with their upstream requirements. */
+/** `list_skills` — published org playbooks (+ the caller's own drafts). */
 export const listSkills = defineBuiltin({
   name: 'list_skills',
   // structuredContent must be an object, so the summary array is wrapped
   // under `skills`; the text `content` keeps the bare array for back-compat.
   outputShape: { skills: McpListSkillsResult },
   run: async (_args, { env, user }) => {
-    const rows = await listPublishedSkills(env)
+    const userId = user?.userId
+    const [published, ownDrafts] = await Promise.all([
+      listPublishedSkills(env),
+      userId ? listOwnDraftSkills(env, userId) : Promise.resolve<SkillWithUsersRow[]>([])
+    ])
+    const draftIds = new Set(ownDrafts.map((r) => r.id))
+    const rows = [...published, ...ownDrafts]
     // One IN-query for every skill's attachments instead of one
     // round trip per skill.
     const attachmentsBySkill = await listAttachmentsForSkills(
@@ -32,7 +45,6 @@ export const listSkills = defineBuiltin({
     )
     // The caller's reachable upstreams, fetched once, to flag per-skill
     // which required upstreams they can't currently reach.
-    const userId = user?.userId
     const visible = userId
       ? new Set((await listUpstreamsVisibleToUser(env, userId)).map((u) => u.slug))
       : new Set<string>()
@@ -53,7 +65,8 @@ export const listSkills = defineBuiltin({
           tool_name: a.tool_name || null
         })),
         requires_upstreams: requires,
-        missing_upstreams: missingUpstreams(requires, visible)
+        missing_upstreams: missingUpstreams(requires, visible),
+        ...(draftIds.has(row.id) ? { own_draft: true } : {})
       }
     })
     return {
@@ -63,16 +76,26 @@ export const listSkills = defineBuiltin({
   }
 })
 
-/** `get_skill` — one published skill's SKILL.md, plus an access advisory. */
+/** `get_skill` — one skill's SKILL.md, plus an access advisory. */
 export const getSkill = defineBuiltin({
   name: 'get_skill',
   inputShape: BUILTIN_INPUT_SHAPES.get_skill,
   run: async (args, { env, user }) => {
-    const md = await loadPublishedSkillMarkdown(env, args.slug)
-    if (md == null) return errText(`skill not found: ${args.slug}`)
+    const loaded = await loadSkillMarkdownForCaller(
+      env,
+      args.slug,
+      { userId: user?.userId, role: user?.role },
+      { draft: args.draft }
+    )
+    if (loaded == null) return errText(`skill not found: ${args.slug}`)
     // Append an access advisory when the caller can't reach an upstream
     // this skill depends on, so the agent tells the user to connect it.
     const advisory = await skillAccessAdvisory(env, user?.userId, args.slug)
-    return { content: [{ type: 'text', text: md + advisory }] }
+    const draftNote =
+      loaded.copy === 'working'
+        ? '\n\n---\n> ✎ **Draft note:** this is your own unpublished working copy of this skill. ' +
+          'Nobody else is served it; publish it from /app/skills when it is ready.'
+        : ''
+    return { content: [{ type: 'text', text: loaded.markdown + advisory + draftNote }] }
   }
 })

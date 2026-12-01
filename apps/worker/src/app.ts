@@ -39,6 +39,7 @@ import { adminJoinCodesRoute } from './api/admin-join-codes'
 import { adminUsageRoute } from './api/admin-usage'
 import { adminJobsRoute } from './api/admin-jobs'
 import { skillsRoute } from './api/skills'
+import { skillPublishingRoute } from './api/skill-publishing'
 import { skillAttachmentsRoute } from './api/skill-attachments'
 import { docAttachmentsRoute } from './api/doc-attachments'
 import { usageRoute } from './api/usage'
@@ -84,6 +85,7 @@ app.route('/api/search', searchRoute)
 // router). Skill DRAFTING is an in-app MCP flow (`/draft-skill` prompt),
 // not a REST endpoint.
 app.route('/api/skills', skillsRoute)
+app.route('/api/skills', skillPublishingRoute)
 app.route('/api/skill-attachments', skillAttachmentsRoute)
 app.route('/api/doc-attachments', docAttachmentsRoute)
 // Admin REST. All inner routes gate on requireAdmin so non-admins

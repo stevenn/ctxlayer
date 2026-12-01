@@ -53,6 +53,8 @@ const githubUsers = process.env.ALLOWED_GITHUB_USERS ?? fileVars.ALLOWED_GITHUB_
 // wrangler.toml default ("open_domain") stays generic. Tenant (`--config`)
 // deploys carry their own [vars] value and are excluded below.
 const accessPolicy = process.env.ACCESS_POLICY ?? fileVars.ACCESS_POLICY
+// Skill publish policy for the BASE deploy (open | review), same injection.
+const skillPublishPolicy = process.env.SKILL_PUBLISH_POLICY ?? fileVars.SKILL_PUBLISH_POLICY
 
 if (!publicBaseUrl || /YOUR-WORKER|example\.workers\.dev/.test(publicBaseUrl)) {
   console.error(
@@ -77,6 +79,7 @@ const vars = [
 // Base deploy only — see githubUsers above. Tenant configs carry their own.
 if (!configPath && githubUsers) vars.push(['ALLOWED_GITHUB_USERS', githubUsers])
 if (!configPath && accessPolicy) vars.push(['ACCESS_POLICY', accessPolicy])
+if (!configPath && skillPublishPolicy) vars.push(['SKILL_PUBLISH_POLICY', skillPublishPolicy])
 const varArgs = vars.flatMap(([k, v]) => ['--var', `${k}:${v}`])
 const configArgs = configPath ? ['-c', configPath] : []
 const wranglerArgs = preview

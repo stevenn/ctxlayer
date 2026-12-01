@@ -10,9 +10,11 @@ import { personLabel } from '../../../lib/person'
 import { explain } from '../../skills/helpers'
 import { CreateSkillModal } from '../../skills/CreateSkillModal'
 import { SkillDrawer } from '../../skills/SkillDrawer'
-import { StatusBadge } from '../../skills/badges'
+import { LifecycleBadge } from '../../skills/badges'
 
-type StatusFilter = 'all' | 'draft' | 'published' | 'archived'
+// 'review' is not a status: it narrows the active set to skills with a
+// publish request waiting (client-side — the list is small).
+type StatusFilter = 'all' | 'draft' | 'published' | 'archived' | 'review'
 
 export function AdminSkills() {
   const [editingId, setEditingId] = useState<string | null>(null)
@@ -26,22 +28,30 @@ export function AdminSkills() {
     error,
     reload
   } = useLoad(
-    (signal) => fetchSkills({ status: statusFilter === 'all' ? undefined : statusFilter }, signal),
+    (signal) =>
+      fetchSkills(
+        { status: statusFilter === 'all' || statusFilter === 'review' ? undefined : statusFilter },
+        signal
+      ),
     [statusFilter],
     { explain }
   )
 
   const filtered = useMemo(() => {
     if (!items) return null
+    const scoped =
+      statusFilter === 'review' ? items.filter((s) => s.reviewState === 'pending') : items
     const q = query.trim().toLowerCase()
-    if (!q) return items
-    return items.filter(
+    if (!q) return scoped
+    return scoped.filter(
       (s) =>
         s.title.toLowerCase().includes(q) ||
         s.slug.toLowerCase().includes(q) ||
         s.description.toLowerCase().includes(q)
     )
-  }, [items, query])
+  }, [items, query, statusFilter])
+
+  const awaitingReview = items?.filter((s) => s.reviewState === 'pending').length ?? 0
 
   return (
     <>
@@ -49,6 +59,11 @@ export function AdminSkills() {
         title="Admin · Skills"
         action={
           <Group gap="xs">
+            {awaitingReview > 0 && statusFilter !== 'review' && (
+              <Button size="xs" color="blue" variant="light" onClick={() => setStatusFilter('review')}>
+                {awaitingReview} awaiting review
+              </Button>
+            )}
             <Select
               size="xs"
               value={statusFilter}
@@ -57,7 +72,8 @@ export function AdminSkills() {
                 { value: 'all', label: 'All' },
                 { value: 'draft', label: 'Draft' },
                 { value: 'published', label: 'Published' },
-                { value: 'archived', label: 'Archived' }
+                { value: 'archived', label: 'Archived' },
+                { value: 'review', label: 'Awaiting review' }
               ]}
               w={140}
             />
@@ -85,7 +101,9 @@ export function AdminSkills() {
         }
       >
         {filtered && filtered.length === 0 && items && items.length > 0 && (
-          <Text c="dimmed">No skills match "{query}".</Text>
+          <Text c="dimmed">
+            {query.trim() ? `No skills match "${query}".` : 'No publish requests are waiting.'}
+          </Text>
         )}
 
         {filtered && filtered.length > 0 && (
@@ -94,7 +112,7 @@ export function AdminSkills() {
               <tr>
                 <th>Title</th>
                 <th>Slug</th>
-                <th>Status</th>
+                <th>State</th>
                 <th>Description</th>
                 <th>Author</th>
                 <th>Updated</th>
@@ -121,7 +139,7 @@ export function AdminSkills() {
                     <code style={{ fontSize: 11 }}>{s.slug}</code>
                   </td>
                   <td>
-                    <StatusBadge status={s.status} />
+                    <LifecycleBadge skill={s} />
                   </td>
                   <td className="text-muted" style={{ maxWidth: 380 }}>
                     <Text fz="xs" c="dimmed" lineClamp={1}>

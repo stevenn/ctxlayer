@@ -27,6 +27,7 @@ export function makeRevisionStore(prefix: string) {
   const snapshotKey = (id: string): string => `${prefix}/${id}/snapshot.json`
   const revisionKey = (id: string, revisionId: string): string =>
     `${prefix}/${id}/revisions/${revisionId}.json`
+  const sidecarKey = (id: string, name: string): string => `${prefix}/${id}/${name}.json`
 
   /**
    * Persist a revision and refresh the snapshot in a single call. R2 has
@@ -143,7 +144,40 @@ export function makeRevisionStore(prefix: string) {
     return writeRevisionAndSnapshot(env, id, newRevisionId, content)
   }
 
+  /**
+   * A named copy of a body beside the snapshot (`{prefix}/{id}/{name}.json`),
+   * outside the revision timeline — so retention pruning and autosave
+   * coalescing can never touch it. Returns the content hash.
+   */
+  async function writeSidecar(
+    env: Env,
+    id: string,
+    name: string,
+    content: DocContent
+  ): Promise<string> {
+    const body = serialize(content)
+    const contentHash = await sha256Hex(body)
+    await env.DOCS_BUCKET.put(sidecarKey(id, name), body, {
+      httpMetadata: { contentType: CONTENT_TYPE },
+      customMetadata: { contentHash }
+    })
+    return contentHash
+  }
+
+  async function readSidecar(env: Env, id: string, name: string): Promise<DocContent | null> {
+    const obj = await env.DOCS_BUCKET.get(sidecarKey(id, name))
+    if (!obj) return null
+    return parse(await obj.arrayBuffer())
+  }
+
+  async function deleteSidecar(env: Env, id: string, name: string): Promise<void> {
+    await env.DOCS_BUCKET.delete(sidecarKey(id, name))
+  }
+
   return {
+    writeSidecar,
+    readSidecar,
+    deleteSidecar,
     writeRevisionAndSnapshot,
     readSnapshot,
     readSnapshotHash,

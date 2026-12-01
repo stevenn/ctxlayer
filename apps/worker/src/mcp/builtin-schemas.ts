@@ -50,7 +50,13 @@ export const BUILTIN_INPUT_SHAPES = {
     )
   },
   get_skill: {
-    slug: z.string().min(1).describe('Skill slug to fetch, as listed by list_skills.')
+    slug: z.string().min(1).describe('Skill slug to fetch, as listed by list_skills.'),
+    draft: z
+      .boolean()
+      .optional()
+      .describe(
+        'Set true to fetch YOUR OWN unpublished working copy of a published skill (to test edits before publishing them). Ignored for skills you do not own. A skill of yours that is not published yet is always served as its working copy.'
+      )
   },
   active_users: {
     window: z
@@ -89,7 +95,7 @@ export const BUILTIN_INPUT_SHAPES = {
       .string()
       .optional()
       .describe(
-        'To REVISE an existing skill of yours instead of creating a new one, pass its id (from an earlier save_draft_skill result) — it writes a new version of that skill. Also happens automatically when `slug` matches one of your own skills. Editing a PUBLISHED skill this way is live to the org.'
+        'To REVISE an existing skill of yours instead of creating a new one, pass its id (from an earlier save_draft_skill result) — it writes a new version of that skill. Also happens automatically when `slug` matches one of your own skills. On a PUBLISHED skill the new version is saved as an unpublished change: the org keeps the published copy until it is published from /app/skills.'
       ),
     slug: z
       .string()
