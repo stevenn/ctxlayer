@@ -37,6 +37,16 @@ describe('server instructions size budget', () => {
     expect(SERVER_INSTRUCTIONS.length).toBeLessThanOrEqual(STATIC_INSTRUCTIONS_BUDGET)
   })
 
+  it('keeps the native-skills variant under the same budget, at the max alias', () => {
+    const native = staticInstructions('x'.repeat(MAX_GATEWAY_ALIAS), true)
+    expect(native.length).toBeLessThanOrEqual(STATIC_INSTRUCTIONS_BUDGET)
+    expect(native).toContain('in your skill list')
+    expect(native).not.toContain('check its `attached_skills`')
+    expect(guidanceBudget('x', 0, true)).toBe(
+      INSTRUCTIONS_CLIENT_CAP - staticInstructions('x', true).length
+    )
+  })
+
   it('fits guidance + static under the client truncation cap', () => {
     const composed = composeInstructions({ guidance: realisticGuidance() })
     expect(composed.length).toBeLessThanOrEqual(INSTRUCTIONS_CLIENT_CAP)

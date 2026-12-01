@@ -31,10 +31,17 @@ export function renderSkillMd(entry: SkillExportEntry, opts: RenderSkillMdOpts =
   return opts.forceLf ? out.replace(/\r\n/g, '\n') : out
 }
 
+/** YAML words a plain scalar would resolve to a non-string. */
+const YAML_NON_STRING = /^(?:true|false|null|yes|no|on|off|~)$/i
+
 function yamlOneLine(s: string): string {
-  // Quote if the value contains chars that would confuse YAML's
-  // simple-scalar parser. Cheap heuristic; full YAML quoting is
-  // overkill for a description string.
-  if (/[:#\n"\\]/.test(s)) return JSON.stringify(s)
-  return s
+  // Emit a plain scalar only when every YAML parser reads it back as the
+  // same string; otherwise a JSON string, which is a valid double-quoted
+  // YAML scalar. The MCP Skills extension publishes this frontmatter as
+  // JSON and hosts compare it field by field against the file, so a value
+  // that parses as a number, a boolean, a list or a comment would make the
+  // skill unloadable.
+  const plain =
+    /^[A-Za-z][^:#\r\n"\\]*$/.test(s) && !/\s$/.test(s) && !YAML_NON_STRING.test(s)
+  return plain ? s : JSON.stringify(s)
 }
