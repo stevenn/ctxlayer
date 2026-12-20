@@ -174,7 +174,10 @@ export const UserUpstreamSummary = z.object({
   // measured this upstream's deaths, or an admin typed a lifetime. Drives
   // whether the page states the date or hedges it. Defaults (like the date)
   // so an older worker's response still parses on a newer SPA.
-  authExpiresSource: GrantExpirySource.nullable().default(null)
+  authExpiresSource: GrantExpirySource.nullable().default(null),
+  // The caller's own private upstream (nobody else can see it). The page
+  // marks these so they read apart from the org-shared ones.
+  private: z.boolean().default(false)
 })
 export type UserUpstreamSummary = z.infer<typeof UserUpstreamSummary>
 

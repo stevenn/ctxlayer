@@ -536,7 +536,9 @@ export async function listUserUpstreamSummaries(
       toolsCount: counts.get(r.id) ?? 0,
       needsReauth,
       authExpiresAt: expiry?.expiresAt ?? null,
-      authExpiresSource: expiry?.source ?? null
+      authExpiresSource: expiry?.source ?? null,
+      // Visible rows only ever include the caller's OWN private upstreams.
+      private: r.owner_user_id !== null
     }
   })
 }

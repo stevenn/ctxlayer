@@ -115,7 +115,18 @@ function UpstreamCard({
   }
 
   return (
-    <Card withBorder radius="sm" padding="md">
+    <Card
+      withBorder
+      radius="sm"
+      padding="md"
+      // Same violet as the admin list's "private" badge; the accent edge makes
+      // the caller's own upstreams findable at a glance in a long list.
+      style={
+        upstream.private
+          ? { borderLeft: '3px solid var(--mantine-color-violet-filled)' }
+          : undefined
+      }
+    >
       <Stack gap="xs">
         <Group justify="space-between" wrap="nowrap">
           <div style={{ minWidth: 0 }}>
@@ -123,6 +134,11 @@ function UpstreamCard({
               <Text fw={600} fz="md">
                 {upstream.displayName}
               </Text>
+              {upstream.private && (
+                <Badge color="violet" variant="light" title="Only you can see and use this upstream">
+                  private
+                </Badge>
+              )}
               <Text fz="xs" c="dimmed">
                 <code>{upstream.slug}</code> · {upstream.transport}
               </Text>
