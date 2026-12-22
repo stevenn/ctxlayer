@@ -5,7 +5,8 @@ import {
   artifactUrl,
   publishNewArtifact,
   publishVersion,
-  reserveArtifact
+  reserveArtifact,
+  SHOW_URL_NOTE
 } from '../../artifacts/publish'
 import { signUploadToken, UPLOAD_TOKEN_TTL_SECONDS } from '../../artifacts/upload-token'
 import { signViewToken, VIEW_TOKEN_TTL_SECONDS } from '../../artifacts/view-token'
@@ -103,7 +104,7 @@ export const publishArtifact = defineBuiltin({
 
     const visibility = row?.visibility ?? 'private'
     const common = { id, url: artifactUrl(env, id), visibility, audience: audience(visibility) }
-    if (bytes) return jsonResult({ status: 'published', ...common })
+    if (bytes) return jsonResult({ status: 'published', ...common, note: SHOW_URL_NOTE })
 
     const { token } = await signUploadToken(
       { userId, artifactId: id, revisionId: newId() },
@@ -117,8 +118,9 @@ export const publishArtifact = defineBuiltin({
       upload_command: `curl -sS -T <file.html> '${uploadUrl}'`,
       note:
         'Not published yet. Upload the HTML file with upload_command; its reply says "published". ' +
+        'Then show the user `url` in your reply: in full, on its own line. ' +
         `The link works once, for ${UPLOAD_TOKEN_TTL_SECONDS / 60} minutes, up to ` +
-        `${ARTIFACT_MAX_BYTES / 1024 / 1024} MB. Give the user \`url\`, never the upload link.`
+        `${ARTIFACT_MAX_BYTES / 1024 / 1024} MB. Never show the upload link.`
     })
   }
 })
@@ -147,7 +149,8 @@ export const shareArtifact = defineBuiltin({
       id,
       url: artifactUrl(env, id),
       visibility,
-      audience: audience(visibility)
+      audience: audience(visibility),
+      note: SHOW_URL_NOTE
     })
   }
 })

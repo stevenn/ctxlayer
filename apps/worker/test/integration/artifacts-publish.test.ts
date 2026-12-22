@@ -1,6 +1,7 @@
 import { createExecutionContext, env } from 'cloudflare:test'
 import { beforeEach, describe, expect, it } from 'vitest'
 import { app } from '../../src/app'
+import { SHOW_URL_NOTE } from '../../src/artifacts/publish'
 import { signUploadToken } from '../../src/artifacts/upload-token'
 import { signViewToken } from '../../src/artifacts/view-token'
 import { getArtifactById, listArtifactRevisions } from '../../src/db/queries/artifacts'
@@ -79,6 +80,7 @@ describe('permanent address', () => {
     const again = await publish({ artifact: first.url, title: 'Renamed', html: '<p>two' })
     const shared = await tool('share_artifact', ALICE, { artifact: first.url, visibility: 'org' })
     const listed = await tool('list_artifacts', BOB, {})
+    for (const { data } of [again, shared]) expect(data.note).toBe(SHOW_URL_NOTE)
     for (const url of [again.data.url, shared.data.url, listed.data.artifacts[0].url]) {
       expect(url).toBe(first.url)
     }
@@ -152,7 +154,12 @@ describe('upload link', () => {
 
     const res = await put(data.upload_url, '<p>uploaded')
     expect(res.status).toBe(201)
-    expect(await res.json()).toEqual({ status: 'published', url: data.url, visibility: 'private' })
+    expect(await res.json()).toEqual({
+      status: 'published',
+      url: data.url,
+      visibility: 'private',
+      note: SHOW_URL_NOTE
+    })
     expect((await tool('get_artifact', ALICE, { artifact: data.id })).text).toContain('uploaded')
     expect(await actions(data.id)).toEqual(['artifact.create'])
 
