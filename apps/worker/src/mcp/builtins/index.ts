@@ -1,4 +1,6 @@
+import type { Env } from '../../env'
 import { activeUsersTool } from './admin'
+import { getArtifact, listArtifacts, publishArtifact, shareArtifact } from './artifacts'
 import { getDoc, searchDocsTool } from './docs'
 import { listMyContext, whoami } from './identity'
 import { draftSkill, saveDraftSkillTool } from './skill-drafting'
@@ -27,8 +29,17 @@ export const SHARED_BUILTINS: readonly BuiltinTool[] = [
   listSkills,
   getSkill,
   draftSkill,
-  saveDraftSkillTool
+  saveDraftSkillTool,
+  publishArtifact,
+  shareArtifact,
+  listArtifacts,
+  getArtifact
 ]
+
+/** Built-ins this deployment does not offer (no artifact host, for example). */
+export function disabledBuiltinNames(env: Env): Set<string> {
+  return new Set(SHARED_BUILTINS.filter((t) => t.enabled?.(env) === false).map((t) => t.name))
+}
 
 /** Index in `SHARED_BUILTINS` before which a lane registers `reload_upstreams`. */
 export const RELOAD_UPSTREAMS_POSITION = 4

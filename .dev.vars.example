@@ -34,6 +34,10 @@ GITHUB_CLIENT_SECRET=
 # review). Override here to exercise the review flow locally.
 # SKILL_PUBLISH_POLICY=review
 
+# Artifact hosting, locally. 127.0.0.1 is a different host from localhost and the
+# mkcert certificate covers both. Unset = the Artifacts pages stay hidden.
+# ARTIFACT_PUBLIC_URL=https://127.0.0.1:8787
+
 # Comma-separated emails auto-promoted to admin on first sign-in. Set this to
 # your own email so the admin pages are reachable in local dev.
 ADMIN_EMAILS=

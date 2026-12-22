@@ -11,8 +11,13 @@
  * no arguments simply have no entry.
  */
 import { z } from 'zod'
-import { SearchScope } from '@ctxlayer/shared'
+import { ArtifactVisibility, SearchScope } from '@ctxlayer/shared'
 import { SEARCH_K_MAX } from '../rag/search'
+
+/** Most page source or text that goes through a tool call, either way. */
+export const ARTIFACT_INLINE_BYTES = 256 * 1024
+
+const artifactRef = z.string().min(1).describe('Its address (https://…/a/<id>), id or slug.')
 
 // Per-tool zod raw shapes — spread into `registerTool`'s `inputSchema`.
 // `satisfies` (not a wide annotation) keeps each shape's PRECISE type so the
@@ -86,6 +91,62 @@ export const BUILTIN_INPUT_SHAPES = {
       .string()
       .optional()
       .describe('Optional native tool name to focus the skill on.')
+  },
+  publish_artifact: {
+    artifact: artifactRef
+      .optional()
+      .describe(
+        'Pass to publish a NEW VERSION of an artifact the user authored: its address (https://…/a/<id>), id or slug. The address stays the same. Omit for a new artifact.'
+      ),
+    title: z
+      .string()
+      .trim()
+      .min(1)
+      .max(200)
+      .optional()
+      .describe('Page title. Required for a new artifact; on a new version, omit to keep it.'),
+    description: z
+      .string()
+      .trim()
+      .min(1)
+      .max(500)
+      .optional()
+      .describe(
+        'What the page shows, in one or two sentences, so colleagues can find it. Required for a new artifact; on a new version, omit to keep it.'
+      ),
+    tags: z
+      .array(z.string())
+      .optional()
+      .describe('Free-form tags. Replaces the current tags; omit to keep them.'),
+    html: z
+      .string()
+      .optional()
+      .describe(
+        'The complete page, up to 256 KB. ONLY when you have no shell. With a shell, omit it: you get an upload command that sends the file as it is.'
+      )
+  },
+  share_artifact: {
+    artifact: artifactRef,
+    visibility: ArtifactVisibility.describe(
+      '"org": everyone signed in to this organization. "private": only the author.'
+    )
+  },
+  list_artifacts: {
+    query: z
+      .string()
+      .optional()
+      .describe('Words that must all appear in the title, description, author or tags.'),
+    mine: z.boolean().optional().describe('Only the artifacts this user authored.'),
+    limit: z.number().int().min(1).max(100).optional().describe('Default 20.')
+  },
+  get_artifact: {
+    artifact: artifactRef,
+    format: z
+      .enum(['text', 'html', 'download_url'])
+      .optional()
+      .describe(
+        '"text" (default) to read it, "html" for the source, "download_url" for a one-minute link to fetch the source with a shell before editing it.'
+      )
   },
   save_draft_skill: {
     title: z.string().min(1).max(200).describe('Human display label for the skill (40-100 chars).'),

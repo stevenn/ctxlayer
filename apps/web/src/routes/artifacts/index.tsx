@@ -1,0 +1,135 @@
+import { useMemo, useState } from 'react'
+import { useNavigate } from 'react-router-dom'
+import { Checkbox, Group, Select, Text, TextInput } from '@mantine/core'
+import { artifactPath, type ArtifactSummary } from '@ctxlayer/shared'
+import { ListPageShell } from '../../components/list-page-shell'
+import { clickableRow } from '../../lib/a11y'
+import { fetchArtifacts, fetchMe, fetchProducts, fetchTeams } from '../../lib/api'
+import { personLabel } from '../../lib/person'
+import { relativeTime } from '../../lib/time'
+import { useLoad } from '../../lib/use-load'
+import { explain } from './helpers'
+import { VisibilityBadge } from './VisibilityBadge'
+
+/**
+ * Artifacts (/app/artifacts): the HTML pages the caller may open, meaning
+ * their own plus everything shared with the organization (an admin sees all).
+ */
+export function ArtifactsHome() {
+  const nav = useNavigate()
+  const [query, setQuery] = useState('')
+  const [tag, setTag] = useState<string | null>(null)
+  const [mine, setMine] = useState(false)
+
+  const { data: items, error } = useLoad((s) => fetchArtifacts(s), [], { explain })
+  const quiet = { onError: () => {} }
+  const { data: me } = useLoad((s) => fetchMe(s), [], quiet)
+  const { data: teams } = useLoad((s) => fetchTeams(s), [], quiet)
+  const { data: products } = useLoad((s) => fetchProducts(s), [], quiet)
+
+  const tagOptions = useMemo(() => {
+    const names = new Map([...(teams ?? []), ...(products ?? [])].map((o) => [o.id, o.displayName]))
+    const used = new Set((items ?? []).flatMap(tagValues))
+    return [...used]
+      .map((value) => ({ value, label: names.get(value) ?? value }))
+      .sort((a, b) => a.label.localeCompare(b.label))
+  }, [items, teams, products])
+
+  const q = query.trim().toLowerCase()
+  const filtered = (items ?? []).filter(
+    (a) =>
+      (!mine || a.createdBy?.id === me?.id) &&
+      (!tag || tagValues(a).includes(tag)) &&
+      (!q ||
+        [a.title, a.description, personLabel(a.createdBy), ...a.tags.tags].some((text) =>
+          text.toLowerCase().includes(q)
+        ))
+  )
+
+  return (
+    <ListPageShell
+      title="Artifacts"
+      action={
+        <Group gap="xs">
+          <Checkbox
+            size="xs"
+            label="Mine"
+            checked={mine}
+            onChange={(e) => setMine(e.currentTarget.checked)}
+          />
+          <Select
+            size="xs"
+            aria-label="Filter by tag"
+            placeholder="All tags"
+            data={tagOptions}
+            value={tag}
+            onChange={setTag}
+            clearable
+            searchable
+            w={160}
+          />
+          <TextInput
+            size="xs"
+            aria-label="Filter artifacts"
+            placeholder="Filter by title, author or tag…"
+            value={query}
+            onChange={(e) => setQuery(e.currentTarget.value)}
+            w={240}
+          />
+        </Group>
+      }
+      description={
+        <Text fz="sm" c="dimmed" mb="md">
+          HTML pages published with Claude. A page is private until its author shares it with the
+          organization.
+        </Text>
+      }
+      error={error}
+      loading={!items && !error}
+      empty={
+        items?.length === 0 ? (
+          <Text c="dimmed">No artifacts yet. Pages you publish with Claude appear here.</Text>
+        ) : null
+      }
+    >
+      {items && filtered.length === 0 && <Text c="dimmed">No artifacts match these filters.</Text>}
+      {filtered.length > 0 && (
+        <table className="data-table">
+          <thead>
+            <tr>
+              <th>Title</th>
+              <th>Tags</th>
+              <th>Visibility</th>
+              <th>Author</th>
+              <th>Updated</th>
+            </tr>
+          </thead>
+          <tbody>
+            {filtered.map((a) => (
+              <tr key={a.id} {...clickableRow(() => nav(artifactPath(a.id)))}>
+                <td>
+                  <div style={{ fontWeight: 500 }}>{a.title}</div>
+                  <Text fz="xs" c="dimmed" lineClamp={1}>
+                    {a.description}
+                  </Text>
+                </td>
+                <td className="text-muted">{a.tags.tags.join(', ')}</td>
+                <td>
+                  <VisibilityBadge visibility={a.visibility} />
+                </td>
+                <td className="text-muted" title={a.createdBy?.email || undefined}>
+                  {personLabel(a.createdBy)}
+                </td>
+                <td className="text-muted">{relativeTime(a.updatedAt)}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      )}
+    </ListPageShell>
+  )
+}
+
+function tagValues(a: ArtifactSummary): string[] {
+  return [...a.tags.tags, ...a.tags.teams, ...a.tags.products]
+}

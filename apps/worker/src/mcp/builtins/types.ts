@@ -44,6 +44,8 @@ export interface BuiltinTool {
   inputShape?: z.ZodRawShape
   /** Zod raw shape for `structuredContent`, when the tool returns one. */
   outputShape?: z.ZodRawShape
+  /** Absent = always. False hides the tool from this deployment entirely. */
+  enabled?(env: Env): boolean
   run(args: unknown, call: BuiltinCall): Promise<BuiltinResult>
 }
 
@@ -56,6 +58,7 @@ export function defineBuiltin<S extends z.ZodRawShape = Record<string, never>>(d
   name: string
   inputShape?: S
   outputShape?: z.ZodRawShape
+  enabled?(env: Env): boolean
   run(args: z.infer<z.ZodObject<S>>, call: BuiltinCall): Promise<BuiltinResult>
 }): BuiltinTool {
   return def as unknown as BuiltinTool

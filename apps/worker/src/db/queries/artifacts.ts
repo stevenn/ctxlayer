@@ -1,0 +1,266 @@
+/**
+ * D1 queries for `artifacts`, `artifact_revisions` and `artifact_tags`.
+ *
+ * Except for `listArtifactsVisibleTo`, nothing here gates access: callers
+ * check artifacts/artifact-access.ts. An artifact is only returned once it has
+ * a stored version, and a revision only once its R2 object is written.
+ */
+
+import { suggestSlug, type ArtifactVisibility, type DocTags } from '@ctxlayer/shared'
+import type { Env } from '../../env'
+import type { TagKind } from './doc-tags'
+import { buildPatchUpdate, isUniqueViolation, newId, randomSuffix } from './util'
+
+export interface ArtifactRow {
+  id: string
+  slug: string
+  title: string
+  description: string
+  visibility: ArtifactVisibility
+  current_rev_id: string
+  created_by: string | null
+  created_by_email: string | null
+  created_by_name: string | null
+  created_at: number
+  updated_at: number
+  byte_size: number
+  /** JSON array of [kind, value] pairs. */
+  tags_json: string
+}
+
+export interface ArtifactRevisionRow {
+  id: string
+  author_id: string | null
+  author_email: string | null
+  author_name: string | null
+  byte_size: number
+  content_hash: string
+  created_at: number
+}
+
+const nowSeconds = () => Math.floor(Date.now() / 1000)
+
+// The inner join on the current revision is what hides an artifact whose
+// first upload never completed.
+const SELECT_ARTIFACT = `
+  SELECT a.id, a.slug, a.title, a.description, a.visibility, a.current_rev_id,
+         a.created_by, a.created_at, a.updated_at,
+         u.email AS created_by_email, u.name AS created_by_name,
+         r.byte_size,
+         (SELECT json_group_array(json_array(t.tag_kind, t.tag_value))
+            FROM artifact_tags t WHERE t.artifact_id = a.id) AS tags_json
+  FROM artifacts a
+  JOIN artifact_revisions r ON r.id = a.current_rev_id
+  LEFT JOIN users u ON u.id = a.created_by
+  WHERE a.deleted_at IS NULL`
+
+/** Just the row, whether or not a page has landed. For the publishing side. */
+export interface ArtifactHead {
+  id: string
+  title: string
+  description: string
+  visibility: ArtifactVisibility
+  created_by: string | null
+  current_rev_id: string | null
+}
+
+export async function getArtifactHead(env: Env, idOrSlug: string): Promise<ArtifactHead | null> {
+  return env.DB.prepare(
+    `SELECT id, title, description, visibility, created_by, current_rev_id
+     FROM artifacts WHERE (id = ?1 OR slug = ?1) AND deleted_at IS NULL`
+  )
+    .bind(idOrSlug)
+    .first<ArtifactHead>()
+}
+
+export async function getArtifactById(env: Env, id: string): Promise<ArtifactRow | null> {
+  return env.DB.prepare(`${SELECT_ARTIFACT} AND a.id = ?1`).bind(id).first<ArtifactRow>()
+}
+
+/** Everything the caller may read: org-visible plus their own; all for an admin. */
+export async function listArtifactsVisibleTo(
+  env: Env,
+  userId: string,
+  role: string
+): Promise<ArtifactRow[]> {
+  const res = await env.DB.prepare(
+    `${SELECT_ARTIFACT} AND (?1 = 'admin' OR a.visibility = 'org' OR a.created_by = ?2)
+     ORDER BY a.updated_at DESC, a.id`
+  )
+    .bind(role, userId)
+    .all<ArtifactRow>()
+  return res.results ?? []
+}
+
+/** Insert a private artifact with no version yet. Returns its id. */
+export async function createArtifact(
+  env: Env,
+  input: { title: string; description: string; createdBy: string }
+): Promise<string> {
+  const id = newId()
+  const now = nowSeconds()
+  const baseSlug = suggestSlug('artifact', input.title)
+  for (let attempt = 0; ; attempt++) {
+    const slug = attempt === 0 ? baseSlug : `${baseSlug}-${randomSuffix()}`
+    try {
+      await env.DB.prepare(
+        `INSERT INTO artifacts (id, slug, title, description, created_by, created_at, updated_at)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?6)`
+      )
+        .bind(id, slug, input.title, input.description, input.createdBy, now)
+        .run()
+      return id
+    } catch (err) {
+      if (!isUniqueViolation(err) || attempt >= 3) throw err
+    }
+  }
+}
+
+/** Drop an artifact that never got a version (a failed create). */
+export async function deleteUnstoredArtifact(env: Env, id: string): Promise<void> {
+  await env.DB.prepare(`DELETE FROM artifacts WHERE id = ?1 AND current_rev_id IS NULL`)
+    .bind(id)
+    .run()
+}
+
+export async function patchArtifact(
+  env: Env,
+  id: string,
+  patch: { title?: string; description?: string; visibility?: ArtifactVisibility }
+): Promise<void> {
+  const update = buildPatchUpdate(
+    'artifacts',
+    { title: patch.title, description: patch.description, visibility: patch.visibility },
+    id,
+    { andWhere: 'deleted_at IS NULL' }
+  )
+  if (!update) return
+  await env.DB.prepare(update.sql)
+    .bind(...update.binds)
+    .run()
+}
+
+export async function softDeleteArtifact(env: Env, id: string): Promise<void> {
+  await env.DB.prepare(`UPDATE artifacts SET deleted_at = ?1 WHERE id = ?2`)
+    .bind(nowSeconds(), id)
+    .run()
+}
+
+// ----- tags ----------------------------------------------------------------
+
+export async function replaceArtifactTags(env: Env, id: string, tags: DocTags): Promise<void> {
+  const pairs: [TagKind, string][] = [
+    ...tags.teams.map((v): [TagKind, string] => ['team', v]),
+    ...tags.products.map((v): [TagKind, string] => ['product', v]),
+    ...tags.tags.map((v): [TagKind, string] => ['tag', v])
+  ]
+  await env.DB.batch([
+    env.DB.prepare(`DELETE FROM artifact_tags WHERE artifact_id = ?1`).bind(id),
+    ...pairs.map(([kind, value]) =>
+      env.DB.prepare(
+        `INSERT INTO artifact_tags (artifact_id, tag_kind, tag_value) VALUES (?1, ?2, ?3)
+         ON CONFLICT DO NOTHING`
+      ).bind(id, kind, value)
+    )
+  ])
+}
+
+export function parseArtifactTags(tagsJson: string): DocTags {
+  const pairs = JSON.parse(tagsJson) as [TagKind, string][]
+  const of = (kind: TagKind) => pairs.filter(([k]) => k === kind).map(([, v]) => v)
+  return { teams: of('team'), products: of('product'), tags: of('tag') }
+}
+
+// ----- revisions -----------------------------------------------------------
+
+export async function insertPendingArtifactRevision(
+  env: Env,
+  input: {
+    id: string
+    artifactId: string
+    authorId: string
+    byteSize: number
+    contentHash: string
+  }
+): Promise<void> {
+  await env.DB.prepare(
+    `INSERT INTO artifact_revisions
+       (id, artifact_id, author_id, byte_size, content_hash, created_at)
+     VALUES (?1, ?2, ?3, ?4, ?5, ?6)`
+  )
+    .bind(
+      input.id,
+      input.artifactId,
+      input.authorId,
+      input.byteSize,
+      input.contentHash,
+      nowSeconds()
+    )
+    .run()
+}
+
+export async function deletePendingArtifactRevision(env: Env, id: string): Promise<void> {
+  await env.DB.prepare(`DELETE FROM artifact_revisions WHERE id = ?1 AND stored_at IS NULL`)
+    .bind(id)
+    .run()
+}
+
+/** The R2 object exists: mark the version stored and serve it. */
+export async function commitArtifactRevision(
+  env: Env,
+  artifactId: string,
+  revisionId: string
+): Promise<void> {
+  await env.DB.batch([
+    env.DB.prepare(`UPDATE artifact_revisions SET stored_at = ?1 WHERE id = ?2`).bind(
+      nowSeconds(),
+      revisionId
+    ),
+    pointAt(env, artifactId, revisionId)
+  ])
+}
+
+/** Serve an earlier stored version again. */
+export async function setCurrentArtifactRevision(
+  env: Env,
+  artifactId: string,
+  revisionId: string
+): Promise<void> {
+  await pointAt(env, artifactId, revisionId).run()
+}
+
+function pointAt(env: Env, artifactId: string, revisionId: string): D1PreparedStatement {
+  return env.DB.prepare(
+    `UPDATE artifacts SET current_rev_id = ?1, updated_at = ?2 WHERE id = ?3`
+  ).bind(revisionId, nowSeconds(), artifactId)
+}
+
+export async function listArtifactRevisions(
+  env: Env,
+  artifactId: string
+): Promise<ArtifactRevisionRow[]> {
+  const res = await env.DB.prepare(
+    `SELECT r.id, r.author_id, u.email AS author_email, u.name AS author_name,
+            r.byte_size, r.content_hash, r.created_at
+     FROM artifact_revisions r LEFT JOIN users u ON u.id = r.author_id
+     WHERE r.artifact_id = ?1 AND r.stored_at IS NOT NULL
+     ORDER BY r.created_at DESC, r.rowid DESC`
+  )
+    .bind(artifactId)
+    .all<ArtifactRevisionRow>()
+  return res.results ?? []
+}
+
+export async function hasStoredArtifactRevision(
+  env: Env,
+  artifactId: string,
+  revisionId: string
+): Promise<boolean> {
+  const row = await env.DB.prepare(
+    `SELECT 1 FROM artifact_revisions
+     WHERE id = ?1 AND artifact_id = ?2 AND stored_at IS NOT NULL`
+  )
+    .bind(revisionId, artifactId)
+    .first()
+  return row !== null
+}

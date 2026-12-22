@@ -29,6 +29,10 @@ PUBLIC_BASE_URL=https://your-worker.workers.dev
 # publish first (Admin · Skills › Awaiting review).
 # SKILL_PUBLISH_POLICY=review
 
+# Artifact hosting. Origin of a second hostname routed to the same Worker, used
+# only to serve hosted HTML pages. Unset = the feature is off. See README §2f.
+# ARTIFACT_PUBLIC_URL=https://artifacts.example.com
+
 # Operator alerting (optional). Slack/Discord/generic incoming-webhook URL —
 # when set, cron/queue/poison-message failures are POSTed here (ops/alert.ts).
 # Set via `wrangler secret put ALERT_WEBHOOK_URL`. Unset ⇒ alerting is a no-op.

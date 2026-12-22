@@ -28,6 +28,7 @@ export function registerBuiltinsV1(
   ) => unknown
 
   for (const tool of tools) {
+    if (tool.enabled?.(call().env) === false) continue
     const run = (args: unknown): Promise<WireResult> => {
       let usageResp: string | undefined
       return rec(
