@@ -14,7 +14,7 @@ import { isUniqueViolation } from '../db/queries/util'
 import type { Env } from '../env'
 import { isArtifactHost } from '../util/artifact-host'
 import { readBodyCapped } from '../util/read-capped'
-import { artifactUrl, publishVersion } from './publish'
+import { artifactUrl, publishVersion, SHOW_URL_NOTE } from './publish'
 import { verifyUploadToken } from './upload-token'
 
 export const artifactUploadRoute = new Hono<{ Bindings: Env }>()
@@ -55,7 +55,12 @@ artifactUploadRoute.put('/upload/:token', async (c) => {
     return fail(409, 'link_used', 'This upload link was already used. Call publish_artifact again.')
   }
   return c.json(
-    { status: 'published', url: artifactUrl(c.env, artifact.id), visibility: artifact.visibility },
+    {
+      status: 'published',
+      url: artifactUrl(c.env, artifact.id),
+      visibility: artifact.visibility,
+      note: SHOW_URL_NOTE
+    },
     201
   )
 })

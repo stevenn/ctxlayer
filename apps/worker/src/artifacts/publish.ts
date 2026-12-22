@@ -18,6 +18,13 @@ import { storeArtifactRevision } from './store-revision'
 /** An artifact's permanent address, absolute. */
 export const artifactUrl = (env: Env, id: string) => spaUrl(env, artifactPath(id))
 
+/**
+ * Goes with every result that hands an agent the address. Clients often hide
+ * tool results, so the user sees it only if the agent repeats it.
+ */
+export const SHOW_URL_NOTE =
+  'Show the user `url` in your reply: in full, on its own line. They may not see this result.'
+
 export interface ArtifactDetails {
   title: string
   description: string
