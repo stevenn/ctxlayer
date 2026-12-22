@@ -9,6 +9,8 @@ ctxlayer hosts single-file HTML pages for the organization. Each page has a perm
 
 Use these tools, not the client's built-in artifact publishing, when the page is for people in the organization. If the user names claude.ai, use the built-in one.
 
+**Always finish by showing the user the page's address.** See "Show the address" below.
+
 ## Build the page
 
 One self-contained HTML file, up to 10 MB.
@@ -28,8 +30,9 @@ Give a `title`, and a `description` that says what the page shows: colleagues se
 2. Call `publish_artifact` without `html`.
 3. Run the `upload_command` from the result, with your file's path in it.
 4. Continue only when the reply says `"status":"published"`. If the link has expired or was used, call `publish_artifact` again with `artifact` set to the `id` you got.
+5. Show the address.
 
-**Without a shell:** pass the whole page as `html`, up to 256 KB.
+**Without a shell:** pass the whole page as `html`, up to 256 KB. Then show the address.
 
 ## Share it
 
@@ -49,6 +52,21 @@ A new version of a shared page is visible to everyone at once. Tell the user bef
 
 Only the author can update a page. For someone else's, publish a new one.
 
-## Tell the user
+## Show the address
 
-Give the `url` from the result, say who can open it, and say whether it is new or an update. Never give out an upload or download link.
+After every publish, update or change of sharing, your final message to the user must contain the `url` from the tool result. Tool results are often hidden from the user, so an address that appears only there does not count.
+
+- Put the full address on its own line, exactly as returned, so that it can be clicked and copied. Do not shorten it, hide it behind link text or put it in a code block.
+- Below it, say who can open the page, and whether it is new or an update.
+- Show it only once the page is published. If the upload failed, say that instead.
+- Never show an upload or download link. Those are temporary credentials, not the page's address.
+
+Example message:
+
+```text
+Published "Q4 cost review":
+
+https://ctxlayer.example.com/a/0123456789abcdef
+
+New page, private to you. Tell me if you want to share it with the organization.
+```
