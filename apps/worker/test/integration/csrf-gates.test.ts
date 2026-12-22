@@ -137,6 +137,9 @@ const CASES: GateCase[] = [
   { method: 'PUT', path: '/api/skills/s1/content' },
   { method: 'POST', path: '/api/skills/s1/lifecycle' },
   { method: 'POST', path: '/api/skills/s1/review' },
+  { method: 'PATCH', path: '/api/artifacts/a1' },
+  { method: 'DELETE', path: '/api/artifacts/a1' },
+  { method: 'POST', path: '/api/artifacts/a1/revert' },
   { method: 'POST', path: '/api/skill-attachments' },
   { method: 'DELETE', path: '/api/skill-attachments' },
   { method: 'POST', path: '/api/doc-attachments' },
@@ -160,6 +163,11 @@ const UNGATED_ALLOWLIST: { method: Method; path: string; why: string }[] = [
     method: 'POST',
     path: '/oauth/authorize/decision',
     why: 'pre-session consent form (§1e) — no cookie exists yet; guarded by the Sec-Fetch-Site gate + the unguessable single-use request_id, asserted in authorize-page.test.ts'
+  },
+  {
+    method: 'PUT',
+    path: '/_artifact/upload/:token',
+    why: 'artifact host, which has no session; guarded by a signed, single-use, 10-minute token, asserted in artifacts-publish.test.ts'
   }
 ]
 

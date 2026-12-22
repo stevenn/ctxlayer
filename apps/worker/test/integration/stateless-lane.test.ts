@@ -80,14 +80,14 @@ function route(
 }
 
 /** A connected 2026-07-28 client for `props`. */
-async function connect(props: McpProps | undefined = ALICE) {
+async function connect(props: McpProps | undefined = ALICE, env?: WorkerEnv) {
   const client = new Client(
     { name: 'test-client', version: '1.0.0' },
     { versionNegotiation: { mode: 'auto' } }
   )
   await client.connect(
     new StreamableHTTPClientTransport(new URL(`${BASE}/mcp`), {
-      fetch: (input, init) => route(new Request(input as RequestInfo, init), { props })
+      fetch: (input, init) => route(new Request(input as RequestInfo, init), { props, env })
     })
   )
   return client
@@ -253,6 +253,21 @@ describe('discover + tools/list', () => {
       // the upstream alice never connected a credential for.
       'up-open__alpha'
     ])
+  })
+
+  it('offers the artifact tools only where an artifact host is configured', async () => {
+    const withHost = { ...testEnv, ARTIFACT_PUBLIC_URL: 'https://pages.example.test' }
+    const client = await connect(ALICE, withHost)
+    const names = (await client.listTools()).tools.map((t) => t.name)
+    expect(names).toEqual(
+      expect.arrayContaining(['publish_artifact', 'share_artifact', 'list_artifacts', 'get_artifact'])
+    )
+    const res = await client.callTool({
+      name: 'publish_artifact',
+      arguments: { title: 'Lane test', description: 'Published over MCP', html: '<p>hi' }
+    })
+    expect(JSON.parse(textOf(res)[0]!)).toMatchObject({ status: 'published' })
+    await testEnv.DB.prepare('DELETE FROM artifacts').run()
   })
 
   it("advertises an upstream tool's own JSON Schema and sanitised description", async () => {

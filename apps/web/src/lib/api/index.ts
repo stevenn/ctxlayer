@@ -5,6 +5,7 @@ export { ApiError, ApiSchemaError, fetchConfig, fetchMe, fetchVersion, signOut }
 export * from './docs'
 export * from './bundles'
 export * from './git'
+export * from './artifacts'
 export * from './skills'
 export * from './org'
 export * from './admin'

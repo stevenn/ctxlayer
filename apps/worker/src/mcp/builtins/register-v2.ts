@@ -33,6 +33,7 @@ export function registerBuiltinsV2(
   ) => unknown
 
   for (const tool of tools) {
+    if (tool.enabled?.(call().env) === false) continue
     register(
       tool.name,
       {

@@ -3,6 +3,7 @@ import { useSearchParams } from 'react-router-dom'
 import { Alert, Button, Group, Stack, Text, TextInput, Title } from '@mantine/core'
 import { fetchConfig } from '../lib/api'
 import type { KnownIdp } from '@ctxlayer/shared'
+import { readReturnTo } from '../lib/return-to'
 import { useLoad } from '../lib/use-load'
 import { BrandMark } from '../components/brand-mark'
 
@@ -80,6 +81,7 @@ export function SignIn() {
     if (offHostRedirect) window.location.replace(offHostRedirect)
   }, [offHostRedirect])
 
+  const returnTo = readReturnTo(params)
   const [code, setCode] = useState(params.get('join') ?? '')
 
   const urlErrorCode = params.get('error')
@@ -155,12 +157,16 @@ export function SignIn() {
                 the edge-asserted identity. On Access-only deploys this is the
                 only way back in after sign-out. */}
             {accessSso && (
-              <Button fullWidth variant="filled" onClick={() => location.assign('/app')}>
+              <Button
+                fullWidth
+                variant="filled"
+                onClick={() => location.assign(returnTo ?? '/app')}
+              >
                 Continue with your organization sign-in
               </Button>
             )}
             {idps?.map((idp) => (
-              <ProviderButton key={idp} idp={idp} code={showCode ? code : ''} />
+              <ProviderButton key={idp} idp={idp} code={showCode ? code : ''} returnTo={returnTo} />
             ))}
             {idps?.length === 0 && !accessSso && (
               <Text c="dimmed" fz="sm">
@@ -188,11 +194,19 @@ export function SignIn() {
   )
 }
 
-function ProviderButton({ idp, code }: { idp: KnownIdp; code: string }) {
-  const href =
-    code.trim().length > 0
-      ? `/idp/${idp}/start?join=${encodeURIComponent(code.trim())}`
-      : `/idp/${idp}/start`
+function ProviderButton({
+  idp,
+  code,
+  returnTo
+}: {
+  idp: KnownIdp
+  code: string
+  returnTo: string | null
+}) {
+  const query = new URLSearchParams()
+  if (code.trim()) query.set('join', code.trim())
+  if (returnTo) query.set('return_to', returnTo)
+  const href = `/idp/${idp}/start${query.size > 0 ? `?${query}` : ''}`
   return (
     <Button
       fullWidth

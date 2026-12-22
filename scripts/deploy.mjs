@@ -16,7 +16,8 @@
 import { readFileSync, writeFileSync, existsSync } from 'node:fs'
 import { execFileSync } from 'node:child_process'
 import { fileURLToPath } from 'node:url'
-import { dirname, join } from 'node:path'
+import { dirname, join, resolve } from 'node:path'
+import { artifactUrlFromToml, withAssetHsts, withFrameSrc } from './asset-headers.mjs'
 
 const repoRoot = join(dirname(fileURLToPath(import.meta.url)), '..')
 const preview = process.argv.includes('--preview')
@@ -56,6 +57,16 @@ const accessPolicy = process.env.ACCESS_POLICY ?? fileVars.ACCESS_POLICY
 // Skill publish policy for the BASE deploy (open | review), same injection.
 const skillPublishPolicy = process.env.SKILL_PUBLISH_POLICY ?? fileVars.SKILL_PUBLISH_POLICY
 
+// Origin of the artifact host; '' = artifact hosting off. It drives the worker's
+// var AND the SPA's `frame-src`, which must agree, so a tenant (`--config`)
+// deploy reads it from the very config wrangler is about to use.
+const configText = readFileSync(
+  configPath ? resolve(configPath) : join(repoRoot, 'wrangler.toml'),
+  'utf8'
+)
+const artifactOverride = process.env.ARTIFACT_PUBLIC_URL ?? fileVars.ARTIFACT_PUBLIC_URL
+const artifactUrl = (!configPath && artifactOverride) || artifactUrlFromToml(configText)
+
 if (!publicBaseUrl || /YOUR-WORKER|example\.workers\.dev/.test(publicBaseUrl)) {
   console.error(
     '\n[deploy] PUBLIC_BASE_URL is not set.\n' +
@@ -80,33 +91,21 @@ const vars = [
 if (!configPath && githubUsers) vars.push(['ALLOWED_GITHUB_USERS', githubUsers])
 if (!configPath && accessPolicy) vars.push(['ACCESS_POLICY', accessPolicy])
 if (!configPath && skillPublishPolicy) vars.push(['SKILL_PUBLISH_POLICY', skillPublishPolicy])
+if (!configPath && artifactUrl) vars.push(['ARTIFACT_PUBLIC_URL', artifactUrl])
 const varArgs = vars.flatMap(([k, v]) => ['--var', `${k}:${v}`])
 const configArgs = configPath ? ['-c', configPath] : []
 const wranglerArgs = preview
   ? ['versions', 'upload', ...configArgs, ...varArgs]
   : ['deploy', ...configArgs, ...varArgs]
 
-// HSTS for the static-asset responses (the SPA shell + /assets/*, which
-// bypass the worker). We inject it here — at deploy/preview time — rather
-// than committing it into `apps/web/public/_headers`, because an HSTS
-// header served by `wrangler dev` over https://localhost would pin the
-// browser's whole `localhost` to HTTPS and break other local dev servers.
-// Real deploys (incl. `--preview`) are always HTTPS hosts. Idempotent so
-// the per-tenant loop in ops `release-all.sh` (one build, many deploys)
-// doesn't append duplicates. Matches the worker-side value in
-// apps/worker/src/util/security-headers.ts.
-function injectAssetHsts() {
-  const headersPath = join(repoRoot, 'apps/web/dist/_headers')
-  if (!existsSync(headersPath)) return
+// Headers of the static-asset responses (the SPA shell + /assets/*, which
+// bypass the worker): see asset-headers.mjs.
+const headersPath = join(repoRoot, 'apps/web/dist/_headers')
+if (existsSync(headersPath)) {
   const current = readFileSync(headersPath, 'utf8')
-  if (/strict-transport-security/i.test(current)) return
-  // The file has a single `/*` rule (all paths); appending an indented
-  // header line at EOF attaches it to that rule.
-  const line = '  Strict-Transport-Security: max-age=31536000; includeSubDomains'
-  writeFileSync(headersPath, `${current.replace(/\s*$/, '')}\n${line}\n`)
-  console.error('[deploy] injected HSTS into apps/web/dist/_headers')
+  writeFileSync(headersPath, withFrameSrc(withAssetHsts(current), artifactUrl))
+  console.error(`[deploy] apps/web/dist/_headers: HSTS, frame-src ${artifactUrl || "'none'"}`)
 }
-injectAssetHsts()
 
 console.error(`[deploy] PUBLIC_BASE_URL=${publicBaseUrl}`)
 console.error(`[deploy] wrangler ${wranglerArgs.join(' ')}`)

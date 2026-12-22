@@ -13,6 +13,11 @@ export interface Env {
   // Surfaced via /api/config as `mcpBaseUrl`; empty/unset ⇒ falls back to
   // PUBLIC_BASE_URL. Not a secret; injected as a [var] by the deploy.
   MCP_PUBLIC_URL?: string
+  // Origin of the artifact host, e.g. `https://artifacts.<deployment>`: a
+  // second hostname on this Worker that serves only `/_artifact/*`. Must differ
+  // from the app host. Empty/unset ⇒ artifact hosting is off. Read it through
+  // artifactHostUrl() (util/artifact-host.ts). Not a secret.
+  ARTIFACT_PUBLIC_URL?: string
   ALLOWED_GOOGLE_HD: string
   ALLOWED_GOOGLE_EMAILS: string
   ALLOWED_GITHUB_ORG: string

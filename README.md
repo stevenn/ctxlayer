@@ -341,6 +341,35 @@ injectable from `.prod.vars`) decides who may do that:
 Under either policy, edits to a published skill stay private to its author
 until they are published again — the org keeps the last published version.
 
+#### 2f. Artifact hosting (`ARTIFACT_PUBLIC_URL`)
+
+Optional. Agents publish single-file HTML pages through MCP tools. The pages appear
+under **Artifacts**, each at a permanent address (`/a/<id>`), and their authors can
+share them with the organization. They run their own JavaScript, so they are served
+from a second hostname that has no API and no session. Without that hostname the
+feature is off.
+
+1. Add the hostname as a second custom domain of the same Worker:
+
+   ```toml
+   [[routes]]
+   pattern = "artifacts.example.com"
+   custom_domain = true
+   ```
+
+2. Set `ARTIFACT_PUBLIC_URL=https://artifacts.example.com` in `.prod.vars`, and
+   deploy with `bun run deploy`. The script also allows that host in the app's
+   `frame-src` header; a bare `wrangler deploy` does not, and pages then stay blank.
+3. Behind Cloudflare Access: leave this hostname out of the Access application. A
+   page is opened with a signed URL that is valid for 60 seconds.
+
+To tell agents when and how to publish, import
+[`skills/publish-artifact/SKILL.md`](skills/publish-artifact/SKILL.md) as an org
+skill. An agent uploads from its shell to this hostname, so allow the hostname where
+that shell has restricted network access.
+
+Design notes: [`docs/plan/P-artifacts.md`](docs/plan/P-artifacts.md).
+
 ### 3. Deployment secrets
 
 Beyond the IdP credentials, the worker needs:

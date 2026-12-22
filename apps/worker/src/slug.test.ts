@@ -75,7 +75,7 @@ describe('UpstreamSlug (read shape) accepts created slugs', () => {
 describe('SLUG_PREFIX', () => {
   it('covers every slug-bearing entity', () => {
     expect(Object.keys(SLUG_PREFIX).sort()).toEqual(
-      ['doc', 'gitSource', 'product', 'role', 'skill', 'team', 'upstream'].sort()
+      ['artifact', 'doc', 'gitSource', 'product', 'role', 'skill', 'team', 'upstream'].sort()
     )
   })
 })

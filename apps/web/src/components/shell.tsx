@@ -1,10 +1,11 @@
 import { Link, NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom'
 import { useEffect, useState } from 'react'
 import { Button, Group, Stack, Text } from '@mantine/core'
-import { ApiError, ApiSchemaError, fetchMe, fetchVersion, signOut } from '../lib/api'
+import { ApiError, ApiSchemaError, fetchConfig, fetchMe, fetchVersion, signOut } from '../lib/api'
 import type { MeResponse, VersionResponse } from '@ctxlayer/shared'
 import { ThemeToggle } from './theme-toggle'
 import { BrandMark } from './brand-mark'
+import { useLoad } from '../lib/use-load'
 
 type Status =
   | { kind: 'loading' }
@@ -19,6 +20,8 @@ interface NavSpec {
   matches?: (pathname: string) => boolean
 }
 
+const ARTIFACTS_PATH = '/app/artifacts'
+
 const PRIMARY_NAV: NavSpec[] = [
   {
     to: '/app/search',
@@ -27,6 +30,12 @@ const PRIMARY_NAV: NavSpec[] = [
   },
   { to: '/app/docs', label: 'Context', matches: (p) => p.startsWith('/app/docs') },
   { to: '/app/skills', label: 'Skills', matches: (p) => p.startsWith('/app/skills') },
+  // Only on deployments with an artifact host (see `Shell`).
+  {
+    to: ARTIFACTS_PATH,
+    label: 'Artifacts',
+    matches: (p) => p.startsWith(ARTIFACTS_PATH)
+  },
   { to: '/app/tools', label: 'Tools' },
   { to: '/app/upstreams', label: 'Upstreams' },
   { to: '/app/mcp-setup', label: 'MCP setup' },
@@ -55,6 +64,7 @@ const TITLES: Record<string, string> = {
   '/app/search': 'Search',
   '/app/docs': 'Context Library',
   '/app/skills': 'Skills',
+  '/app/artifacts': 'Artifacts',
   '/app/tools': 'Tools',
   '/app/upstreams': 'Upstreams',
   '/app/mcp-setup': 'MCP setup',
@@ -80,6 +90,8 @@ export function Shell() {
   const nav = useNavigate()
   const location = useLocation()
   const [status, setStatus] = useState<Status>({ kind: 'loading' })
+  // Best-effort: if the config read fails the menu entry just stays hidden.
+  const { data: config } = useLoad((signal) => fetchConfig(signal), [], { onError: () => {} })
 
   useEffect(() => {
     const ctrl = new AbortController()
@@ -149,7 +161,7 @@ export function Shell() {
           <span>ctxlayer</span>
         </Link>
 
-        {PRIMARY_NAV.map((item) => (
+        {PRIMARY_NAV.filter((i) => i.to !== ARTIFACTS_PATH || config?.artifacts).map((item) => (
           <NavItem key={item.to} item={item} pathname={location.pathname} />
         ))}
 

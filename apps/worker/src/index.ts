@@ -20,6 +20,7 @@ import { notify } from './ops/alert'
 import { LAST_CRON_KV_KEY } from './ops/cron-heartbeat'
 import { withHsts } from './util/security-headers'
 import { isMcpPathOnWrongHost } from './util/mcp-host'
+import { isBlockedByArtifactHost } from './util/artifact-host'
 import { errMessage } from './util/errors'
 import { keepWarmUserCredentials } from './upstream/keep-warm'
 import { recordJobRun } from './ops/job-runs'
@@ -58,6 +59,12 @@ const worker: ExportedHandler<Env> = {
     // with a confusing `invalid_token` (a past-Access user has no MCP bearer).
     // No-op for single-host deployments. See util/mcp-host.ts.
     if (isMcpPathOnWrongHost(req, env)) {
+      return withHsts(req, Response.json({ error: 'not_found' }, { status: 404 }))
+    }
+    // The artifact host serves `/_artifact/*` and nothing else, and no other
+    // host serves it: pages there run untrusted script, so they must never
+    // share a host with the API or a session. See util/artifact-host.ts.
+    if (isBlockedByArtifactHost(req, env)) {
       return withHsts(req, Response.json({ error: 'not_found' }, { status: 404 }))
     }
     // Default-endpoint fallbacks (`/token`, `/register`, `/authorize`) are

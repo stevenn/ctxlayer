@@ -44,6 +44,8 @@ run_worker_first = [
   "/authorize",
   "/idp/*",
   "/collab/*",
+  # Hosted artifacts, answered only on the ARTIFACT_PUBLIC_URL host.
+  "/_artifact/*",
   "/.well-known/*"
 ]
 
@@ -208,6 +210,11 @@ BUILT_AT = ""
 # instructions so agents know the alias and "ctxlayer" are the same gateway.
 # Empty ⇒ no alias clause.
 GATEWAY_ALIAS = ""
+# Artifact hosting (single-file HTML pages). Set to the origin of a SECOND
+# hostname routed to this Worker, e.g. "https://artifacts.example.com"; it must
+# differ from PUBLIC_BASE_URL, because the pages run untrusted script.
+# Empty ⇒ the feature is off.
+ARTIFACT_PUBLIC_URL = ""
 # Kill switch for the stateless MCP lane (protocol revision 2026-07-28).
 # Empty ⇒ ON: 2026-07-28 clients are served statelessly, 2025-era clients by
 # the session lane (McpSessionDO). "off" ⇒ everything on the session lane.
