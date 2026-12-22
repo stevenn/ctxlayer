@@ -3,6 +3,7 @@ import type { Env } from '../env'
 import type { ConfigResponse } from '@ctxlayer/shared'
 import { parseAccessPolicy } from '../auth/admission'
 import { accessTrustConfigured } from '../auth/cf-access'
+import { artifactHostUrl } from '../util/artifact-host'
 
 export const configRoute = new Hono<{ Bindings: Env }>()
 
@@ -40,7 +41,8 @@ configRoute.get('/', (c) => {
     // a "continue with your organization sign-in" entry instead of (or next
     // to) the IdP buttons. Without this, an Access-only deploy (all IdP
     // allowlists empty) dead-ends on /sign-in after sign-out.
-    accessSso: accessTrustConfigured(c.env)
+    accessSso: accessTrustConfigured(c.env),
+    artifacts: artifactHostUrl(c.env) !== null
   }
   return c.json(body)
 })

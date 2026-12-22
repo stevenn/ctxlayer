@@ -84,6 +84,9 @@ export const ConfigResponse = z.object({
   // your organization sign-in" — on Access-only deploys (no IdP allowlists,
   // e.g. Entra-gated tenants) it is the ONLY way back in after sign-out.
   // Optional for deploy-skew compat — readers treat absent as false.
-  accessSso: z.boolean().optional()
+  accessSso: z.boolean().optional(),
+  // True when this deployment hosts artifacts (ARTIFACT_PUBLIC_URL is set).
+  // The SPA shows the Artifacts menu entry only then. Absent reads as false.
+  artifacts: z.boolean().optional()
 })
 export type ConfigResponse = z.infer<typeof ConfigResponse>

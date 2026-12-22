@@ -116,8 +116,15 @@ export function signInErrorRedirect(env: Env, reason: ErrorReason): Response {
 
 export function appRedirect(env: Env, returnTo: string): Response {
   // Only allow same-origin relative paths to avoid open redirects.
-  const target = returnTo.startsWith('/') && !returnTo.startsWith('//') ? returnTo : '/app/docs'
-  const url = new URL(target, env.PUBLIC_BASE_URL)
+  // Checked on the PARSED URL: browsers read `/\host` as another site too.
+  const home = new URL('/app/docs', env.PUBLIC_BASE_URL)
+  let url = home
+  try {
+    const target = new URL(returnTo, home.origin)
+    if (returnTo.startsWith('/') && target.origin === home.origin) url = target
+  } catch {
+    // Unparsable: go home.
+  }
   return Response.redirect(url.toString(), 302)
 }
 

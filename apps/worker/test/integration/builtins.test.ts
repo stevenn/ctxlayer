@@ -17,7 +17,12 @@ import { completeJobDone, insertRunningJob } from '../../src/db/queries/async-jo
  * (the Durable Object that hosts them cannot be constructed under vitest).
  */
 
-const testEnv = env as unknown as WorkerEnv
+// With an artifact host, so that every built-in is offered.
+const testEnv = {
+  ...(env as unknown as Record<string, unknown>),
+  PUBLIC_BASE_URL: 'https://ctx.example.test',
+  ARTIFACT_PUBLIC_URL: 'https://artifacts.example.test'
+} as unknown as WorkerEnv
 
 const ALICE: McpProps = { userId: 'u-alice', email: 'alice@example.test', role: 'user' }
 const ADMIN: McpProps = { userId: 'u-admin', email: 'admin@example.test', role: 'admin' }
@@ -78,7 +83,11 @@ describe('built-in catalogue', () => {
       'list_skills',
       'get_skill',
       'draft_skill',
-      'save_draft_skill'
+      'save_draft_skill',
+      'publish_artifact',
+      'share_artifact',
+      'list_artifacts',
+      'get_artifact'
     ])
   })
 })

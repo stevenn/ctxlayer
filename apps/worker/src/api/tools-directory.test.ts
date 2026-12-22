@@ -114,7 +114,11 @@ describe('BUILTIN_TOOL_SLUGS', () => {
       'list_tasks',
       'active_users',
       'draft_skill',
-      'save_draft_skill'
+      'save_draft_skill',
+      'publish_artifact',
+      'share_artifact',
+      'list_artifacts',
+      'get_artifact'
     ])
   })
 })

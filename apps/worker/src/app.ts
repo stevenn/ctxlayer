@@ -40,6 +40,9 @@ import { adminUsageRoute } from './api/admin-usage'
 import { adminJobsRoute } from './api/admin-jobs'
 import { skillsRoute } from './api/skills'
 import { skillPublishingRoute } from './api/skill-publishing'
+import { artifactsRoute } from './api/artifacts'
+import { artifactUploadRoute } from './artifacts/upload-route'
+import { artifactViewRoute } from './artifacts/view-route'
 import { skillAttachmentsRoute } from './api/skill-attachments'
 import { docAttachmentsRoute } from './api/doc-attachments'
 import { usageRoute } from './api/usage'
@@ -88,6 +91,11 @@ app.route('/api/skills', skillsRoute)
 app.route('/api/skills', skillPublishingRoute)
 app.route('/api/skill-attachments', skillAttachmentsRoute)
 app.route('/api/doc-attachments', docAttachmentsRoute)
+// Hosted artifacts: the REST surface on the app host, and the page itself on
+// the separate artifact host (host scoping: util/artifact-host.ts).
+app.route('/api/artifacts', artifactsRoute)
+app.route('/_artifact', artifactViewRoute)
+app.route('/_artifact', artifactUploadRoute)
 // Admin REST. All inner routes gate on requireAdmin so non-admins
 // hitting these endpoints get 403, not 401.
 app.route('/api/admin/teams', adminTeamsRoute)

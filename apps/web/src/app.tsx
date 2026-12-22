@@ -1,6 +1,7 @@
 import { Suspense, lazy, type ReactNode } from 'react'
 import { Loader } from '@mantine/core'
 import { Navigate, Route } from 'react-router-dom'
+import { artifactPath } from '@ctxlayer/shared'
 import { SignIn } from './routes/sign-in'
 import { SearchHome } from './routes/search-home'
 import { DocPathRedirect } from './routes/doc-path-redirect'
@@ -8,6 +9,8 @@ import { DocsWorkspace } from './routes/docs-list'
 import { Upstreams } from './routes/upstreams'
 import { Tools } from './routes/tools'
 import { SkillsHome } from './routes/skills'
+import { ArtifactsHome } from './routes/artifacts'
+import { ArtifactViewer } from './routes/artifacts/viewer'
 import { McpSetup } from './routes/mcp-setup'
 import { Usage } from './routes/usage'
 import { Errors } from './routes/errors'
@@ -69,6 +72,8 @@ export function appRoutes() {
   return (
     <Route errorElement={<RouteError />}>
       <Route path="/sign-in" element={<SignIn />} />
+      {/* Outside the Shell: an artifact gets the whole window. */}
+      <Route path={artifactPath(':id')} element={<ArtifactViewer />} />
       <Route path="/app" element={<Shell />}>
         <Route errorElement={<RouteError inShell />}>
           <Route index element={<Navigate to="/app/search" replace />} />
@@ -97,6 +102,7 @@ export function appRoutes() {
               </Lazily>
             }
           />
+          <Route path="artifacts" element={<ArtifactsHome />} />
           <Route path="mcp-setup" element={<McpSetup />} />
           <Route path="usage" element={<Usage />} />
           <Route path="errors" element={<Errors />} />
