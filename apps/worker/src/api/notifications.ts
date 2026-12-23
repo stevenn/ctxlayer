@@ -9,7 +9,7 @@ import {
 import { requireCsrf } from '../auth/csrf'
 import { requireUser, type AuthedVariables } from '../auth/middleware'
 import {
-  getNotifyByEmail,
+  getEmailSetting,
   markNotificationsRead,
   markShareRead,
   setNotifyByEmail
@@ -25,11 +25,15 @@ notificationsRoute.use('*', requireCsrf)
 
 notificationsRoute.get('/', async (c) => {
   const { userId } = c.get('user')
-  const [inbox, email] = await Promise.all([
+  const [inbox, setting] = await Promise.all([
     readInbox(c.env, userId),
-    sendsEmail(c.env) ? getNotifyByEmail(c.env, userId) : null
+    sendsEmail(c.env) ? getEmailSetting(c.env, userId) : null
   ])
-  return c.json({ ...inbox, email } satisfies Inbox)
+  return c.json({
+    ...inbox,
+    email: setting?.on ?? null,
+    emailTo: setting?.to ?? null
+  } satisfies Inbox)
 })
 
 notificationsRoute.put('/email', async (c) => {

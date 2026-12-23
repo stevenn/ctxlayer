@@ -30,7 +30,8 @@ const has = (...items: AppNotification[]) =>
   api.fetchInbox.mockResolvedValue({
     unread: items.filter((n) => !n.read).length,
     items,
-    email: null
+    email: null,
+    emailTo: null
   } satisfies Inbox)
 const show = (page = <NotificationBell />) =>
   render(
@@ -113,9 +114,15 @@ it('has a switch for email, where ctxlayer sends any', async () => {
   await screen.findByText('Nothing here yet.')
   expect(screen.queryByRole('switch')).toBeNull()
   page.unmount()
-  api.fetchInbox.mockResolvedValue({ unread: 0, items: [], email: true } satisfies Inbox)
+  api.fetchInbox.mockResolvedValue({
+    unread: 0,
+    items: [],
+    email: true,
+    emailTo: 'ann@example.com'
+  } satisfies Inbox)
   api.setNotificationEmail.mockResolvedValue(undefined)
   show(<InboxPage />)
   fireEvent.click(await screen.findByRole('switch', { name: /Email me/ }))
   expect(api.setNotificationEmail).toHaveBeenCalledWith(false)
+  expect(screen.getByText('Goes to ann@example.com')).toBeTruthy()
 })

@@ -45,6 +45,8 @@ export interface UpsertUserInput {
   email: string
   name: string | null
   avatarUrl: string | null
+  /** Where to send email, if the provider says so. Without it, what is stored stays. */
+  contactEmail?: string | null
 }
 
 /**
@@ -85,13 +87,14 @@ export async function upsertUser(
         .run()
     }
     await env.DB.prepare(
-      `INSERT INTO users (id, email, name, avatar_url, idp, idp_sub, role, status, created_at, last_seen_at)
-       VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?9)
+      `INSERT INTO users (id, email, name, avatar_url, idp, idp_sub, role, status, created_at, last_seen_at, contact_email)
+       VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?9, ?11)
        ON CONFLICT(idp, idp_sub) DO UPDATE SET
          email = excluded.email,
          name = COALESCE(excluded.name, users.name),
          avatar_url = excluded.avatar_url,
          last_seen_at = excluded.last_seen_at,
+         contact_email = COALESCE(excluded.contact_email, users.contact_email),
          role = CASE WHEN ?10 = 1 THEN 'admin' ELSE users.role END`
     )
       .bind(
@@ -104,7 +107,8 @@ export async function upsertUser(
         promoteToAdmin ? 'admin' : 'user',
         admitStatus,
         now,
-        promoteToAdmin ? 1 : 0
+        promoteToAdmin ? 1 : 0,
+        input.contactEmail ?? null
       )
       .run()
   } catch (err) {
@@ -418,6 +422,15 @@ export async function addAccessAccount(
     )
     .run()
   return res.meta.changes > 0 ? id : null
+}
+
+/** The address the identity provider gives for mail. Writes only when it changed. */
+export async function setContactEmail(env: Env, id: string, address: string): Promise<void> {
+  await env.DB.prepare(
+    `UPDATE users SET contact_email = ?2 WHERE id = ?1 AND contact_email IS NOT ?2`
+  )
+    .bind(id, address)
+    .run()
 }
 
 /** Store the names Access gives for accounts that sign in with it. */

@@ -30,7 +30,7 @@
 import { escapeHtml } from '../util/html'
 import type { Env } from '../env'
 import { randomToken } from '../util/base64url'
-import { accessTrustConfigured, verifyCfAccessJwt } from '../auth/cf-access'
+import { accessTrustConfigured, verifyCfAccessJwt, type AccessIdentity } from '../auth/cf-access'
 import { EmailOnOtherIdpError, upsertUser } from '../db/queries/users'
 import { completeMcpAuthorization } from '../idp/complete-mcp'
 
@@ -169,10 +169,7 @@ function consentSkipViaAccess(env: Env): boolean {
   return v === '1' || v === 'true'
 }
 
-async function verifyAccessIdentity(
-  request: Request,
-  env: Env
-): Promise<NonNullable<Awaited<ReturnType<typeof verifyCfAccessJwt>>> | null> {
+async function verifyAccessIdentity(request: Request, env: Env): Promise<AccessIdentity | null> {
   const token = request.headers.get('cf-access-jwt-assertion')
   if (!token) return null
   return verifyCfAccessJwt(token, env)
@@ -193,7 +190,7 @@ async function verifyAccessIdentity(
  * `completeMcpAuthorization` consumes it.
  */
 async function completeViaAccessIdentity(
-  identity: { sub: string; email: string; name: string | null },
+  identity: AccessIdentity,
   env: Env,
   requestId: string
 ): Promise<Response> {
@@ -206,7 +203,8 @@ async function completeViaAccessIdentity(
         idpSub: identity.sub,
         email: identity.email,
         name: identity.name,
-        avatarUrl: null
+        avatarUrl: null,
+        contactEmail: identity.contactEmail
       },
       'active'
     ))

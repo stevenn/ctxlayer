@@ -31,7 +31,10 @@ export async function visibleNotifications(
     }))
 }
 
-export async function readInbox(env: Env, userId: string): Promise<Omit<Inbox, 'email'>> {
+export async function readInbox(
+  env: Env,
+  userId: string
+): Promise<Omit<Inbox, 'email' | 'emailTo'>> {
   const items = await visibleNotifications(env, userId)
   return {
     unread: items.filter((n) => !n.read).length,
