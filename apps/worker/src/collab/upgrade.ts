@@ -37,13 +37,14 @@ export async function handleCollabUpgrade(
   if (!session) return new Response('not_signed_in', { status: 401 })
 
   // The cookie is a stateless 30-day bearer, so the signature alone proves
-  // nothing about the account TODAY. Re-read the row and require `active`,
-  // exactly as the REST middleware's `resolveActiveUser` does — without this a
-  // suspended or deleted user keeps read+write access to every doc they could
-  // edit, over a socket, until the cookie expires. (Role changes are already
-  // picked up: `canEditDoc` reads `users.role` live.)
+  // nothing about the account TODAY. Re-read the row and require `active` plus
+  // a current session epoch, exactly as the REST middleware's
+  // `resolveActiveUser` does, so suspend, delete and sign-out apply here too.
+  // (Role changes are already picked up: `canEditDoc` reads `users.role` live.)
   const user = await findById(env, session.userId)
-  if (!user || user.status !== 'active') return new Response('not_signed_in', { status: 401 })
+  if (!user || user.status !== 'active' || session.epoch !== user.session_epoch) {
+    return new Response('not_signed_in', { status: 401 })
+  }
 
   const doc = await getDocById(env, docId)
   if (!doc) return new Response('not_found', { status: 404 })

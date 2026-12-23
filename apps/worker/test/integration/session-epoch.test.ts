@@ -2,6 +2,7 @@ import { createExecutionContext, env } from 'cloudflare:test'
 import { describe, expect, it } from 'vitest'
 import { app } from '../../src/app'
 import { signSession } from '../../src/auth/session'
+import { createDoc } from '../../src/db/queries/docs'
 import { bumpSessionEpoch, upsertUser } from '../../src/db/queries/users'
 import type { Env as WorkerEnv } from '../../src/env'
 
@@ -18,7 +19,12 @@ const SESSION_SECRET = 'session-epoch-integration-secret'
 const testEnv = {
   ...(env as unknown as Record<string, unknown>),
   PUBLIC_BASE_URL: BASE,
-  SESSION_COOKIE_SECRET: SESSION_SECRET
+  SESSION_COOKIE_SECRET: SESSION_SECRET,
+  // The room itself is out of scope here: 204 means the upgrade was let through.
+  DOC_ROOM_DO: {
+    idFromName: (name: string) => name,
+    get: () => ({ fetch: async () => new Response(null, { status: 204 }) })
+  }
 } as unknown as WorkerEnv
 
 async function seedUser(seq: number) {
@@ -40,6 +46,31 @@ async function getMe(cookie: string): Promise<Response> {
   return app.request(
     `${BASE}/api/me`,
     { headers: { cookie: `__Host-ctx_session=${cookie}` } },
+    testEnv,
+    createExecutionContext()
+  )
+}
+
+async function openCollab(cookie: string, docId: string): Promise<Response> {
+  return app.request(
+    `${BASE}/collab/${docId}`,
+    { headers: { upgrade: 'websocket', origin: BASE, cookie: `__Host-ctx_session=${cookie}` } },
+    testEnv,
+    createExecutionContext()
+  )
+}
+
+async function signOut(cookie: string): Promise<Response> {
+  return app.request(
+    `${BASE}/api/auth/signout`,
+    {
+      method: 'POST',
+      headers: {
+        origin: BASE,
+        'x-csrf': 'csrf-test-token',
+        cookie: `__Host-ctx_session=${cookie}; __Host-ctx_csrf=csrf-test-token`
+      }
+    },
     testEnv,
     createExecutionContext()
   )
@@ -88,5 +119,24 @@ describe('session epoch invalidation (A7)', () => {
 
     await bumpSessionEpoch(testEnv, user.id)
     expect((await getMe(legacyShaped)).status).toBe(401)
+  })
+
+  it('applies the same check to the collab upgrade after sign-out', async () => {
+    const user = await seedUser(4)
+    const doc = await createDoc(testEnv, { title: 'Epoch doc', createdBy: user.id })
+    const cookie = await signSession(
+      { userId: user.id, role: user.role, epoch: user.session_epoch },
+      SESSION_SECRET
+    )
+    expect((await openCollab(cookie, doc.id)).status).toBe(204)
+
+    expect((await signOut(cookie)).status).toBe(204)
+    expect((await openCollab(cookie, doc.id)).status).toBe(401)
+
+    const fresh = await signSession(
+      { userId: user.id, role: user.role, epoch: user.session_epoch + 1 },
+      SESSION_SECRET
+    )
+    expect((await openCollab(fresh, doc.id)).status).toBe(204)
   })
 })
