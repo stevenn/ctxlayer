@@ -8,6 +8,8 @@
  * Status flow:
  *   connecting -> connected (socket open; syncStep1 SENT)
  *   any        -> reconnecting (on close; exponential backoff)
+ *   any        -> signed-out (the session has ended; keeps checking, and
+ *                 reconnects once the same person is signed in again)
  *   destroy()  -> disconnected (terminal; null awareness sent first)
  *
  * NOTE: `connected` means the socket is open and we've sent syncStep1 —
@@ -38,14 +40,24 @@ const MESSAGE_QUERY_AWARENESS = 3
 
 const RECONNECT_BASE_MS = 500
 const RECONNECT_MAX_MS = 15_000
+const SIGNED_OUT_CHECK_MS = 5_000
 
-export type CollabStatus = 'connecting' | 'connected' | 'reconnecting' | 'disconnected'
+// Close code from the document room: the session behind this socket has ended.
+const CLOSE_SESSION_ENDED = 4401
+
+export type CollabStatus =
+  | 'connecting'
+  | 'connected'
+  | 'reconnecting'
+  | 'signed-out'
+  | 'disconnected'
 export type CollabStatusListener = (status: CollabStatus) => void
 
 export class CollabWSProvider {
   readonly doc: Y.Doc
   readonly awareness: Awareness
   private readonly url: string
+  private readonly hasSession: () => Promise<boolean>
   private ws: WebSocket | null = null
   private reconnectAttempt = 0
   private reconnectTimer: number | null = null
@@ -61,8 +73,14 @@ export class CollabWSProvider {
   ) => void
   private readonly handleUnload: () => void
 
-  constructor(url: string, doc: Y.Doc) {
+  /**
+   * `hasSession` says whether the person who opened the doc is still signed in,
+   * and throws when that cannot be told. A browser hides why an upgrade was
+   * refused, so this is asked before each reconnect.
+   */
+  constructor(url: string, doc: Y.Doc, hasSession: () => Promise<boolean>) {
     this.url = url
+    this.hasSession = hasSession
     this.doc = doc
     this.awareness = new Awareness(doc)
 
@@ -211,6 +229,9 @@ export class CollabWSProvider {
         window.location.reload()
         return
       }
+      // The local doc stays as it is: edits that did not make it to the server
+      // are sent by the sync handshake after the next sign-in.
+      if (ev.code === CLOSE_SESSION_ENDED) this.setStatus('signed-out')
       this.scheduleReconnect()
     }
 
@@ -225,13 +246,28 @@ export class CollabWSProvider {
 
   private scheduleReconnect(): void {
     if (this.destroyed || this.reconnectTimer != null) return
-    const delay = Math.min(RECONNECT_BASE_MS * Math.pow(2, this.reconnectAttempt), RECONNECT_MAX_MS)
+    const signedOut = this.status === 'signed-out'
+    const delay = signedOut
+      ? SIGNED_OUT_CHECK_MS
+      : Math.min(RECONNECT_BASE_MS * Math.pow(2, this.reconnectAttempt), RECONNECT_MAX_MS)
     this.reconnectAttempt += 1
-    this.setStatus('reconnecting')
+    if (!signedOut) this.setStatus('reconnecting')
     this.reconnectTimer = window.setTimeout(() => {
       this.reconnectTimer = null
-      this.connect()
+      void this.reconnect()
     }, delay)
+  }
+
+  private async reconnect(): Promise<void> {
+    // Unknown (offline, server error): keep what we last knew.
+    const signedIn = await this.hasSession().catch(() => this.status !== 'signed-out')
+    if (this.destroyed) return
+    if (signedIn) {
+      this.connect()
+      return
+    }
+    this.setStatus('signed-out')
+    this.scheduleReconnect()
   }
 
   private send(bytes: Uint8Array): void {
