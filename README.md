@@ -393,6 +393,9 @@ Optional / later:
 
 - `ALERT_WEBHOOK_URL` — ops alerts (cron failures, unknown queues) POSTed
   as JSON to this URL (leave unset to disable).
+- `CF_ACCESS_ACCOUNT_ID` / `CF_ACCESS_API_TOKEN` — behind Cloudflare Access:
+  people search also finds colleagues who never opened ctxlayer, and accounts
+  get their names. The token needs only `Access: Users Read`.
 - `CI_SMOKE_OAUTH_CLIENT_ID` / `_SECRET` — only for CI smoke runs that
   drive an inbound MCP OAuth handshake.
 

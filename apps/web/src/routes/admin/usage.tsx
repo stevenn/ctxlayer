@@ -43,7 +43,7 @@ const RANGE_OPTIONS = (Object.keys(USAGE_RANGE_LABEL) as UsageRange[]).map((r) =
   label: USAGE_RANGE_LABEL[r]
 }))
 
-type PickedUser = { id: string; email: string }
+type PickedUser = { id: string; email: string; name?: string | null }
 
 export function AdminUsage() {
   const [range, setRange] = useUsageRange('admin')
@@ -55,27 +55,27 @@ export function AdminUsage() {
 
   const load = useCallback(
     (opts: { range: UsageRange; userId: string; upstreamId: string; lane: UsageLane | null }) => {
-    ctrlRef.current?.abort()
-    const ctrl = new AbortController()
-    ctrlRef.current = ctrl
-    setStatus({ kind: 'loading' })
-    fetchAdminUsage(
-      {
-        range: opts.range,
-        userId: opts.userId || undefined,
-        upstreamId: opts.upstreamId || undefined,
-        lane: opts.lane ?? undefined
-      },
-      ctrl.signal
-    ).then(
-      (data) => {
-        if (!ctrl.signal.aborted) setStatus({ kind: 'ready', data })
-      },
-      (err) => {
-        if (ctrl.signal.aborted) return
-        setStatus({ kind: 'error', message: explain(err) })
-      }
-    )
+      ctrlRef.current?.abort()
+      const ctrl = new AbortController()
+      ctrlRef.current = ctrl
+      setStatus({ kind: 'loading' })
+      fetchAdminUsage(
+        {
+          range: opts.range,
+          userId: opts.userId || undefined,
+          upstreamId: opts.upstreamId || undefined,
+          lane: opts.lane ?? undefined
+        },
+        ctrl.signal
+      ).then(
+        (data) => {
+          if (!ctrl.signal.aborted) setStatus({ kind: 'ready', data })
+        },
+        (err) => {
+          if (ctrl.signal.aborted) return
+          setStatus({ kind: 'error', message: explain(err) })
+        }
+      )
     },
     []
   )
@@ -139,9 +139,11 @@ export function AdminUsage() {
   )
 }
 
+const pickedLabel = (u: PickedUser) => (u.name ? `${u.name} · ${u.email}` : u.email)
+
 /**
- * Admin per-user filter: type an email, pick a match. Searches `/api/users`
- * (email prefix) with a short debounce; keeps the selected user in the option
+ * Admin per-user filter: type a name or email, pick a match. Searches
+ * `/api/users` with a short debounce; keeps the selected user in the option
  * list so its label still renders after the search box is cleared.
  */
 function UserPicker({
@@ -163,7 +165,8 @@ function UserPicker({
     const ctrl = new AbortController()
     const t = setTimeout(() => {
       searchUsers(q, ctrl.signal).then(
-        (rows) => setResults(rows.map((r) => ({ id: r.id, email: r.email }))),
+        // Someone without an account has no usage to show.
+        (rows) => setResults(rows.flatMap((r) => (r.id ? [{ ...r, id: r.id }] : []))),
         () => {}
       )
     }, 250)
@@ -174,9 +177,9 @@ function UserPicker({
   }, [search])
 
   const data = useMemo(() => {
-    const opts = results.map((u) => ({ value: u.id, label: u.email }))
+    const opts = results.map((u) => ({ value: u.id, label: pickedLabel(u) }))
     if (value && !opts.some((o) => o.value === value.id)) {
-      opts.unshift({ value: value.id, label: value.email })
+      opts.unshift({ value: value.id, label: pickedLabel(value) })
     }
     return opts
   }, [results, value])
@@ -185,8 +188,8 @@ function UserPicker({
     <Select
       size="xs"
       w={240}
-      aria-label="Filter by user email"
-      placeholder="Filter by user (email)"
+      aria-label="Filter by user"
+      placeholder="Filter by user"
       searchable
       clearable
       data={data}
@@ -199,9 +202,9 @@ function UserPicker({
           return
         }
         const u = results.find((r) => r.id === id) ?? value
-        onChange(u ? { id: u.id, email: u.email } : null)
+        onChange(u ?? null)
       }}
-      nothingFoundMessage={search.trim().length < 2 ? 'Type an email…' : 'No matches'}
+      nothingFoundMessage={search.trim().length < 2 ? 'Type a name or email…' : 'No matches'}
     />
   )
 }
@@ -229,8 +232,7 @@ function AdminUsageBody({
 
       {(filterUserEmail || filterUpstreamId || filterLane) && (
         <Text fz="xs" c="dimmed">
-          Filtered to{' '}
-          {filterLane && <strong>{laneClientsLabel(filterLane)}</strong>}
+          Filtered to {filterLane && <strong>{laneClientsLabel(filterLane)}</strong>}
           {filterLane && filterUserEmail && ' · '}
           {filterUserEmail && (
             <>
@@ -272,7 +274,7 @@ function AdminUsageBody({
       <Panel
         title="Async jobs"
         subtitle={
-          'Submit→poll runs for tools that exceed interactive client request timeouts (e.g. Driver\'s gather_task_context). Background run time = the real upstream call.' +
+          "Submit→poll runs for tools that exceed interactive client request timeouts (e.g. Driver's gather_task_context). Background run time = the real upstream call." +
           (filterLane ? ' Not narrowed by client type: jobs are not recorded per client type.' : '')
         }
       >

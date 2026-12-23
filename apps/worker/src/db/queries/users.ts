@@ -77,12 +77,19 @@ export async function upsertUser(
   // re-sign-in can't override an admin's suspend/approve decision.
   const id = newId()
   try {
+    // Someone who was given access before their first sign-in: the account made
+    // for them is theirs from here on. Access has verified the address.
+    if (input.idp === 'access') {
+      await env.DB.prepare(`UPDATE users SET idp_sub = ?1 WHERE idp = 'access' AND idp_sub = ?2`)
+        .bind(input.idpSub, awaitingSignIn(input.email))
+        .run()
+    }
     await env.DB.prepare(
       `INSERT INTO users (id, email, name, avatar_url, idp, idp_sub, role, status, created_at, last_seen_at)
        VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?9)
        ON CONFLICT(idp, idp_sub) DO UPDATE SET
          email = excluded.email,
-         name = excluded.name,
+         name = COALESCE(excluded.name, users.name),
          avatar_url = excluded.avatar_url,
          last_seen_at = excluded.last_seen_at,
          role = CASE WHEN ?10 = 1 THEN 'admin' ELSE users.role END`
@@ -383,27 +390,56 @@ function parseAdminEmails(raw: string | undefined): Set<string> {
 }
 
 /**
- * Case-insensitive email-prefix lookup for the Sharing dialog autocomplete
- * (api/users.ts). Bounded by `limit`; `escapeLike` neutralises LIKE wildcards
- * in the user-supplied prefix.
+ * Until someone's first sign-in, their Access id is unknown. Their account then
+ * carries this in `idp_sub`, which no Access id looks like.
  */
-export async function searchUsersByEmailPrefix(
+const awaitingSignIn = (email: string) => `email:${email.toLowerCase()}`
+
+/**
+ * An account for someone Cloudflare Access knows, before their first sign-in.
+ * Returns its id, or null when the address already has an account.
+ */
+export async function addAccessAccount(
   env: Env,
-  emailPrefix: string,
-  limit: number
-): Promise<Array<{ id: string; email: string; name: string | null }>> {
-  const like = `${escapeLike(emailPrefix)}%`
+  person: { email: string; name: string | null }
+): Promise<string | null> {
+  const id = newId()
   const res = await env.DB.prepare(
-    `SELECT id, email, name FROM users
-     WHERE LOWER(email) LIKE ?1 ESCAPE '\\'
-     ORDER BY email
-     LIMIT ?2`
+    `INSERT INTO users (id, email, name, idp, idp_sub, role, status, created_at)
+     VALUES (?1, ?2, ?3, 'access', ?4, 'user', 'active', ?5)
+     ON CONFLICT DO NOTHING`
   )
-    .bind(like, limit)
-    .all<{ id: string; email: string; name: string | null }>()
-  return res.results ?? []
+    .bind(
+      id,
+      person.email,
+      person.name,
+      awaitingSignIn(person.email),
+      Math.floor(Date.now() / 1000)
+    )
+    .run()
+  return res.meta.changes > 0 ? id : null
 }
 
-function escapeLike(s: string): string {
-  return s.replace(/[\\%_]/g, (ch) => `\\${ch}`)
+/** Store the names Access gives for accounts that sign in with it. */
+export async function setAccessNames(
+  env: Env,
+  people: { email: string; name: string | null }[]
+): Promise<void> {
+  const names = new Map(people.map((p) => [p.email, p.name]))
+  const res = await env.DB.prepare(`SELECT id, email, name FROM users WHERE idp = 'access'`).all<{
+    id: string
+    email: string
+    name: string | null
+  }>()
+  const changed: Record<string, string> = {}
+  for (const u of res.results) {
+    const name = names.get(u.email.toLowerCase())
+    if (name && name !== u.name) changed[u.id] = name
+  }
+  if (Object.keys(changed).length === 0) return
+  await env.DB.prepare(
+    `UPDATE users SET name = j.value FROM json_each(?1) AS j WHERE users.id = j.key`
+  )
+    .bind(JSON.stringify(changed))
+    .run()
 }

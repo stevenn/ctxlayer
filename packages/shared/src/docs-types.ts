@@ -158,9 +158,7 @@ export const DocLinksResponse = z.object({
   // Docs that link TO this one.
   incoming: z.array(DocLinkRefSummary),
   // This doc's outgoing links; `target` null = a dangling (unresolved) link.
-  outgoing: z.array(
-    z.object({ ref: z.string(), target: DocLinkRefSummary.nullable() })
-  )
+  outgoing: z.array(z.object({ ref: z.string(), target: DocLinkRefSummary.nullable() }))
 })
 export type DocLinksResponse = z.infer<typeof DocLinksResponse>
 
@@ -245,12 +243,19 @@ export type AddEditorRequest = z.infer<typeof AddEditorRequest>
 
 export const UserSearchResult = z.array(
   z.object({
-    id: z.string(),
+    /** Null for someone without an account here yet: `AddPersonRequest` makes one. */
+    id: z.string().nullable(),
     email: z.string(),
     name: z.string().nullish()
   })
 )
 export type UserSearchResult = z.infer<typeof UserSearchResult>
+
+/** POST /api/users: an account for a colleague found without one. */
+export const AddPersonRequest = z.object({ email: z.string().trim().min(3).max(320) })
+export type AddPersonRequest = z.infer<typeof AddPersonRequest>
+export const AddPersonResponse = z.object({ id: z.string() })
+export type AddPersonResponse = z.infer<typeof AddPersonResponse>
 
 export const RestoreRequest = z.object({
   revisionId: z.string().min(1)

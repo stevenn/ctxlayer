@@ -55,6 +55,7 @@ interface GateCase {
 // One line per mutating route. Paths use literal placeholder ids — the
 // gates fire before any lookup, so nothing needs to be seeded for them.
 const CASES: GateCase[] = [
+  { method: 'POST', path: '/api/users' },
   // --- admin: users (per-route requireCsrf — the CLAUDE.md warning case)
   { method: 'PATCH', path: '/api/admin/users/u1' },
   { method: 'PUT', path: '/api/admin/users/u1/roles' },

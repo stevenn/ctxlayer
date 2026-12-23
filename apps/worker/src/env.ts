@@ -39,6 +39,11 @@ export interface Env {
   // deploy. Unset ⇒ Access trust is off and only the IdP/cookie path runs.
   CF_ACCESS_TEAM_DOMAIN?: string // e.g. 'myteam.cloudflareaccess.com'
   CF_ACCESS_AUD?: string // the Access application's AUD tag
+  // People search by name (people/access-directory.ts): the Cloudflare account
+  // id and an API token with only `Access: Users Read`. Both are set with
+  // `wrangler secret put`. Unset ⇒ search covers ctxlayer's own accounts only.
+  CF_ACCESS_ACCOUNT_ID?: string
+  CF_ACCESS_API_TOKEN?: string
   // Consent interstitial escape hatch (July review §1e). By default,
   // /oauth/authorize shows an approve/deny page even to Access-verified
   // users. Set to '1'/'true' on deploys that treat the Access gate itself
