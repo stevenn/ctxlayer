@@ -297,7 +297,7 @@ Those come from `publish_artifact` only.
 
 ### SPA
 
-- `/app/artifacts`: list with search, tag filter, and "Mine". It has no upload.
+- `/app/artifacts`: list with search, tag filter, "Mine" and "My private". It has no upload.
 - `/a/:id`: the iframe fills the window, outside the app shell. A corner
   pill, "Hosted on ctxlayer", opens a menu with title, author, sharing, versions
   (view and restore) and delete.
