@@ -29,6 +29,9 @@ export interface ChunkVector {
 // We add the index signature here so the upsert call typechecks
 // without `as any`, while keeping the named fields the rag tools
 // read out.
+//
+// A hosted artifact's chunks also carry `kind: 'artifact'`, and `docId` is then
+// the artifact id. Not a named field: an index signature rules out optional ones.
 export interface ChunkMetadata {
   [key: string]: string | number | boolean | string[]
   docId: string
@@ -48,6 +51,8 @@ export interface ChunkMetadata {
 
 export interface UpsertInput {
   docId: string
+  /** Absent for a doc. */
+  kind?: 'artifact'
   revisionId: string
   title: string
   chunks: Array<{ idx: number; text: string; headings: string[]; tokenCount: number }>
@@ -77,18 +82,16 @@ export async function upsertChunks(env: Env, input: UpsertInput): Promise<void> 
 
   // Step 1: clean up orphans. Vectorize doesn't have a delete-by-prefix
   // API; we compute the exact ids that should disappear.
-  const orphans = orphanIds(input.docId, input.chunks.length, input.previousChunkCount)
-  if (orphans.length > 0) {
-    await env.DOCS_INDEX.deleteByIds(orphans).catch((err) => {
+  await deleteChunks(env, input.docId, input.chunks.length, input.previousChunkCount).catch(
+    (err) => {
       // Non-fatal: stale orphans are bad but not as bad as failing the
       // whole reindex. Log + continue so the new chunks still land.
       console.warn('rag/index: orphan delete failed', {
         docId: input.docId,
-        orphans: orphans.length,
         err: errMessage(err)
       })
-    })
-  }
+    }
+  )
 
   // Step 2: upsert the new chunks.
   if (payload.length > 0) {
@@ -96,7 +99,7 @@ export async function upsertChunks(env: Env, input: UpsertInput): Promise<void> 
   }
 
   // Step 3: mirror into the lexical index for hybrid keyword recall.
-  await upsertLexicalChunks(env, input, tags, isGlobal, orphans)
+  await upsertLexicalChunks(env, input, tags, isGlobal)
 }
 
 /**
@@ -110,8 +113,7 @@ async function upsertLexicalChunks(
   env: Env,
   input: UpsertInput,
   tags: { teams: string[]; products: string[] },
-  isGlobal: boolean,
-  orphans: string[]
+  isGlobal: boolean
 ): Promise<void> {
   const index = env.DOCS_LEXICAL_INDEX
   if (!index) return
@@ -122,7 +124,6 @@ async function upsertLexicalChunks(
       if (!values) continue
       payload.push({ id: `${input.docId}:${c.idx}`, values, metadata: chunkMeta(input, tags, isGlobal, c) })
     }
-    if (orphans.length > 0) await index.deleteByIds(orphans).catch(() => {})
     if (payload.length > 0) await index.upsert(payload)
   } catch (err) {
     console.warn('rag/index: lexical upsert failed (non-fatal)', {
@@ -140,6 +141,7 @@ function chunkMeta(
 ): ChunkMetadata {
   return {
     docId: input.docId,
+    ...(input.kind ? { kind: input.kind } : {}),
     chunkIdx: c.idx,
     revisionId: input.revisionId,
     title: input.title,
@@ -148,6 +150,26 @@ function chunkMeta(
     tag_products: tags.products,
     is_global: isGlobal,
     text: c.text
+  }
+}
+
+// Vectorize refuses to delete more ids than this in one call.
+const DELETE_BATCH = 100
+
+/** Remove chunks `[from, to)` of a doc or artifact from both indexes. */
+export async function deleteChunks(
+  env: Env,
+  docId: string,
+  from: number,
+  to: number
+): Promise<void> {
+  const ids = orphanIds(docId, from, to)
+  for (let i = 0; i < ids.length; i += DELETE_BATCH) {
+    const batch = ids.slice(i, i + DELETE_BATCH)
+    await Promise.all([
+      env.DOCS_INDEX.deleteByIds(batch),
+      env.DOCS_LEXICAL_INDEX?.deleteByIds(batch)
+    ])
   }
 }
 

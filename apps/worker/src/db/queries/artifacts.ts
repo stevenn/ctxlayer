@@ -146,6 +146,69 @@ export async function softDeleteArtifact(env: Env, id: string): Promise<void> {
     .run()
 }
 
+// ----- search index --------------------------------------------------------
+
+/** What the search index should hold for an artifact, deleted ones included. */
+export interface ArtifactIndexState {
+  id: string
+  title: string
+  description: string
+  current_rev_id: string | null
+  /** Vectors that may exist for it. */
+  chunk_count: number
+  /** 1 when shared with the organization and not deleted. */
+  searchable: number
+}
+
+const SEARCHABLE = `(visibility = 'org' AND deleted_at IS NULL AND current_rev_id IS NOT NULL)`
+
+export async function getArtifactIndexState(
+  env: Env,
+  id: string
+): Promise<ArtifactIndexState | null> {
+  return env.DB.prepare(
+    `SELECT id, title, description, current_rev_id, chunk_count, ${SEARCHABLE} AS searchable
+     FROM artifacts WHERE id = ?1`
+  )
+    .bind(id)
+    .first<ArtifactIndexState>()
+}
+
+export async function setArtifactChunkCount(env: Env, id: string, count: number): Promise<void> {
+  await env.DB.prepare(`UPDATE artifacts SET chunk_count = ?1 WHERE id = ?2`).bind(count, id).run()
+}
+
+/** Everything a full reindex must visit: to index, or to clear out. */
+export async function listArtifactIdsToReindex(env: Env): Promise<string[]> {
+  const res = await env.DB.prepare(
+    `SELECT id FROM artifacts WHERE ${SEARCHABLE} OR chunk_count > 0`
+  ).all<{ id: string }>()
+  return (res.results ?? []).map((r) => r.id)
+}
+
+export interface ArtifactRef {
+  id: string
+  slug: string
+  title: string
+  current_rev_id: string
+}
+
+/** Of these ids, the artifacts that anyone signed in may find by searching. */
+export async function searchableArtifacts(
+  env: Env,
+  ids: string[]
+): Promise<Map<string, ArtifactRef>> {
+  if (ids.length === 0) return new Map()
+  // One JSON bind: D1 allows 100 parameters, and a search can yield more ids.
+  const res = await env.DB.prepare(
+    `SELECT id, slug, title, current_rev_id FROM artifacts
+     WHERE ${SEARCHABLE} AND id IN (SELECT value FROM json_each(?1))`
+  )
+    .bind(JSON.stringify(ids))
+    .all<ArtifactRef>()
+  return new Map((res.results ?? []).map((r) => [r.id, r]))
+}
+
 // ----- tags ----------------------------------------------------------------
 
 export async function replaceArtifactTags(env: Env, id: string, tags: DocTags): Promise<void> {

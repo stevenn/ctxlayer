@@ -17,7 +17,12 @@ export type SearchRequest = z.infer<typeof SearchRequest>
 // the doc-grouped REST `/api/search` shape below. Matches `SearchHit` in
 // apps/worker/src/rag/search.ts; the worker types its output against this.
 export const McpSearchHit = z.object({
+  // The artifact id when `kind` is 'artifact': read that with `get_artifact`.
   docId: z.string(),
+  // Absent for a doc.
+  kind: z.literal('artifact').optional(),
+  // An artifact's permanent address, to show the user.
+  url: z.string().optional(),
   chunkIdx: z.number(),
   title: z.string(),
   // Dense cosine similarity of the chunk vector. Results are ordered by
@@ -53,6 +58,8 @@ export type SearchSectionHit = z.infer<typeof SearchSectionHit>
 // first — which is the homepage UX. `topScore` orders the groups.
 export const SearchDocGroup = z.object({
   docId: z.string(),
+  // A hosted artifact, opened at `artifactPath(docId)`. Absent for a doc.
+  kind: z.literal('artifact').optional(),
   slug: z.string(),
   title: z.string(),
   topScore: z.number(),
