@@ -124,7 +124,7 @@ describe('publish_artifact', () => {
     expect(n?.n).toBe(0)
   })
 
-  it('lets nobody but the author publish a version, admins included', async () => {
+  it('lets nobody but the owner publish a version without edit access, admins included', async () => {
     const { id } = (await publish({ html: '<p>x' })).data
     const missing = (await publish({ artifact: 'nope', html: '<p>y' }, BOB)).text
     for (const user of [BOB, ADMIN]) {
@@ -135,9 +135,7 @@ describe('publish_artifact', () => {
     }
     await tool('share_artifact', ALICE, { artifact: id, visibility: 'org' })
     for (const user of [BOB, ADMIN]) {
-      expect((await publish({ artifact: id, html: '<p>y' }, user)).text).toContain(
-        'Only its author'
-      )
+      expect((await publish({ artifact: id, html: '<p>y' }, user)).text).toContain('not change it')
     }
     expect(await listArtifactRevisions(on, id)).toHaveLength(1)
   })
@@ -219,7 +217,7 @@ describe('upload link', () => {
 })
 
 describe('share_artifact', () => {
-  it('is for the author only, admins included, and audited once per change', async () => {
+  it('is for the owner only, admins included, and audited once per change', async () => {
     const { id } = (await publish({ html: '<p>x' })).data
     const share = (user: McpProps, visibility = 'org') =>
       tool('share_artifact', user, { artifact: id, visibility })

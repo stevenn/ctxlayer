@@ -121,6 +121,15 @@ export async function upsertUser(
   return { user: row, promotedToAdmin: promoteToAdmin }
 }
 
+export async function findByEmail(
+  env: Env,
+  email: string
+): Promise<Pick<UserRow, 'id' | 'status'> | null> {
+  return env.DB.prepare(`SELECT id, status FROM users WHERE LOWER(email) = LOWER(?1)`)
+    .bind(email)
+    .first<Pick<UserRow, 'id' | 'status'>>()
+}
+
 export async function findById(env: Env, id: string): Promise<UserRow | null> {
   const row = await env.DB.prepare(
     `SELECT id, email, name, avatar_url, idp, idp_sub, role, status, created_at, last_seen_at,
@@ -329,9 +338,7 @@ export async function deleteUser(
   userId: string,
   actorId: string
 ): Promise<{ reassignedSkills: number }> {
-  const skillCount = await env.DB.prepare(
-    `SELECT COUNT(*) AS n FROM skills WHERE created_by = ?1`
-  )
+  const skillCount = await env.DB.prepare(`SELECT COUNT(*) AS n FROM skills WHERE created_by = ?1`)
     .bind(userId)
     .first<{ n: number }>()
 
@@ -363,7 +370,6 @@ function parseAdminEmails(raw: string | undefined): Set<string> {
       .filter(Boolean)
   )
 }
-
 
 /**
  * Case-insensitive email-prefix lookup for the Sharing dialog autocomplete

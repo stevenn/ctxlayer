@@ -5,7 +5,12 @@ import { MemoryRouter } from 'react-router-dom'
 import { expect, it, vi } from 'vitest'
 
 const { items } = vi.hoisted(() => {
-  const page = (title: string, author: string, visibility: 'private' | 'org'): ArtifactSummary => ({
+  const page = (
+    title: string,
+    author: string,
+    visibility: 'private' | 'org',
+    grantCount = 0
+  ): ArtifactSummary => ({
     id: title,
     slug: title,
     title,
@@ -15,12 +20,15 @@ const { items } = vi.hoisted(() => {
     createdAt: 0,
     updatedAt: 0,
     createdBy: { id: author, email: `${author}@example.com`, name: author },
+    level: 'owner',
+    grantCount,
     canWrite: true
   })
   return {
     items: [
       page('My draft', 'u1', 'private'),
       page('My report', 'u1', 'org'),
+      page('My shared draft', 'u1', 'private', 2),
       page('Their draft', 'u2', 'private')
     ]
   }
@@ -47,6 +55,7 @@ it('"My private" leaves only the caller\'s own private pages, for an admin too',
   fireEvent.click(screen.getByLabelText('My private'))
   expect(screen.getByText('My draft')).toBeInTheDocument()
   expect(screen.queryByText('My report')).toBeNull()
+  expect(screen.queryByText('My shared draft')).toBeNull()
   expect(screen.queryByText('Their draft')).toBeNull()
   fireEvent.click(screen.getByLabelText('My private'))
   expect(screen.getByText('Their draft')).toBeInTheDocument()

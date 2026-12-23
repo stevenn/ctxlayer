@@ -9,11 +9,11 @@ import { personLabel } from '../../lib/person'
 import { relativeTime } from '../../lib/time'
 import { useLoad } from '../../lib/use-load'
 import { explain } from './helpers'
-import { VisibilityBadge } from './VisibilityBadge'
+import { isPrivate, VisibilityBadge } from './VisibilityBadge'
 
 /**
  * Artifacts (/app/artifacts): the HTML pages the caller may open, meaning
- * their own plus everything shared with the organization (an admin sees all).
+ * their own plus everything shared with them (an admin sees all).
  */
 export function ArtifactsHome() {
   const nav = useNavigate()
@@ -42,7 +42,7 @@ export function ArtifactsHome() {
     (a) =>
       (!mine || isMine(a)) &&
       // By author too: an admin also sees other people's private pages.
-      (!myPrivate || (isMine(a) && a.visibility === 'private')) &&
+      (!myPrivate || (isMine(a) && isPrivate(a))) &&
       (!tag || tagValues(a).includes(tag)) &&
       (!q ||
         [a.title, a.description, personLabel(a.createdBy), ...a.tags.tags].some((text) =>
@@ -81,7 +81,7 @@ export function ArtifactsHome() {
           <TextInput
             size="xs"
             aria-label="Filter artifacts"
-            placeholder="Filter by title, author or tag…"
+            placeholder="Filter by title, owner or tag…"
             value={query}
             onChange={(e) => setQuery(e.currentTarget.value)}
             w={240}
@@ -90,8 +90,7 @@ export function ArtifactsHome() {
       }
       description={
         <Text fz="sm" c="dimmed" mb="md">
-          HTML pages published with Claude. A page is private until its author shares it with the
-          organization.
+          HTML pages published with Claude. A page is private until its owner shares it.
         </Text>
       }
       error={error}
@@ -110,7 +109,7 @@ export function ArtifactsHome() {
               <th>Title</th>
               <th>Tags</th>
               <th>Visibility</th>
-              <th>Author</th>
+              <th>Owner</th>
               <th>Updated</th>
             </tr>
           </thead>
@@ -125,7 +124,7 @@ export function ArtifactsHome() {
                 </td>
                 <td className="text-muted">{a.tags.tags.join(', ')}</td>
                 <td>
-                  <VisibilityBadge visibility={a.visibility} />
+                  <VisibilityBadge artifact={a} />
                 </td>
                 <td className="text-muted" title={a.createdBy?.email || undefined}>
                   {personLabel(a.createdBy)}

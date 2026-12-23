@@ -1,7 +1,7 @@
 /**
- * Artifacts REST surface: list, read, share, versions, revert, delete, and the
- * signed URL the viewer page loads. No route adds a page or changes its title,
- * description or tags: those come from the publishing agent only. Gates live in
+ * Artifacts REST surface: list, read, share, transfer, versions, revert, delete,
+ * and the signed URL the viewer page loads. No route adds a page or changes its
+ * title, description or tags: those come from the publishing agent only. Gates live in
  * artifacts/artifact-access.ts. The HTML itself is never served from here: it
  * is untrusted script and this is the app host (see artifacts/view-route.ts).
  */
@@ -9,8 +9,12 @@
 import { Hono, type Context } from 'hono'
 import {
   RestoreRequest,
+  SetArtifactGrantRequest,
+  TransferArtifactRequest,
   UpdateArtifactRequest,
   type ArtifactDetail,
+  type ArtifactGrant,
+  type ArtifactLevel,
   type ArtifactRevisionSummary,
   type ArtifactSummary,
   type ArtifactViewUrl,
@@ -20,20 +24,27 @@ import type { Env } from '../env'
 import { requireUser, type AuthedVariables } from '../auth/middleware'
 import { requireCsrf } from '../auth/csrf'
 import { auditFromCtx } from '../audit/log'
-import { canReadArtifact, canWriteArtifact } from '../artifacts/artifact-access'
+import { artifactLevel, atLeast } from '../artifacts/artifact-access'
+import { listReadableArtifacts, type ReadableArtifact } from '../artifacts/artifact-lookup'
 import { queueArtifactIndexing } from '../artifacts/search-index'
+import { changeArtifactSharing } from '../artifacts/sharing'
 import { signViewToken } from '../artifacts/view-token'
+import {
+  listArtifactGrants,
+  transferArtifact,
+  type GrantChange,
+  type GranteeKind
+} from '../db/queries/artifact-grants'
 import {
   getArtifactById,
   hasStoredArtifactRevision,
   listArtifactRevisions,
-  listArtifactsVisibleTo,
   parseArtifactTags,
-  patchArtifact,
   setCurrentArtifactRevision,
-  softDeleteArtifact,
-  type ArtifactRow
+  softDeleteArtifact
 } from '../db/queries/artifacts'
+import { getTeamById } from '../db/queries/teams'
+import { findById } from '../db/queries/users'
 import { artifactHostUrl } from '../util/artifact-host'
 import { notFound, parseJsonBody } from './respond'
 
@@ -50,17 +61,16 @@ artifactsRoute.use('*', async (c, next) => {
 
 artifactsRoute.get('/', async (c) => {
   const { userId, role } = c.get('user')
-  const rows = await listArtifactsVisibleTo(c.env, userId, role)
-  return c.json(rows.map((row) => toSummary(row, userId, role)))
+  return c.json((await listReadableArtifacts(c.env, userId, role)).map(toSummary))
 })
 
 artifactsRoute.get('/:id', async (c) => {
-  const row = await loadForRead(c)
+  const row = await load(c, 'view')
   if (row instanceof Response) return row
-  const { userId, role } = c.get('user')
   const body: ArtifactDetail = {
-    ...toSummary(row, userId, role),
+    ...toSummary(row),
     currentRevId: row.current_rev_id,
+    publishedBy: person(row.published_by, row.published_by_email, row.published_by_name),
     byteSize: row.byte_size
   }
   return c.json(body)
@@ -68,22 +78,67 @@ artifactsRoute.get('/:id', async (c) => {
 
 // Visibility only.
 artifactsRoute.patch('/:id', async (c) => {
-  const row = await loadForWrite(c)
+  const row = await load(c, 'owner')
   if (row instanceof Response) return row
   const parsed = await parseJsonBody(c, UpdateArtifactRequest)
   if (!parsed.ok) return parsed.res
   const { visibility } = parsed.data
-  if (visibility !== row.visibility) {
-    await patchArtifact(c.env, row.id, { visibility })
-    await queueArtifactIndexing(c.env, row.id)
-    const action = visibility === 'org' ? 'artifact.share' : 'artifact.unshare'
-    await auditFromCtx(c, action, row.id, { via: 'app' })
+  await changeArtifactSharing(c.env, row, { visibility }, inApp(c))
+  return c.body(null, 204)
+})
+
+artifactsRoute.get('/:id/grants', async (c) => {
+  const row = await load(c, 'owner')
+  if (row instanceof Response) return row
+  return c.json((await listArtifactGrants(c.env, row.id)) satisfies ArtifactGrant[])
+})
+
+artifactsRoute.put('/:id/grants/:kind/:granteeId', async (c) => {
+  const row = await load(c, 'owner')
+  if (row instanceof Response) return row
+  const grantee = granteeFrom(c)
+  if (!grantee) return notFound(c)
+  const parsed = await parseJsonBody(c, SetArtifactGrantRequest)
+  if (!parsed.ok) return parsed.res
+  if (grantee.kind === 'team') {
+    if (!(await getTeamById(c.env, grantee.id))) return c.json({ error: 'team_not_found' }, 400)
+  } else {
+    if (grantee.id === row.created_by) return c.json({ error: 'already_owner' }, 400)
+    if (!(await isActiveUser(c.env, grantee.id))) return c.json({ error: 'user_not_found' }, 400)
   }
+  const grants: GrantChange[] = [{ ...grantee, level: parsed.data.level }]
+  await changeArtifactSharing(c.env, row, { grants }, inApp(c))
+  return c.body(null, 204)
+})
+
+artifactsRoute.delete('/:id/grants/:kind/:granteeId', async (c) => {
+  const row = await load(c, 'owner')
+  if (row instanceof Response) return row
+  const grantee = granteeFrom(c)
+  if (!grantee) return notFound(c)
+  const grants: GrantChange[] = [{ ...grantee, level: null }]
+  await changeArtifactSharing(c.env, row, { grants }, inApp(c))
+  return c.body(null, 204)
+})
+
+// In the app only. No tool does this, because the previous owner cannot undo it.
+artifactsRoute.post('/:id/transfer', async (c) => {
+  const row = await load(c, 'owner')
+  if (row instanceof Response) return row
+  const parsed = await parseJsonBody(c, TransferArtifactRequest)
+  if (!parsed.ok) return parsed.res
+  const { userId: to } = parsed.data
+  const from = row.created_by
+  if (to === from) return c.json({ error: 'already_owner' }, 400)
+  if (!(await isActiveUser(c.env, to))) return c.json({ error: 'user_not_found' }, 400)
+  const done = await transferArtifact(c.env, row.id, { from, to, actorId: c.get('user').userId })
+  if (!done) return c.json({ error: 'owner_changed' }, 409)
+  await auditFromCtx(c, 'artifact.transfer', row.id, { from, to })
   return c.body(null, 204)
 })
 
 artifactsRoute.delete('/:id', async (c) => {
-  const row = await loadForWrite(c)
+  const row = await load(c, 'owner')
   if (row instanceof Response) return row
   await softDeleteArtifact(c.env, row.id)
   await queueArtifactIndexing(c.env, row.id)
@@ -92,17 +147,15 @@ artifactsRoute.delete('/:id', async (c) => {
 })
 
 // A readable artifact's signed page URL. `?rev=` opens an earlier version, for
-// those who may write only: a reader gets what is published now, not text the
+// those who may edit only: a reader gets what is published now, not text the
 // author has since removed.
 artifactsRoute.get('/:id/view-url', async (c) => {
-  const row = await loadForRead(c)
+  const row = await load(c, 'view')
   if (row instanceof Response) return row
-  const { userId, role } = c.get('user')
   const revisionId = c.req.query('rev') ?? row.current_rev_id
   if (revisionId !== row.current_rev_id) {
     const allowed =
-      canWriteArtifact(row, userId, role) &&
-      (await hasStoredArtifactRevision(c.env, row.id, revisionId))
+      atLeast(row.level, 'edit') && (await hasStoredArtifactRevision(c.env, row.id, revisionId))
     if (!allowed) return notFound(c)
   }
   const { token, exp } = await signViewToken(
@@ -119,7 +172,7 @@ artifactsRoute.get('/:id/view-url', async (c) => {
 })
 
 artifactsRoute.get('/:id/versions', async (c) => {
-  const row = await loadForWrite(c)
+  const row = await load(c, 'edit')
   if (row instanceof Response) return row
   const revisions = await listArtifactRevisions(c.env, row.id)
   const body: ArtifactRevisionSummary[] = revisions.map((r) => ({
@@ -134,7 +187,7 @@ artifactsRoute.get('/:id/versions', async (c) => {
 
 // Versions are immutable, so reverting moves the pointer; nothing is copied.
 artifactsRoute.post('/:id/revert', async (c) => {
-  const row = await loadForWrite(c)
+  const row = await load(c, 'edit')
   if (row instanceof Response) return row
   const parsed = await parseJsonBody(c, RestoreRequest)
   if (!parsed.ok) return parsed.res
@@ -150,22 +203,32 @@ artifactsRoute.post('/:id/revert', async (c) => {
 
 // ----- helpers ------------------------------------------------------------
 
-/** The artifact, or the 404 that a missing and an unreadable one share. */
-async function loadForRead(c: ArtifactCtx): Promise<ArtifactRow | Response> {
+/**
+ * The artifact, for a caller with at least this level. Without any level the
+ * answer is the 404 of a missing one; with a lower one it is 403.
+ */
+async function load(c: ArtifactCtx, needed: ArtifactLevel): Promise<ReadableArtifact | Response> {
   const { userId, role } = c.get('user')
-  const row = await getArtifactById(c.env, c.req.param('id') ?? '')
-  return row && canReadArtifact(row, userId, role) ? row : notFound(c)
+  const row = await getArtifactById(c.env, c.req.param('id') ?? '', userId)
+  const level = row && artifactLevel(row, userId, role)
+  if (!row || !level) return notFound(c)
+  return atLeast(level, needed) ? { ...row, level } : c.json({ error: 'forbidden' }, 403)
 }
 
-/** As above, plus 403 when the caller may read it but not change it. */
-async function loadForWrite(c: ArtifactCtx): Promise<ArtifactRow | Response> {
-  const row = await loadForRead(c)
-  if (row instanceof Response) return row
-  const { userId, role } = c.get('user')
-  return canWriteArtifact(row, userId, role) ? row : c.json({ error: 'forbidden' }, 403)
+const inApp = (c: ArtifactCtx) => ({ actorId: c.get('user').userId, via: 'app' as const })
+
+function granteeFrom(c: ArtifactCtx): { kind: GranteeKind; id: string } | null {
+  const kind = c.req.param('kind')
+  const id = c.req.param('granteeId')
+  return id && (kind === 'user' || kind === 'team') ? { kind, id } : null
 }
 
-function toSummary(row: ArtifactRow, userId: string, role: string): ArtifactSummary {
+async function isActiveUser(env: Env, id: string): Promise<boolean> {
+  return (await findById(env, id))?.status === 'active'
+}
+
+function toSummary(row: ReadableArtifact): ArtifactSummary {
+  const isOwner = row.level === 'owner'
   return {
     id: row.id,
     slug: row.slug,
@@ -176,7 +239,9 @@ function toSummary(row: ArtifactRow, userId: string, role: string): ArtifactSumm
     createdAt: row.created_at,
     updatedAt: row.updated_at,
     createdBy: person(row.created_by, row.created_by_email, row.created_by_name),
-    canWrite: canWriteArtifact(row, userId, role)
+    level: row.level,
+    grantCount: isOwner ? row.grant_count : null,
+    canWrite: isOwner
   }
 }
 
