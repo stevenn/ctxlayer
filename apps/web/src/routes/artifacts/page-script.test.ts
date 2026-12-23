@@ -1,9 +1,13 @@
-import { PageMessage, type AppMessage, type ArtifactQuote } from '@ctxlayer/shared'
+import {
+  PAGE_LINK_VERSION,
+  PageMessage,
+  type AppMessage,
+  type ArtifactDataEntry,
+  type ArtifactQuote
+} from '@ctxlayer/shared'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 // The worker adds this to a page. It is tested here because it needs a DOM.
 import { withPageScript } from '../../../../worker/src/artifacts/page-policy'
-
-const LIMITS = { version: 1, quoteMax: 1000, contextMax: 32 }
 
 /** Run the script as a page gets it: from its text, with nothing around it. */
 function serve(body: string) {
@@ -14,14 +18,15 @@ function serve(body: string) {
   new Function(source)()
 }
 
+const viewer = {}
 const sent: PageMessage[] = []
 let port: { onmessage?: (e: { data: AppMessage }) => void; postMessage: (m: unknown) => void }
 function connect(over: object = {}) {
   port = { postMessage: (m) => sent.push(PageMessage.parse(m)) }
   const event = new Event('message')
   Object.assign(event, {
-    data: { type: 'ctxlayer:connect', version: LIMITS.version },
-    source: window,
+    data: { type: 'ctxlayer:connect', version: PAGE_LINK_VERSION },
+    source: viewer,
     ports: [port],
     ...over
   })
@@ -77,6 +82,13 @@ beforeEach(() => {
     roots.push(root)
     return root
   })
+  // The viewer has the page in a frame.
+  vi.stubGlobal('parent', viewer)
+  Reflect.deleteProperty(window, 'ctxlayer')
+  const define = Object.defineProperty
+  vi.spyOn(Object, 'defineProperty').mockImplementation((target, key, how) =>
+    define(target, key, key === 'ctxlayer' ? { ...how, configurable: true } : how)
+  )
   // Each test starts its own copy of the script.
   const add = window.addEventListener.bind(window)
   vi.spyOn(window, 'addEventListener').mockImplementation(
@@ -92,7 +104,7 @@ afterEach(() => {
   vi.unstubAllGlobals()
 })
 
-it('does nothing until the viewer connects', () => {
+it('does nothing until the viewer connects, nor to comment before it is told to', () => {
   serve('<p>Hello</p>')
   connect({ source: null })
   connect({ data: { type: 'ctxlayer:connect', version: 99 } })
@@ -101,6 +113,9 @@ it('does nothing until the viewer connects', () => {
   expect(document.querySelector('style')).toBeNull()
   connect()
   expect(port.onmessage).toBeDefined()
+  expect(document.querySelector('style')).toBeNull()
+  found()
+  expect(document.querySelector('style')).not.toBeNull()
 })
 
 it('quotes the selection as it reads, with its surroundings', () => {
@@ -195,4 +210,94 @@ it('does not change the content of the page', () => {
   tell({ type: 'focus', id: 't' })
   expect(document.body.innerHTML).toBe('<p>Some text</p>')
   expect(Element.prototype.scrollIntoView).toHaveBeenCalled()
+})
+
+// ----- shared data ---------------------------------------------------------
+
+interface PageApi {
+  load: () => Promise<{ entries: ArtifactDataEntry[]; canWrite: boolean }>
+  set: (key: unknown, value: unknown, options?: object) => Promise<void>
+  remove: (key: string, options?: object) => Promise<void>
+  onChange: (fn: (data: unknown) => void) => () => void
+}
+const api = () => (window as unknown as { ctxlayer: { data: PageApi } }).ctxlayer.data
+const entry: ArtifactDataEntry = {
+  key: 'a',
+  value: { n: 1 },
+  personal: false,
+  mine: false,
+  by: 'Ben',
+  viaAgent: false,
+  updatedAt: 1
+}
+const tellData = (version: string, entries = [entry]) =>
+  tell({ type: 'data', entries, canWrite: true, version })
+const lastN = () => (sent.at(-1) as { n: number }).n
+
+it('loads data, also when the page asks before the viewer connected', async () => {
+  serve('<p>x</p>')
+  const first = api().load()
+  const second = api().load()
+  connect()
+  expect(sent).toEqual([{ type: 'data-load', n: 1 }])
+  tellData('1')
+  tell({ type: 'data-done', n: 1 })
+  expect(await first).toEqual({ entries: [entry], canWrite: true })
+  expect(await second).toEqual({ entries: [entry], canWrite: true })
+})
+
+it('saves and removes, and says why when it was refused', async () => {
+  serve('<p>x</p>')
+  connect()
+  const saved = api().set('vote', { yes: true }, { personal: true })
+  const json = '{"yes":true}'
+  expect(sent.at(-1)).toEqual({ type: 'data-change', n: 1, key: 'vote', personal: true, json })
+  tell({ type: 'data-done', n: 1 })
+  await saved
+  const removed = api().remove('vote')
+  expect(sent.at(-1)).toEqual({ type: 'data-change', n: 2, key: 'vote', personal: false })
+  tell({ type: 'data-done', n: 2, error: 'needs_action' })
+  await expect(removed).rejects.toMatchObject({ code: 'needs_action' })
+})
+
+it('keeps what would end the link from being sent', async () => {
+  serve('<p>x</p>')
+  connect()
+  await expect(api().set('', 1)).rejects.toThrow('A key is')
+  await expect(api().set(7, 1)).rejects.toThrow('A key is')
+  await expect(api().set('a', undefined)).rejects.toThrow('JSON')
+  await expect(api().set('a', '€'.repeat(2000))).rejects.toMatchObject({ code: 'too_large' })
+  expect(sent).toEqual([])
+  const many = Array.from({ length: 61 }, () => api().set('a', 1))
+  for (const p of many) p.catch(() => {})
+  await expect(many[60]).rejects.toMatchObject({ code: 'rate_limited' })
+  expect(sent).toHaveLength(60)
+})
+
+it('tells every listener about a change once, with a copy', async () => {
+  vi.stubGlobal('reportError', vi.fn())
+  serve('<p>x</p>')
+  connect()
+  const seen = vi.fn((data) => {
+    data.entries.length = 0
+  })
+  api().onChange(() => {
+    throw new Error('broken listener')
+  })
+  const stop = api().onChange(seen)
+  tellData('1')
+  tellData('1')
+  expect(seen).toHaveBeenCalledTimes(1)
+  const loaded = api().load()
+  tell({ type: 'data-done', n: lastN() })
+  expect((await loaded).entries).toHaveLength(1)
+  stop()
+  tellData('2')
+  expect(seen).toHaveBeenCalledTimes(1)
+})
+
+it('answers at once when the page is not in the viewer', async () => {
+  vi.stubGlobal('parent', window)
+  serve('<p>x</p>')
+  await expect(api().load()).rejects.toMatchObject({ code: 'unavailable' })
 })

@@ -1,9 +1,11 @@
 import { MantineProvider } from '@mantine/core'
 import type { ArtifactDetail } from '@ctxlayer/shared'
-import { fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { beforeEach, expect, it, vi } from 'vitest'
 
 const api = vi.hoisted(() => ({
+  clearArtifactData: vi.fn(),
+  setArtifactDataAccess: vi.fn(),
   fetchArtifactGrants: vi.fn(),
   fetchTeams: vi.fn(),
   patchArtifact: vi.fn(),
@@ -25,6 +27,13 @@ const artifact = {
 const onChanged = vi.fn().mockResolvedValue(undefined)
 const onClose = vi.fn()
 
+const show = (a: ArtifactDetail) =>
+  render(
+    <MantineProvider>
+      <SharingDialog artifact={a} usesData={false} onChanged={onChanged} onClose={onClose} />
+    </MantineProvider>
+  )
+
 beforeEach(() => {
   vi.clearAllMocks()
   api.fetchArtifactGrants.mockResolvedValue([
@@ -38,11 +47,7 @@ beforeEach(() => {
   ])
   for (const f of ['patchArtifact', 'removeArtifactGrant', 'setArtifactGrant', 'transferArtifact'])
     api[f as 'patchArtifact'].mockResolvedValue(undefined)
-  render(
-    <MantineProvider>
-      <SharingDialog artifact={artifact} onChanged={onChanged} onClose={onClose} />
-    </MantineProvider>
-  )
+  show(artifact)
 })
 
 it('adds a person to view, offering only people without access', async () => {
@@ -75,4 +80,18 @@ it('shows why a change failed', async () => {
   api.patchArtifact.mockRejectedValue(new Error('offline'))
   fireEvent.click(screen.getByLabelText('Everyone in the organization can view'))
   expect((await screen.findByRole('alert')).textContent).toContain('Share failed')
+})
+
+it('offers the data settings only for a page that has data, and asks before clearing', async () => {
+  const setting = 'Everyone who can view can also change its data'
+  expect(screen.queryByLabelText(setting)).toBeNull()
+  cleanup()
+  show({ ...artifact, data: { open: false, any: true } })
+  fireEvent.click(screen.getByLabelText(setting))
+  await waitFor(() => expect(api.setArtifactDataAccess).toHaveBeenCalledWith('a1', true))
+  await waitFor(() => expect(screen.getByLabelText(setting)).toBeEnabled())
+  fireEvent.click(screen.getByRole('button', { name: 'Clear all data…' }))
+  expect(api.clearArtifactData).not.toHaveBeenCalled()
+  fireEvent.click(screen.getByRole('button', { name: 'Clear' }))
+  await waitFor(() => expect(api.clearArtifactData).toHaveBeenCalledWith('a1'))
 })

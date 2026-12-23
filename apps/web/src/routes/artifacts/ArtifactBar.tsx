@@ -19,6 +19,7 @@ export function ArtifactBar({
   previewRev,
   busy,
   commentsOpen,
+  savesData,
   onComments,
   onPreview,
   onRestore,
@@ -30,6 +31,8 @@ export function ArtifactBar({
   previewRev: string | null
   busy: boolean
   commentsOpen: boolean
+  /** The page keeps shared data, and this reader may change it. */
+  savesData: boolean
   onComments: () => void
   onPreview: (revisionId: string | null) => void
   onRestore: (revisionId: string) => void
@@ -68,6 +71,7 @@ export function ArtifactBar({
         <Menu.Dropdown>
           <Text fz="xs" c="dimmed" px="sm" py={6}>
             {details(artifact)}
+            {savesData && ` ${SAVES_DATA}`}
           </Text>
           {canEdit && (
             <>
@@ -103,6 +107,11 @@ export function ArtifactBar({
         </div>
       )}
       <div className="artifact-actions">
+        {savesData && (
+          <span className="artifact-saves" title={SAVES_DATA}>
+            Saves with your name
+          </span>
+        )}
         {canComment && (
           <UnstyledButton
             className="artifact-button"
@@ -131,6 +140,9 @@ export function ArtifactBar({
     </header>
   )
 }
+
+const SAVES_DATA =
+  'What you change on this page is saved with your name. Everyone who can open the page can see it.'
 
 function details(a: ArtifactDetail): string {
   const { createdBy: owner, publishedBy } = a

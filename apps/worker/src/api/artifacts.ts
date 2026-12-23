@@ -4,7 +4,8 @@
  * title, description or tags: those come from the publishing agent only. Gates live in
  * artifacts/artifact-access.ts. The HTML itself is never served from here: it
  * is untrusted script and this is the app host (see artifacts/view-route.ts).
- * Comments are in artifact-comments.ts, behind the same middleware.
+ * Comments and shared data are in artifact-comments.ts and artifact-data.ts, behind
+ * the same middleware.
  */
 
 import { Hono } from 'hono'
@@ -48,6 +49,7 @@ import { getTeamById } from '../db/queries/teams'
 import { findById } from '../db/queries/users'
 import { artifactHostUrl } from '../util/artifact-host'
 import { artifactCommentsRoute } from './artifact-comments'
+import { artifactDataRoute } from './artifact-data'
 import { inApp, loadArtifact, type ArtifactCtx } from './artifact-request'
 import { notFound, parseJsonBody } from './respond'
 
@@ -60,6 +62,7 @@ artifactsRoute.use('*', async (c, next) => {
   await next()
 })
 artifactsRoute.route('/', artifactCommentsRoute)
+artifactsRoute.route('/', artifactDataRoute)
 
 artifactsRoute.get('/', async (c) => {
   const { userId, role } = c.get('user')
@@ -76,7 +79,8 @@ artifactsRoute.get('/:id', async (c) => {
     ...toSummary(row, countsOf(row.id)),
     currentRevId: row.current_rev_id,
     publishedBy: person(row.published_by, row.published_by_email, row.published_by_name),
-    byteSize: row.byte_size
+    byteSize: row.byte_size,
+    data: row.level === 'owner' ? { open: !!row.data_open, any: !!row.has_data } : null
   }
   return c.json(body)
 })

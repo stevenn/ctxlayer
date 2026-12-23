@@ -1,6 +1,7 @@
 import { createExecutionContext, env, waitOnExecutionContext } from 'cloudflare:test'
 import { beforeEach, describe, expect, it } from 'vitest'
 import { addComment } from '../../src/artifacts/comments'
+import { changeData } from '../../src/artifacts/data'
 import { purgeDeletedArtifacts } from '../../src/artifacts/purge'
 import { publishNewArtifact, publishVersion } from '../../src/artifacts/publish'
 import { markArtifactCommentsRead } from '../../src/db/queries/artifact-comments'
@@ -74,6 +75,9 @@ describe('purging deleted artifacts', () => {
     if ('error' in added) throw new Error(added.error)
     await addComment(on, id, { text: 'reply', threadId: added.id }, by)
     await markArtifactCommentsRead(on, id, 'pu-alice', 99)
+    const data = { id, data_open: 0, data_version: 0 }
+    await changeData(on, data, 'owner', [{ key: 'a', value: 1, personal: true }], by)
+    expect([await rows('artifact_data'), await rows('artifact_data_writes')]).toEqual([1, 1])
     await on.DB.prepare('UPDATE artifacts SET deleted_at = ?1')
       .bind(NOW - 31 * DAY)
       .run()
@@ -89,7 +93,9 @@ describe('purging deleted artifacts', () => {
       'artifact_revisions',
       'artifact_tags',
       'artifact_comments',
-      'artifact_comment_reads'
+      'artifact_comment_reads',
+      'artifact_data',
+      'artifact_data_writes'
     ]) {
       expect(await rows(table)).toBe(0)
     }

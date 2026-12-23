@@ -71,7 +71,10 @@ export const ArtifactDetail = ArtifactSummary.extend({
   currentRevId: z.string(),
   // Who published the current version. Null once their account is deleted.
   publishedBy: UserSummary.nullish(),
-  byteSize: z.number()
+  byteSize: z.number(),
+  // Its shared data: whether everyone who can view may change it, and whether there
+  // is any. For its owner and admins only.
+  data: z.object({ open: z.boolean(), any: z.boolean() }).nullish()
 })
 export type ArtifactDetail = z.infer<typeof ArtifactDetail>
 

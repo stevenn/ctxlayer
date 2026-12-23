@@ -19,6 +19,7 @@ import { ArtifactBar } from './ArtifactBar'
 import { CommentsPanel } from './CommentsPanel'
 import { explain } from './helpers'
 import { SharingDialog } from './SharingDialog'
+import { usePageData } from './use-page-data'
 import { usePageLink } from './use-page-link'
 import { isPrivate } from './VisibilityBadge'
 
@@ -28,8 +29,9 @@ import { isPrivate } from './VisibilityBadge'
  * ctxlayer UI is the bar and, when opened, the comments.
  *
  * The page is untrusted script, so it runs in a sandboxed iframe on another
- * host. All it is told is which of its texts have a comment, and only when the
- * reader may comment (use-page-link.ts). Who published it is stated in the bar's menu, outside the frame.
+ * host. It is told only its own shared data and, when the reader may comment, which
+ * of its texts have a comment (use-page-link.ts). Who published it is stated in the
+ * bar's menu, outside the frame.
  */
 export function ArtifactViewer() {
   const { id = '' } = useParams()
@@ -81,8 +83,13 @@ function Viewer({ id }: { id: string }) {
       (threads ?? []).flatMap((t) => (t.quote && !t.resolvedAt ? [{ id: t.id, ...t.quote }] : [])),
     [threads]
   )
+  const pageData = usePageData({
+    artifactId: id,
+    earlierVersion: previewRev !== null,
+    onData: (data) => page.sendData(data)
+  })
   const page = usePageLink({
-    enabled: canComment,
+    comments: canComment,
     marks,
     // A comment is stored with the published version, so not on an earlier one.
     select: previewRev === null,
@@ -97,7 +104,8 @@ function Viewer({ id }: { id: string }) {
     onOpen: (threadId) => {
       setActive({ id: threadId })
       setCommenting(true)
-    }
+    },
+    onData: pageData.handle
   })
 
   const title = artifact?.title
@@ -153,10 +161,15 @@ function Viewer({ id }: { id: string }) {
         previewRev={previewRev}
         busy={busy}
         commentsOpen={commenting}
+        savesData={!!pageData.used?.canWrite}
         onComments={() => (commenting ? closeComments() : setCommenting(true))}
         onPreview={setPreviewRev}
         onRestore={restore}
-        onShare={() => setSharing(true)}
+        onShare={() => {
+          setSharing(true)
+          // Whether there is any data may have changed since.
+          if (pageData.used) void reload()
+        }}
         onDelete={remove}
       />
       <div className="artifact-page">
@@ -166,7 +179,10 @@ function Viewer({ id }: { id: string }) {
           id={id}
           title={artifact.title}
           revisionId={revisionId}
-          onLoad={canComment ? page.connect : undefined}
+          onLoad={(frame) => {
+            pageData.reset()
+            page.connect(frame)
+          }}
         />
       </div>
       {commenting && (
@@ -192,7 +208,15 @@ function Viewer({ id }: { id: string }) {
         />
       )}
       {sharing && (
-        <SharingDialog artifact={artifact} onChanged={reload} onClose={() => setSharing(false)} />
+        <SharingDialog
+          artifact={artifact}
+          usesData={pageData.used !== null}
+          onChanged={() => {
+            void pageData.refresh()
+            return reload()
+          }}
+          onClose={() => setSharing(false)}
+        />
       )}
       {error && (
         <Alert
@@ -218,7 +242,7 @@ function ArtifactFrame({
   id: string
   title: string
   revisionId: string
-  onLoad?: (frame: HTMLIFrameElement) => void
+  onLoad: (frame: HTMLIFrameElement) => void
 }) {
   const { data: view, error } = useLoad(
     (s) => fetchArtifactViewUrl(id, revisionId, s),
@@ -233,7 +257,7 @@ function ArtifactFrame({
       title={title}
       sandbox={ARTIFACT_SANDBOX}
       referrerPolicy="no-referrer"
-      onLoad={(e) => onLoad?.(e.currentTarget)}
+      onLoad={(e) => onLoad(e.currentTarget)}
     />
   )
 }

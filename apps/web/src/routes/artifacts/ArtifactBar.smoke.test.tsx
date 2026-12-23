@@ -15,7 +15,7 @@ const act = {
   onShare: vi.fn(),
   onDelete: vi.fn()
 }
-function show(level: ArtifactLevel, previewRev: string | null = null) {
+function show(level: ArtifactLevel, previewRev: string | null = null, savesData = false) {
   const artifact = {
     id: 'a1',
     title: 'Report',
@@ -35,6 +35,7 @@ function show(level: ArtifactLevel, previewRev: string | null = null) {
           previewRev={previewRev}
           busy={false}
           commentsOpen={false}
+          savesData={savesData}
           {...act}
         />
       </MemoryRouter>
@@ -74,4 +75,11 @@ it('lets the owner share, delete, and leave or restore an earlier version', asyn
   fireEvent.click(screen.getByRole('button', { name: 'Page details and options' }))
   fireEvent.click(await screen.findByRole('menuitem', { name: 'Delete…' }))
   expect(act.onDelete).toHaveBeenCalled()
+})
+
+it('says that a page saves data, to those who may change it', async () => {
+  show('comment', null, true)
+  screen.getByText('Saves with your name')
+  fireEvent.click(screen.getByRole('button', { name: 'Page details and options' }))
+  await screen.findByText(/What you change on this page is saved with your name/)
 })

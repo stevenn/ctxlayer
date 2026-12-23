@@ -15,10 +15,12 @@ import {
 import type { ArtifactDetail, ArtifactGrant, ArtifactGrantLevel } from '@ctxlayer/shared'
 import { PersonSearch } from '../../components/person-search'
 import {
+  clearArtifactData,
   fetchArtifactGrants,
   fetchTeams,
   patchArtifact,
   removeArtifactGrant,
+  setArtifactDataAccess,
   setArtifactGrant,
   transferArtifact
 } from '../../lib/api'
@@ -40,15 +42,19 @@ const LEVELS: { value: ArtifactGrantLevel; label: string }[] = [
  */
 export function SharingDialog({
   artifact,
+  usesData,
   onChanged,
   onClose
 }: {
   artifact: ArtifactDetail
+  /** The page asked for its shared data. */
+  usesData: boolean
   onChanged: () => Promise<unknown>
   onClose: () => void
 }) {
   const { id } = artifact
   const [error, setError] = useState<string | null>(null)
+  const [clearing, setClearing] = useState(false)
   const [newOwner, setNewOwner] = useState<{ id: string; email: string } | null>(null)
   const { busy, run } = useBusyAction({ explain, setError })
   const { data: grants, reload } = useLoad((s) => fetchArtifactGrants(id, s), [id], {
@@ -164,6 +170,54 @@ export function SharingDialog({
           People who can comment see all comments. People who can edit also publish and restore
           versions. Only the owner shares or deletes the page. Workspace admins can always open it.
         </Text>
+
+        {(usesData || artifact.data?.any || artifact.data?.open) && (
+          <>
+            <Divider />
+            <Checkbox
+              label="Everyone who can view can also change its data"
+              description="This page saves what people fill in, with their names. Otherwise only people who can comment or edit can change that."
+              checked={artifact.data?.open ?? false}
+              disabled={busy}
+              onChange={(e) => {
+                const open = e.currentTarget.checked
+                void change('Share', () => setArtifactDataAccess(id, open))
+              }}
+            />
+            {artifact.data?.any &&
+              (clearing ? (
+                <Group justify="flex-end" gap="xs">
+                  <Text fz="sm" style={{ flex: 1 }}>
+                    Remove everything people filled in? This cannot be undone.
+                  </Text>
+                  <Button size="xs" variant="default" onClick={() => setClearing(false)}>
+                    Cancel
+                  </Button>
+                  <Button
+                    size="xs"
+                    color="red"
+                    disabled={busy}
+                    onClick={() =>
+                      void change('Clear', () => clearArtifactData(id)).then(() =>
+                        setClearing(false)
+                      )
+                    }
+                  >
+                    Clear
+                  </Button>
+                </Group>
+              ) : (
+                <Button
+                  size="xs"
+                  variant="default"
+                  style={{ alignSelf: 'flex-start' }}
+                  onClick={() => setClearing(true)}
+                >
+                  Clear all data…
+                </Button>
+              ))}
+          </>
+        )}
 
         <Divider />
         {newOwner ? (

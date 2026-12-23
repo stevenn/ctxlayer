@@ -13,6 +13,7 @@
 import { z } from 'zod'
 import {
   ArtifactCommentText,
+  ArtifactDataKey,
   ArtifactGrantLevel,
   ArtifactVisibility,
   SearchScope
@@ -182,6 +183,34 @@ export const BUILTIN_INPUT_SHAPES = {
       .describe(
         'To reply: the `thread` from list_artifact_comments. A reply reopens a resolved thread. Omit to start a new thread.'
       )
+  },
+  read_artifact_data: {
+    artifact: artifactRef,
+    key_prefix: z.string().optional().describe('Only entries whose key starts with this.')
+  },
+  write_artifact_data: {
+    artifact: artifactRef,
+    changes: z
+      .array(
+        z.object({
+          key: ArtifactDataKey.describe(
+            'Use the keys the page uses: see read_artifact_data, or its script.'
+          ),
+          value: z
+            .unknown()
+            .optional()
+            .describe('Any JSON value, up to 4 KB. Replaces the old one.'),
+          remove: z.boolean().optional().describe('true removes the entry. Then omit `value`.'),
+          personal: z
+            .boolean()
+            .optional()
+            .describe(
+              "true for this user's own entry, such as their vote. Default: the shared entry."
+            )
+        })
+      )
+      .min(1)
+      .max(50)
   },
   save_draft_skill: {
     title: z.string().min(1).max(200).describe('Human display label for the skill (40-100 chars).'),
