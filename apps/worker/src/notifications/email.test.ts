@@ -1,6 +1,7 @@
 import type { AppNotification } from '@ctxlayer/shared'
 import { expect, it } from 'vitest'
 import { composeEmail } from './email'
+import { EMAIL_LOGO } from './email-logo'
 
 const item = (more: Partial<AppNotification> = {}): AppNotification => ({
   id: 1,
@@ -21,7 +22,8 @@ it('keeps names and titles as text', () => {
   ])
   expect(subject).not.toMatch(/[\r\n\u202e]/)
   expect(text).toContain('Plan Bcc: x@example.com')
-  expect(html).not.toContain('<img')
+  expect(html).not.toContain('<img src=x')
+  expect(html.match(/<img/g)).toHaveLength(1)
   expect(html).not.toContain('<b>')
   expect(html).toContain('href="https://app.test/a/a1?thread=t1"')
 })
@@ -36,4 +38,12 @@ it('lists the first 20 and says how many more there are', () => {
   expect(text).not.toContain('Page 20')
   expect(text).toContain('And 3 more')
   expect(html).toContain('And 3 more')
+  expect(html).toContain('Open your inbox</a>')
+})
+
+it('shows the mark from the picture that is sent along', () => {
+  const { html } = composeEmail('https://app.test', [item()])
+  expect(html).toContain(`src="cid:${EMAIL_LOGO.contentId}"`)
+  expect([...EMAIL_LOGO.content.slice(1, 4)]).toEqual([...'PNG'].map((c) => c.charCodeAt(0)))
+  expect(html).toContain('Open the page</a>')
 })

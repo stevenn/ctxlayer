@@ -131,7 +131,8 @@ describe('email about unread notifications', () => {
     expect(sent[0]).toMatchObject({
       from: { email: 'notifications@notify.email.test', name: 'ctxlayer' },
       to: 'olga@ne.test',
-      subject: 'carl Test commented on your page Report'
+      subject: 'carl Test commented on your page Report',
+      attachments: [{ disposition: 'inline', contentId: 'ctxlayer-mark', type: 'image/png' }]
     })
     expect(sent[0].text).toContain(`${APP}/a/ne-page?thread=${items[0]?.threadId}`)
     expect(sent[0].text).toContain(`${APP}/app/inbox`)
