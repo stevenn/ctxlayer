@@ -108,7 +108,12 @@ describe('handleAuthorize — consent interstitial (§1e)', () => {
 describe('handleAuthorize — Cloudflare Access branch', () => {
   it('shows Approve/Deny (no IdP chooser) to an Access-verified user by default', async () => {
     const env = fakeEnv()
-    verifyCfAccessJwt.mockResolvedValue({ sub: 'sub-1', email: 'user@acme.example', name: null })
+    verifyCfAccessJwt.mockResolvedValue({
+      sub: 'sub-1',
+      email: 'user@acme.example',
+      name: null,
+      contactEmail: null
+    })
 
     const res = await handleAuthorize(authorizeReq({ 'cf-access-jwt-assertion': 'tok' }), env)
 
@@ -122,7 +127,12 @@ describe('handleAuthorize — Cloudflare Access branch', () => {
 
   it('completes zero-click when OAUTH_CONSENT_SKIP_VIA_ACCESS is set', async () => {
     const env = fakeEnv({ OAUTH_CONSENT_SKIP_VIA_ACCESS: '1' })
-    verifyCfAccessJwt.mockResolvedValue({ sub: 'sub-1', email: 'user@acme.example', name: null })
+    verifyCfAccessJwt.mockResolvedValue({
+      sub: 'sub-1',
+      email: 'user@acme.example',
+      name: null,
+      contactEmail: null
+    })
     upsertUser.mockResolvedValue({ user: activeUser, promotedToAdmin: false })
     const completed = new Response(null, {
       status: 302,
@@ -136,7 +146,14 @@ describe('handleAuthorize — Cloudflare Access branch', () => {
     // upsert is admitted as idp='access', active, never running the local allowlist.
     expect(upsertUser).toHaveBeenCalledWith(
       env,
-      { idp: 'access', idpSub: 'sub-1', email: 'user@acme.example', name: null, avatarUrl: null },
+      {
+        idp: 'access',
+        idpSub: 'sub-1',
+        email: 'user@acme.example',
+        name: null,
+        avatarUrl: null,
+        contactEmail: null
+      },
       'active'
     )
     // The grant is completed against the SAME request id stashed in KV.
@@ -174,7 +191,12 @@ describe('handleAuthorize — Cloudflare Access branch', () => {
 
   it('blocks a suspended user and does NOT complete the grant (zero-click mode)', async () => {
     const env = fakeEnv({ OAUTH_CONSENT_SKIP_VIA_ACCESS: '1' })
-    verifyCfAccessJwt.mockResolvedValue({ sub: 'sub-1', email: 'user@acme.example', name: null })
+    verifyCfAccessJwt.mockResolvedValue({
+      sub: 'sub-1',
+      email: 'user@acme.example',
+      name: null,
+      contactEmail: null
+    })
     upsertUser.mockResolvedValue({
       user: { ...activeUser, status: 'suspended' },
       promotedToAdmin: false
@@ -189,7 +211,12 @@ describe('handleAuthorize — Cloudflare Access branch', () => {
 
   it('shows a pending message for a pending user (zero-click mode)', async () => {
     const env = fakeEnv({ OAUTH_CONSENT_SKIP_VIA_ACCESS: '1' })
-    verifyCfAccessJwt.mockResolvedValue({ sub: 'sub-1', email: 'user@acme.example', name: null })
+    verifyCfAccessJwt.mockResolvedValue({
+      sub: 'sub-1',
+      email: 'user@acme.example',
+      name: null,
+      contactEmail: null
+    })
     upsertUser.mockResolvedValue({
       user: { ...activeUser, status: 'pending' },
       promotedToAdmin: false
@@ -241,7 +268,12 @@ describe('handleAuthorizeDecision', () => {
 
   it('approve with a valid Access identity completes the grant', async () => {
     const env = fakeEnv()
-    verifyCfAccessJwt.mockResolvedValue({ sub: 'sub-1', email: 'user@acme.example', name: null })
+    verifyCfAccessJwt.mockResolvedValue({
+      sub: 'sub-1',
+      email: 'user@acme.example',
+      name: null,
+      contactEmail: null
+    })
     upsertUser.mockResolvedValue({ user: activeUser, promotedToAdmin: false })
     const completed = new Response(null, { status: 302 })
     completeMcpAuthorization.mockResolvedValue(completed)

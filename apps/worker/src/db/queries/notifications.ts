@@ -216,18 +216,24 @@ export async function releaseFromEmail(env: Env, ids: number[]): Promise<void> {
 /** The address of someone who wants these emails, else null. */
 export async function emailRecipient(env: Env, userId: string): Promise<string | null> {
   const row = await env.DB.prepare(
-    `SELECT email FROM users WHERE id = ?1 AND status = 'active' AND notify_by_email = 1`
+    `SELECT COALESCE(contact_email, email) AS email FROM users WHERE id = ?1 AND status = 'active' AND notify_by_email = 1`
   )
     .bind(userId)
     .first<{ email: string }>()
   return row?.email ?? null
 }
 
-export async function getNotifyByEmail(env: Env, userId: string): Promise<boolean> {
-  const row = await env.DB.prepare(`SELECT notify_by_email FROM users WHERE id = ?1`)
+/** Whether someone wants these emails, and where they would go. */
+export async function getEmailSetting(
+  env: Env,
+  userId: string
+): Promise<{ on: boolean; to: string | null }> {
+  const row = await env.DB.prepare(
+    `SELECT notify_by_email, COALESCE(contact_email, email) AS address FROM users WHERE id = ?1`
+  )
     .bind(userId)
-    .first<{ notify_by_email: number }>()
-  return row?.notify_by_email === 1
+    .first<{ notify_by_email: number; address: string }>()
+  return { on: row?.notify_by_email === 1, to: row?.address ?? null }
 }
 
 export async function setNotifyByEmail(env: Env, userId: string, on: boolean): Promise<void> {

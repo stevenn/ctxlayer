@@ -41,6 +41,7 @@ export function InboxPage() {
               mb="md"
               size="sm"
               label="Email me what I have not read after 10 minutes"
+              description={inbox.emailTo && `Goes to ${inbox.emailTo}`}
               checked={inbox.email}
               disabled={busy}
               onChange={(e) => {

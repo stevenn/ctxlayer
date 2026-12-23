@@ -90,8 +90,28 @@ describe('verifyCfAccessJwt', () => {
     expect(await verifyCfAccessJwt(jwt, t.env, NOW)).toEqual({
       sub: 'sub-123',
       email: 'user@acme.example',
-      name: null
+      name: null,
+      contactEmail: null
     })
+  })
+
+  it('takes the address for mail from the extra claim, apart from who they are', async () => {
+    const t = await setup()
+    const read = async (custom: unknown) =>
+      verifyCfAccessJwt(await signJwt(t.key.privateKey, t.kid, t.claims({ custom })), t.env, NOW)
+    expect(await read({ email: ' User@Mail.example ' })).toMatchObject({
+      email: 'user@acme.example',
+      contactEmail: 'User@Mail.example'
+    })
+    for (const custom of [
+      null,
+      {},
+      { email: '' },
+      { email: 'a@b.example, c@d.example' },
+      { email: 7 }
+    ]) {
+      expect(await read(custom)).toMatchObject({ email: 'user@acme.example', contactEmail: null })
+    }
   })
 
   it('accepts an array aud that includes the configured AUD', async () => {

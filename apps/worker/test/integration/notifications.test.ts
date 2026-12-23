@@ -190,7 +190,7 @@ describe('the inbox', () => {
     const thread = await post('carl', { text: 'Why?' })
     await post('dora', { text: 'Indeed', threadId: thread })
     await revoke('carl')
-    expect(await inbox('carl')).toEqual({ unread: 0, items: [], email: null })
+    expect(await inbox('carl')).toEqual({ unread: 0, items: [], email: null, emailTo: null })
     // The page again, but not its comments.
     await grant('carl', 'view')
     expect(await kinds('carl')).toEqual(['share'])

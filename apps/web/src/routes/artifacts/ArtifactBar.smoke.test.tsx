@@ -6,7 +6,7 @@ import { expect, it, vi } from 'vitest'
 
 vi.mock('../../lib/api', () => ({
   fetchArtifactVersions: vi.fn().mockResolvedValue([]),
-  fetchInbox: vi.fn().mockResolvedValue({ unread: 0, items: [], email: null })
+  fetchInbox: vi.fn().mockResolvedValue({ unread: 0, items: [], email: null, emailTo: null })
 }))
 
 import { ArtifactBar } from './ArtifactBar'

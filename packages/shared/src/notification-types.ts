@@ -42,7 +42,9 @@ export const Inbox = z.object({
   // Newest first.
   items: z.array(AppNotification),
   // Whether they also get email about it. Null where ctxlayer sends none.
-  email: z.boolean().nullable()
+  email: z.boolean().nullable(),
+  // The address that email goes to.
+  emailTo: z.string().nullable()
 })
 export type Inbox = z.infer<typeof Inbox>
 

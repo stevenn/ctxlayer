@@ -100,7 +100,8 @@ async function establishFromAccess(
         idpSub: identity.sub,
         email: identity.email,
         name: identity.name,
-        avatarUrl: null
+        avatarUrl: null,
+        contactEmail: identity.contactEmail
       },
       'active'
     ))

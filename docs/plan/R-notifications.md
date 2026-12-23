@@ -65,6 +65,18 @@ and an agent that reads something does not mark it as read.
 
 Storage (migration `0051`): `notifications.emailed_at` and `users.notify_by_email`.
 
+### The address
+
+`users.email` is who someone is at the identity provider, and need not have a mailbox. When
+Cloudflare Access passes `email` as an extra OIDC claim (`custom.email` in its token),
+ctxlayer keeps that as `users.contact_email` (migration `0052`) and sends email there.
+
+- Only for sending. It never decides which account someone has, and only they see it, in
+  their inbox.
+- Read at each sign-in, including that of an agent, and each time the app opens.
+- A token without it changes nothing: Access leaves claims out when a token gets large.
+- Without one, email goes to `users.email`.
+
 REST: `PUT /api/notifications/email`; `GET /api/notifications` has the setting.
 
 ## Decisions

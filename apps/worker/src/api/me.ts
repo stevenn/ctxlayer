@@ -1,7 +1,8 @@
 import { Hono } from 'hono'
 import type { Env } from '../env'
 import { requireUser, type AuthedVariables } from '../auth/middleware'
-import { bumpLastSeen } from '../db/queries/users'
+import { verifyCfAccessJwt } from '../auth/cf-access'
+import { bumpLastSeen, setContactEmail, type UserRow } from '../db/queries/users'
 import type { MeResponse, Role } from '@ctxlayer/shared'
 
 export const meRoute = new Hono<{ Bindings: Env; Variables: AuthedVariables }>()
@@ -17,6 +18,15 @@ meRoute.get('/', async (c) => {
     bumpLastSeen(c.env, row.id).catch((err) => console.error('bumpLastSeen failed', err))
   )
 
+  const token = c.req.header('cf-access-jwt-assertion')
+  if (token && row.idp === 'access') {
+    c.executionCtx.waitUntil(
+      keepContactEmail(c.env, row, token).catch((err) =>
+        console.error('keepContactEmail failed', err)
+      )
+    )
+  }
+
   const body: MeResponse = {
     id: row.id,
     email: row.email,
@@ -28,3 +38,14 @@ meRoute.get('/', async (c) => {
   }
   return c.json(body)
 })
+
+/**
+ * Our session outlives many sign-ins at Access, so the address it gives is looked at each
+ * time the app opens and not only when a session starts.
+ */
+async function keepContactEmail(env: Env, row: UserRow, token: string): Promise<void> {
+  const identity = await verifyCfAccessJwt(token, env)
+  if (identity?.contactEmail && identity.sub === row.idp_sub) {
+    await setContactEmail(env, row.id, identity.contactEmail)
+  }
+}

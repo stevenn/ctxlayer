@@ -17,6 +17,7 @@
  * via Access" and fall through to the normal (cookie / IdP) path.
  */
 
+import { z } from 'zod'
 import type { Env } from '../env'
 import { b64urlDecode } from '../util/base64url'
 
@@ -27,7 +28,14 @@ export interface AccessIdentity {
   email: string
   /** Display name if the token carries one; usually absent. */
   name: string | null
+  /**
+   * Where to send them email, when the identity provider passes `email` as an extra OIDC
+   * claim. Not who they are: that is `email` above, which can be a login name.
+   */
+  contactEmail: string | null
 }
+
+const ContactEmail = z.string().trim().max(254).pipe(z.email())
 
 /** Access trust is active only when BOTH the team domain and AUD are set. */
 export function accessTrustConfigured(env: Env): boolean {
@@ -98,6 +106,7 @@ export async function verifyCfAccessJwt(
     email?: string
     sub?: string
     name?: string
+    custom?: { email?: unknown }
   }
   try {
     header = JSON.parse(new TextDecoder().decode(b64urlDecode(headerB64)))
@@ -135,5 +144,10 @@ export async function verifyCfAccessJwt(
   }
   if (!valid) return null
 
-  return { sub: claims.sub, email: claims.email.toLowerCase(), name: claims.name ?? null }
+  return {
+    sub: claims.sub,
+    email: claims.email.toLowerCase(),
+    name: claims.name ?? null,
+    contactEmail: ContactEmail.safeParse(claims.custom?.email).data ?? null
+  }
 }

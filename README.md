@@ -382,6 +382,16 @@ person can turn it off in their inbox.
 2. Set `EMAIL_FROM=notifications@notify.example.com` in `.prod.vars`, and deploy with
    `bun run deploy`.
 
+Email goes to the address people sign in with. Behind Cloudflare Access that can be a login
+name without a mailbox. Then change the identity provider in the Zero Trust dashboard:
+
+1. Set **Email claim** to the claim with the login name, such as `preferred_username` for
+   Entra ID. Otherwise a mail address that differs from it can become the identity, and the
+   person gets a new account. This is for every app behind that provider, so first check
+   with a guest account that this claim has the address they sign in with now.
+2. Add `email` under **OIDC Claims**. ctxlayer sends email there, and uses it for nothing
+   else.
+
 Design notes: [`docs/plan/R-notifications.md`](docs/plan/R-notifications.md).
 
 ### 3. Deployment secrets
