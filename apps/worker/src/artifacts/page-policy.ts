@@ -1,6 +1,6 @@
 /**
  * What an artifact page is allowed to do: the response headers on the artifact
- * host. The page is untrusted script, so treat every loosening as a security
+ * host, and what is added to the page itself. The page is untrusted script, so treat every loosening as a security
  * change (docs/plan/P-artifacts.md, "Serving and isolation").
  *
  * `connect-src 'none'` and the image/media limits stop the page sending data
@@ -8,7 +8,13 @@
  * `frame-src` does (apps/web/public/_headers + scripts/asset-headers.mjs).
  */
 
-import { ARTIFACT_SANDBOX } from '@ctxlayer/shared'
+import {
+  ARTIFACT_SANDBOX,
+  PAGE_LINK_VERSION,
+  QUOTE_CONTEXT_CHARS,
+  QUOTE_MAX_CHARS
+} from '@ctxlayer/shared'
+import { pageScript } from './page-script'
 
 // The script hosts Claude's own artifact guidance uses.
 const SCRIPT_CDNS = [
@@ -71,5 +77,26 @@ export function asDocument(html: Uint8Array): Uint8Array {
   const out = new Uint8Array(prefix.byteLength + body.byteLength)
   out.set(prefix)
   out.set(body, prefix.byteLength)
+  return out
+}
+
+const LIMITS = {
+  version: PAGE_LINK_VERSION,
+  quoteMax: QUOTE_MAX_CHARS,
+  contextMax: QUOTE_CONTEXT_CHARS
+}
+
+// The bundler wraps functions in its own `__name` helper, which a page lacks.
+const PAGE_SCRIPT = `\n<script>{const __name=(f)=>f;(${pageScript.toString()})(${JSON.stringify(LIMITS)})}</script>`
+
+/**
+ * The page with ctxlayer's own script (page-script.js) at the end, where the parser
+ * puts it in `body`. Only what is served has it: the stored file stays as published.
+ */
+export function withPageScript(document: Uint8Array): Uint8Array {
+  const script = new TextEncoder().encode(PAGE_SCRIPT)
+  const out = new Uint8Array(document.byteLength + script.byteLength)
+  out.set(document)
+  out.set(script, document.byteLength)
   return out
 }

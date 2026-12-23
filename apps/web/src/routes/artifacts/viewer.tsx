@@ -1,11 +1,12 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
 import { Alert, Text } from '@mantine/core'
-import { ARTIFACT_SANDBOX, artifactPath } from '@ctxlayer/shared'
+import { ARTIFACT_SANDBOX, artifactPath, type ArtifactQuote } from '@ctxlayer/shared'
 import {
   ApiError,
   deleteArtifact,
   fetchArtifact,
+  fetchArtifactComments,
   fetchArtifactViewUrl,
   revertArtifact
 } from '../../lib/api'
@@ -18,6 +19,7 @@ import { ArtifactBar } from './ArtifactBar'
 import { CommentsPanel } from './CommentsPanel'
 import { explain } from './helpers'
 import { SharingDialog } from './SharingDialog'
+import { usePageLink } from './use-page-link'
 import { isPrivate } from './VisibilityBadge'
 
 /**
@@ -26,8 +28,8 @@ import { isPrivate } from './VisibilityBadge'
  * ctxlayer UI is the bar and, when opened, the comments.
  *
  * The page is untrusted script, so it runs in a sandboxed iframe on another
- * host, and nothing is exchanged with the frame: no postMessage in either
- * direction. Who published it is stated in the bar's menu, outside the frame.
+ * host. All it is told is which of its texts have a comment, and only when the
+ * reader may comment (use-page-link.ts). Who published it is stated in the bar's menu, outside the frame.
  */
 export function ArtifactViewer() {
   const { id = '' } = useParams()
@@ -45,6 +47,11 @@ function Viewer({ id }: { id: string }) {
   const [previewRev, setPreviewRev] = useState<string | null>(null)
   const [sharing, setSharing] = useState(false)
   const [commenting, setCommenting] = useState(false)
+  // The text a new comment is about, and the thread that was last pointed at.
+  const [quote, setQuote] = useState<ArtifactQuote | null>(null)
+  // Whether a new comment is being written. The page must not change what it is about.
+  const drafting = useRef(false)
+  const [active, setActive] = useState<{ id: string } | null>(null)
   const { busy, run } = useBusyAction({ explain, setError })
   const { data: artifact, reload } = useLoad(
     async (signal) => {
@@ -61,6 +68,37 @@ function Viewer({ id }: { id: string }) {
     [id],
     { explain, onError: setError }
   )
+
+  const canComment = !!artifact && artifact.level !== 'view'
+  const comments = useLoad(
+    async (signal) => (canComment ? await fetchArtifactComments(id, signal) : null),
+    [id, canComment],
+    { explain, onError: setError }
+  )
+  const threads = comments.data?.threads
+  const marks = useMemo(
+    () =>
+      (threads ?? []).flatMap((t) => (t.quote && !t.resolvedAt ? [{ id: t.id, ...t.quote }] : [])),
+    [threads]
+  )
+  const page = usePageLink({
+    enabled: canComment,
+    marks,
+    // A comment is stored with the published version, so not on an earlier one.
+    select: previewRev === null,
+    onSelect: (selected) => {
+      if (drafting.current) {
+        setError('First post or clear the comment you are writing.')
+        return
+      }
+      setQuote(selected)
+      setCommenting(true)
+    },
+    onOpen: (threadId) => {
+      setActive({ id: threadId })
+      setCommenting(true)
+    }
+  })
 
   const title = artifact?.title
   useEffect(() => {
@@ -100,6 +138,13 @@ function Viewer({ id }: { id: string }) {
     }, 'Delete')
   }
 
+  function closeComments() {
+    drafting.current = false
+    setCommenting(false)
+    setQuote(null)
+    setActive(null)
+  }
+
   const revisionId = previewRev ?? artifact.currentRevId
   return (
     <div className="artifact-stage">
@@ -108,7 +153,7 @@ function Viewer({ id }: { id: string }) {
         previewRev={previewRev}
         busy={busy}
         commentsOpen={commenting}
-        onComments={() => setCommenting(!commenting)}
+        onComments={() => (commenting ? closeComments() : setCommenting(true))}
         onPreview={setPreviewRev}
         onRestore={restore}
         onShare={() => setSharing(true)}
@@ -116,10 +161,35 @@ function Viewer({ id }: { id: string }) {
       />
       <div className="artifact-page">
         {/* Keyed: a frame that changes src would add browser history entries. */}
-        <ArtifactFrame key={revisionId} id={id} title={artifact.title} revisionId={revisionId} />
+        <ArtifactFrame
+          key={revisionId}
+          id={id}
+          title={artifact.title}
+          revisionId={revisionId}
+          onLoad={canComment ? page.connect : undefined}
+        />
       </div>
       {commenting && (
-        <CommentsPanel artifactId={id} onSeen={reload} onClose={() => setCommenting(false)} />
+        <CommentsPanel
+          artifactId={id}
+          data={comments.data}
+          reload={comments.reload}
+          quote={quote}
+          onQuote={setQuote}
+          onDraft={(writing) => {
+            drafting.current = writing
+          }}
+          active={active}
+          found={page.found}
+          onShow={(threadId) => {
+            setActive({ id: threadId })
+            page.focus(threadId)
+            // On a phone the card covers the page.
+            if (window.matchMedia('(max-width: 720px)').matches) closeComments()
+          }}
+          onSeen={reload}
+          onClose={closeComments}
+        />
       )}
       {sharing && (
         <SharingDialog artifact={artifact} onChanged={reload} onClose={() => setSharing(false)} />
@@ -142,11 +212,13 @@ function Viewer({ id }: { id: string }) {
 function ArtifactFrame({
   id,
   title,
-  revisionId
+  revisionId,
+  onLoad
 }: {
   id: string
   title: string
   revisionId: string
+  onLoad?: (frame: HTMLIFrameElement) => void
 }) {
   const { data: view, error } = useLoad(
     (s) => fetchArtifactViewUrl(id, revisionId, s),
@@ -156,7 +228,13 @@ function ArtifactFrame({
   if (error) return <Unavailable message={error} />
   if (!view) return null
   return (
-    <iframe src={view.url} title={title} sandbox={ARTIFACT_SANDBOX} referrerPolicy="no-referrer" />
+    <iframe
+      src={view.url}
+      title={title}
+      sandbox={ARTIFACT_SANDBOX}
+      referrerPolicy="no-referrer"
+      onLoad={(e) => onLoad?.(e.currentTarget)}
+    />
   )
 }
 

@@ -1,6 +1,8 @@
 import { MantineProvider } from '@mantine/core'
-import type { ArtifactCommentThread } from '@ctxlayer/shared'
+import type { ArtifactComments, ArtifactCommentThread, ArtifactQuote } from '@ctxlayer/shared'
 import { fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { useState } from 'react'
+import { useLoad } from '../../lib/use-load'
 import { beforeEach, expect, it, vi } from 'vitest'
 
 const api = vi.hoisted(() => ({
@@ -37,16 +39,47 @@ const thread = (over: Partial<ArtifactCommentThread>): ArtifactCommentThread => 
 })
 const onSeen = vi.fn().mockResolvedValue(undefined)
 
-function show(threads: ArtifactCommentThread[], lastReadSeq = 0, lastSeq = 9) {
+const quote = { text: 'the total', prefix: 'is ', suffix: ' now' }
+const onShow = vi.fn()
+const onDraft = vi.fn()
+
+/** The panel with what the viewer gives it. */
+function Panel({ found, selected }: { found: string[] | null; selected: ArtifactQuote | null }) {
+  const [quote, setQuote] = useState(selected)
+  const { data, reload } = useLoad<ArtifactComments>(() => api.fetchArtifactComments(), [])
+  return (
+    <CommentsPanel
+      artifactId="a1"
+      data={data}
+      reload={reload}
+      quote={quote}
+      onQuote={setQuote}
+      onDraft={onDraft}
+      active={null}
+      found={found}
+      onShow={onShow}
+      onSeen={onSeen}
+      onClose={() => {}}
+    />
+  )
+}
+
+function show(
+  threads: ArtifactCommentThread[],
+  lastReadSeq = 0,
+  lastSeq = 9,
+  page: { found?: string[]; selected?: ArtifactQuote } = {}
+) {
   api.fetchArtifactComments.mockResolvedValue({ threads, lastReadSeq, lastSeq })
   render(
     <MantineProvider env="test">
-      <CommentsPanel artifactId="a1" onSeen={onSeen} onClose={() => {}} />
+      <Panel found={page.found ?? null} selected={page.selected ?? null} />
     </MantineProvider>
   )
 }
 
 beforeEach(() => {
+  Element.prototype.scrollIntoView = vi.fn()
   vi.clearAllMocks()
   for (const f of Object.values(api)) f.mockResolvedValue(undefined)
 })
@@ -88,7 +121,7 @@ it('keeps the text when posting fails, and clears it when it works', async () =>
   expect(box.value).toBe(' hello ')
   fireEvent.click(screen.getByRole('button', { name: 'Comment' }))
   await waitFor(() => expect(box.value).toBe(''))
-  expect(api.postArtifactComment).toHaveBeenLastCalledWith('a1', 'hello')
+  expect(api.postArtifactComment).toHaveBeenLastCalledWith('a1', 'hello', {})
 })
 
 it('replies, edits, resolves, and deletes only after a confirmation', async () => {
@@ -102,7 +135,9 @@ it('replies, edits, resolves, and deletes only after a confirmation', async () =
   fireEvent.click(await screen.findByRole('button', { name: 'Reply' }))
   fireEvent.change(screen.getByLabelText('Your reply'), { target: { value: 'yes' } })
   fireEvent.click(screen.getByRole('button', { name: 'Reply' }))
-  await waitFor(() => expect(api.postArtifactComment).toHaveBeenCalledWith('a1', 'yes', 't1'))
+  await waitFor(() =>
+    expect(api.postArtifactComment).toHaveBeenCalledWith('a1', 'yes', { threadId: 't1' })
+  )
 
   await pick('Edit')
   fireEvent.change(screen.getByLabelText('Change comment'), { target: { value: 'better' } })
@@ -123,8 +158,31 @@ it('replies, edits, resolves, and deletes only after a confirmation', async () =
 
 it('hides resolved threads until asked', async () => {
   show([thread({ text: 'done', resolvedAt: 5 })])
-  await screen.findByText('No open comments.')
+  await screen.findByText(/^No open comments\./)
   expect(screen.queryByText('done')).toBeNull()
   fireEvent.click(screen.getByRole('button', { name: 'Show resolved (1)' }))
   screen.getByText('done')
+})
+
+it('posts a comment on selected text once, then on the whole page again', async () => {
+  show([], 0, 0, { selected: quote })
+  const box = await screen.findByLabelText('New comment')
+  // Or a page could have the person's next keys typed here.
+  expect(document.activeElement).not.toBe(box)
+  screen.getByText('the total')
+  fireEvent.change(box, { target: { value: 'why?' } })
+  expect(onDraft).toHaveBeenLastCalledWith(true)
+  fireEvent.click(screen.getByRole('button', { name: 'Comment' }))
+  await waitFor(() => expect(api.postArtifactComment).toHaveBeenCalledWith('a1', 'why?', { quote }))
+  await waitFor(() => expect(screen.queryByText('the total')).toBeNull())
+  expect(onDraft).toHaveBeenLastCalledWith(false)
+})
+
+it('leads to the text on the page, or says that it is gone', async () => {
+  const gone = { ...quote, text: '<b>old</b>' }
+  show([thread({ id: 't1', quote }), thread({ id: 't2', quote: gone })], 9, 9, { found: ['t1'] })
+  fireEvent.click(await screen.findByRole('button', { name: 'the total' }))
+  expect(onShow).toHaveBeenCalledWith('t1')
+  expect(screen.getByRole('button', { name: '<b>old</b>' })).toBeDisabled()
+  expect(screen.getAllByText(/^This text is not in the version/)).toHaveLength(1)
 })

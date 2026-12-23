@@ -193,7 +193,7 @@ describe('versions', () => {
     const v1 = (await detail('ar-alice', id)).currentRevId
     const v2 = await addVersion(id, '<!doctype html><p>v2')
     expect((await detail('ar-alice', id)).currentRevId).toBe(v2)
-    expect(await (await open(await viewUrl('ar-alice', id))).text()).toBe('<!doctype html><p>v2')
+    expect(await (await open(await viewUrl('ar-alice', id))).text()).toContain('<!doctype html><p>v2')
 
     const versions = (await (await call('ar-alice', 'GET', `/${id}/versions`)).json()) as {
       id: string
@@ -238,7 +238,10 @@ describe('the page', () => {
     expect(res.headers.get('content-security-policy')).toMatch(/^sandbox /)
     expect(res.headers.get('cache-control')).toBe('private, no-store')
     expect(res.headers.get('set-cookie')).toBeNull()
-    expect(await res.text()).toContain(PAGE)
+    // With our script after it. The stored file does not have that.
+    const served = await res.text()
+    expect(served).toContain(PAGE)
+    expect(served).toContain('ctxlayer:connect')
 
     expect((await open(url.replace(ART, APP))).status).toBe(404)
   })

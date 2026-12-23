@@ -1,5 +1,6 @@
 import {
   ArtifactComments,
+  type ArtifactQuote,
   CreateArtifactCommentRequest,
   UpdateArtifactCommentRequest
 } from '@ctxlayer/shared'
@@ -13,11 +14,15 @@ export function fetchArtifactComments(id: string, signal?: AbortSignal): Promise
   return request(path(id), (b) => ArtifactComments.parse(b), { signal })
 }
 
-/** Without a thread, this starts one. */
-export function postArtifactComment(id: string, text: string, threadId?: string): Promise<void> {
+/** Without a thread, this starts one: on the quote, or on the whole page. */
+export function postArtifactComment(
+  id: string,
+  text: string,
+  on: { threadId?: string; quote?: ArtifactQuote } = {}
+): Promise<void> {
   return request(path(id), () => undefined, {
     method: 'POST',
-    body: JSON.stringify(CreateArtifactCommentRequest.parse({ text, threadId }))
+    body: JSON.stringify(CreateArtifactCommentRequest.parse({ text, ...on }))
   })
 }
 

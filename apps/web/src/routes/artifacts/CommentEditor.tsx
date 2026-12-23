@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { Button, Group, Stack, Textarea } from '@mantine/core'
 import { ARTIFACT_COMMENT_MAX_CHARS } from '@ctxlayer/shared'
 
@@ -11,7 +11,9 @@ export function CommentEditor({
   busy,
   onSubmit,
   onCancel,
-  autoFocus
+  autoFocus,
+  showFor,
+  onDraft
 }: {
   label: string
   placeholder?: string
@@ -21,9 +23,21 @@ export function CommentEditor({
   onSubmit: (text: string) => Promise<boolean>
   onCancel?: () => void
   autoFocus?: boolean
+  /**
+   * Scroll here whenever this becomes something else than null. It does not take the
+   * focus: the page asks for this, and would then have the person's next keys typed,
+   * and posted, here.
+   */
+  showFor?: object | null
+  onDraft?: (writing: boolean) => void
 }) {
   const [text, setText] = useState(initial)
   const trimmed = text.trim()
+  const box = useRef<HTMLTextAreaElement>(null)
+  useEffect(() => {
+    if (showFor) box.current?.scrollIntoView({ block: 'nearest' })
+  }, [showFor])
+  useEffect(() => onDraft?.(trimmed !== ''), [trimmed])
 
   async function submit() {
     if (!trimmed || busy) return
@@ -33,6 +47,7 @@ export function CommentEditor({
   return (
     <Stack gap={6}>
       <Textarea
+        ref={box}
         size="sm"
         autosize
         radius="md"

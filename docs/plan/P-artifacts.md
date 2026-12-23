@@ -116,8 +116,8 @@ Cache-Control: private, no-store
 - Script CDNs: `cdnjs.cloudflare.com`, `cdn.jsdelivr.net`, `unpkg.com`,
   `cdn.tailwindcss.com`, `code.jquery.com`. These are the hosts Claude's own
   artifact guidance uses, so existing pages keep working.
-- The iframe carries the same `sandbox` tokens. The SPA exchanges no
-  `postMessage` with it.
+- The iframe carries the same `sandbox` tokens. The SPA tells it
+  only which texts have a comment (Q, "The page link").
 
 ### 4. `frame-src` on the app
 

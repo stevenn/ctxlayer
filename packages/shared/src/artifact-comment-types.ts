@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import { ArtifactQuote } from './artifact-page-link'
 import { UserSummary } from './docs-types'
 
 // Comments on a hosted artifact (docs/plan/Q-artifact-comments-and-data.md).
@@ -31,6 +32,9 @@ export const ArtifactComment = z.object({
 export type ArtifactComment = z.infer<typeof ArtifactComment>
 
 export const ArtifactCommentThread = ArtifactComment.extend({
+  // The text on the page it is about, as its author's browser sent it. Null for the
+  // whole page, and when deleted.
+  quote: ArtifactQuote.nullish(),
   resolvedAt: z.number().nullish(),
   resolvedBy: UserSummary.nullish(),
   canResolve: z.boolean(),
@@ -48,11 +52,14 @@ export const ArtifactComments = z.object({
 })
 export type ArtifactComments = z.infer<typeof ArtifactComments>
 
-export const CreateArtifactCommentRequest = z.object({
-  text: ArtifactCommentText,
-  // The thread to reply to. Omit to start one.
-  threadId: z.string().min(1).optional()
-})
+export const CreateArtifactCommentRequest = z
+  .object({
+    text: ArtifactCommentText,
+    // The thread to reply to. Omit to start one.
+    threadId: z.string().min(1).optional(),
+    quote: ArtifactQuote.optional()
+  })
+  .refine((c) => !(c.quote && c.threadId), 'A reply is about its thread, not about a quote.')
 export type CreateArtifactCommentRequest = z.infer<typeof CreateArtifactCommentRequest>
 
 export const UpdateArtifactCommentRequest = z.object({ text: ArtifactCommentText })

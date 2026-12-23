@@ -11,7 +11,7 @@ import type { Env } from '../env'
 import { getArtifactById, hasStoredArtifactRevision } from '../db/queries/artifacts'
 import { readArtifactHtml } from '../storage/artifacts-r2'
 import { isArtifactHost } from '../util/artifact-host'
-import { artifactPageHeaders, asDocument } from './page-policy'
+import { artifactPageHeaders, asDocument, withPageScript } from './page-policy'
 import { verifyViewToken } from './view-token'
 
 export const artifactViewRoute = new Hono<{ Bindings: Env }>()
@@ -32,7 +32,9 @@ artifactViewRoute.get('/view/:token', async (c) => {
   const html = live ? await readArtifactHtml(c.env, artifactId, revisionId) : null
   if (!html) return message(c, 404, 'This artifact is no longer available.')
 
-  return new Response(asDocument(html), { headers: artifactPageHeaders(c.env.PUBLIC_BASE_URL) })
+  return new Response(withPageScript(asDocument(html)), {
+    headers: artifactPageHeaders(c.env.PUBLIC_BASE_URL)
+  })
 })
 
 function message(c: Context<{ Bindings: Env }>, status: 403 | 404, text: string): Response {

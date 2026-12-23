@@ -33,6 +33,7 @@ export const listArtifactCommentsTool = defineBuiltin({
       const hidden = Math.max(0, t.replies.length - REPLIES_SHOWN)
       const thread = {
         thread: t.id,
+        ...(t.quote ? { on_text: t.quote.text } : {}),
         ...forAgent(t),
         resolved: !!t.resolvedAt,
         ...(hidden ? { earlier_replies_not_shown: hidden } : {}),

@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { Text, UnstyledButton } from '@mantine/core'
 import type { ArtifactComment, ArtifactCommentThread } from '@ctxlayer/shared'
 import { personLabel } from '../../lib/person'
@@ -11,6 +11,9 @@ import { CheckIcon, ReopenIcon } from './icons'
 export function CommentThread({
   thread,
   isNew,
+  active,
+  onPage,
+  onShow,
   busy,
   onReply,
   onEdit,
@@ -19,6 +22,11 @@ export function CommentThread({
 }: {
   thread: ArtifactCommentThread
   isNew: (comment: ArtifactComment) => boolean
+  /** Set when this is the thread to bring into view. */
+  active: object | null
+  /** Whether its text is on the page now. Null when that is not known. */
+  onPage: boolean | null
+  onShow: () => void
   busy: boolean
   onReply: (text: string) => Promise<boolean>
   onEdit: (commentId: string, text: string) => Promise<boolean>
@@ -27,6 +35,10 @@ export function CommentThread({
 }) {
   const [replying, setReplying] = useState(false)
   const resolved = !!thread.resolvedAt
+  const self = useRef<HTMLLIElement>(null)
+  useEffect(() => {
+    if (active) self.current?.scrollIntoView({ block: 'nearest' })
+  }, [active])
   const item = (comment: ArtifactComment, action?: React.ReactNode) => (
     <CommentItem
       key={comment.id}
@@ -40,7 +52,22 @@ export function CommentThread({
   )
   const resolveLabel = resolved ? 'Reopen' : 'Resolve'
   return (
-    <li className="artifact-thread">
+    <li ref={self} className={`artifact-thread${active ? ' is-active' : ''}`}>
+      {thread.quote && (
+        <UnstyledButton
+          className="artifact-quote"
+          title="Show on the page"
+          disabled={resolved || !onPage}
+          onClick={onShow}
+        >
+          {thread.quote.text}
+        </UnstyledButton>
+      )}
+      {thread.quote && !resolved && onPage === false && (
+        <Text fz="xs" c="dimmed">
+          This text is not in the version you are looking at.
+        </Text>
+      )}
       {item(
         thread,
         thread.canResolve && (
