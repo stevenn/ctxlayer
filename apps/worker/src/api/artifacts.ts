@@ -21,6 +21,7 @@ import { requireUser, type AuthedVariables } from '../auth/middleware'
 import { requireCsrf } from '../auth/csrf'
 import { auditFromCtx } from '../audit/log'
 import { canReadArtifact, canWriteArtifact } from '../artifacts/artifact-access'
+import { queueArtifactIndexing } from '../artifacts/search-index'
 import { signViewToken } from '../artifacts/view-token'
 import {
   getArtifactById,
@@ -74,6 +75,7 @@ artifactsRoute.patch('/:id', async (c) => {
   const { visibility } = parsed.data
   if (visibility !== row.visibility) {
     await patchArtifact(c.env, row.id, { visibility })
+    await queueArtifactIndexing(c.env, row.id)
     const action = visibility === 'org' ? 'artifact.share' : 'artifact.unshare'
     await auditFromCtx(c, action, row.id, { via: 'app' })
   }
@@ -84,6 +86,7 @@ artifactsRoute.delete('/:id', async (c) => {
   const row = await loadForWrite(c)
   if (row instanceof Response) return row
   await softDeleteArtifact(c.env, row.id)
+  await queueArtifactIndexing(c.env, row.id)
   await auditFromCtx(c, 'artifact.delete', row.id)
   return c.body(null, 204)
 })
@@ -140,6 +143,7 @@ artifactsRoute.post('/:id/revert', async (c) => {
     return c.json({ error: 'revision_not_found' }, 404)
   }
   await setCurrentArtifactRevision(c.env, row.id, revisionId)
+  await queueArtifactIndexing(c.env, row.id)
   await auditFromCtx(c, 'artifact.revert', row.id, { revisionId })
   return c.json({ revisionId })
 })

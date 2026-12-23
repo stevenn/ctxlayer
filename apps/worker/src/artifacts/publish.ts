@@ -13,6 +13,7 @@ import {
 } from '../db/queries/artifacts'
 import type { Env } from '../env'
 import { spaUrl } from '../util/spa-url'
+import { queueArtifactIndexing } from './search-index'
 import { storeArtifactRevision } from './store-revision'
 
 /** An artifact's permanent address, absolute. */
@@ -55,6 +56,7 @@ export async function publishVersion(
     bytes,
     revisionId: version.revisionId
   })
+  await queueArtifactIndexing(env, artifact.id)
   await audit(env, {
     actorId: userId,
     action: artifact.current_rev_id === null ? 'artifact.create' : 'artifact.new_version',

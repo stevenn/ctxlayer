@@ -8,6 +8,7 @@ import {
   reserveArtifact,
   SHOW_URL_NOTE
 } from '../../artifacts/publish'
+import { queueArtifactIndexing } from '../../artifacts/search-index'
 import { signUploadToken, UPLOAD_TOKEN_TTL_SECONDS } from '../../artifacts/upload-token'
 import { signViewToken, VIEW_TOKEN_TTL_SECONDS } from '../../artifacts/view-token'
 import { audit } from '../../audit/log'
@@ -92,6 +93,7 @@ export const publishArtifact = defineBuiltin({
       if (bytes) await publishVersion(env, row, { userId, bytes })
       await patchArtifact(env, id, { title, description })
       if (tags) await replaceArtifactTags(env, id, tags)
+      if (title || description) await queueArtifactIndexing(env, id)
     } else {
       if (!title || !description) {
         return errText('A new artifact needs a `title` and a `description`.')
@@ -138,6 +140,7 @@ export const shareArtifact = defineBuiltin({
     const { id, visibility: before } = found.row
     if (visibility !== before) {
       await patchArtifact(env, id, { visibility })
+      await queueArtifactIndexing(env, id)
       await audit(env, {
         actorId: userId,
         action: visibility === 'org' ? 'artifact.share' : 'artifact.unshare',

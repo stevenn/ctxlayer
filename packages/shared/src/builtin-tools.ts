@@ -60,7 +60,7 @@ export const BUILTIN_TOOLS: BuiltinTool[] = [
     name: 'search_docs',
     title: 'Search docs',
     description:
-      'Semantic search over the org-curated doc library. Open-read: searches ALL docs by default (docs are readable org-wide; tags narrow, they do not hide). Pass `scope: { teams: [...], products: [...] }` to narrow to docs carrying those team/product tags (intersected with the caller\'s reachable set, no escalation). `scope: "all"` is the explicit form of the default.'
+      'Semantic search over the org-curated doc library. Open-read: searches ALL docs by default (docs are readable org-wide; tags narrow, they do not hide). Pass `scope: { teams: [...], products: [...] }` to narrow to docs carrying those team/product tags (intersected with the caller\'s reachable set, no escalation). `scope: "all"` is the explicit form of the default. Also finds HTML pages (artifacts) shared with the organization: a match with `kind: "artifact"` is one; read it with `get_artifact`, passing its `url`.'
   },
   {
     name: 'list_skills',

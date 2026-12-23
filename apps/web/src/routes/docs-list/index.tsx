@@ -94,7 +94,7 @@ export function DocsWorkspace() {
       const { queued } = await adminReindexAllDocs()
       await dialogs.alert({
         title: 'Reindex queued',
-        message: `Queued ${queued} doc${queued === 1 ? '' : 's'} for reindexing. Search will catch up over the next minute or two.`
+        message: `Queued ${queued} item${queued === 1 ? '' : 's'} for reindexing. Search will catch up over the next minute or two.`
       })
     } catch (err) {
       await dialogs.alert({ title: 'Reindex failed', message: explain(err) })

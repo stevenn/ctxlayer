@@ -1,7 +1,7 @@
 # P — Artifact hosting
 
-Status: phases 1 and 2 of the [build order](#build-order) are built: storing,
-serving, and publishing from agents. Search is not. The operator's
+Status: all three phases of the [build order](#build-order) are built: storing,
+serving, publishing from agents, and search. The operator's
 choices are recorded under [Decisions](#decisions).
 
 ## Scope
@@ -311,17 +311,18 @@ Private artifacts are never embedded; `list_artifacts` covers them for the owner
 
 | Area | Change |
 |---|---|
-| `queues/reindex-consumer.ts` | Accept a second message shape, `{ artifactId, revisionId }`. Text comes from `HTMLRewriter`, excluding `script` and `style` |
+| `artifacts/search-index.ts` | Makes the index match one artifact as it is now: index it when shared, clear it otherwise. Text comes from `HTMLRewriter`, excluding `script` and `style`, up to 200,000 characters |
+| `queues/reindex-consumer.ts` | Accepts a second message shape, `{ artifactId }` |
 | `rag/index.ts` | Optional `kind: 'artifact'` in chunk metadata. `docId` holds the artifact id |
-| `rag/search.ts` | Resolve artifact ids against D1 and drop any not live and org-visible, before reranking |
-| `McpSearchHit`, `SearchDocGroup` | Optional `kind`, so the agent calls `get_artifact` and the SPA links to the viewer |
-| Share | Enqueue indexing of the current version |
-| Unshare, delete | Delete vectors. The D1 check covers the interval |
+| `rag/search.ts` | Resolves artifact ids against D1, before reranking, and drops any that is not org-visible or whose version is not the published one |
+| `McpSearchHit`, `SearchDocGroup` | Optional `kind`, so the agent calls `get_artifact` and the SPA links to the viewer. The agent also gets `url` |
+| Publish, share, unshare, revert, delete | Each sends the same message. The D1 check covers the interval |
 | `api/admin-docs.ts` | "Reindex all" includes artifacts |
 
 The D1 check is required. `search_docs` returns raw hits without confirming the
-document exists, so an unshared artifact would otherwise remain readable in
-snippets. A page rendered entirely by JavaScript yields no text, so title and
+document exists, so an unshared artifact, or text its author has replaced, would
+otherwise remain readable in snippets. An updated page is absent from results until
+its new version is indexed. A page rendered entirely by JavaScript yields no text, so title and
 description are always embedded.
 
 ## Enabling it in Claude clients
@@ -442,7 +443,7 @@ existing bindings.
 1. **Store and serve** (built). Migration, R2 module, artifact host, view tokens, REST,
    SPA pages, deploy changes.
 2. **Publish from agents** (built). Permanent address, four tools, upload route, skill.
-3. **Search.** Indexing, retrieval filter, result types.
+3. **Search** (built). Indexing, retrieval filter, result types.
 
 ## Acceptance tests
 

@@ -1,8 +1,8 @@
 import { useCallback, useRef, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
-import { Alert, Button, Group, Loader, Stack, Text, TextInput } from '@mantine/core'
+import { Alert, Badge, Button, Group, Loader, Stack, Text, TextInput } from '@mantine/core'
 import type { SearchDocGroup, SearchResponse, SuggestedFilter } from '@ctxlayer/shared'
-import { significantTerms, escapeRegExp } from '@ctxlayer/shared'
+import { artifactPath, significantTerms, escapeRegExp } from '@ctxlayer/shared'
 import { searchDocs } from '../../lib/api'
 import { explain } from '../../lib/explain'
 
@@ -79,8 +79,8 @@ export function SearchPanel() {
           size="md"
           value={input}
           onChange={(e) => setInput(e.currentTarget.value)}
-          placeholder="Search the docs — ask in plain language…"
-          aria-label="Search docs"
+          placeholder="Search docs and artifacts — ask in plain language…"
+          aria-label="Search docs and artifacts"
           leftSection={<span aria-hidden>🔍</span>}
           rightSection={
             state.kind === 'searching' ? (
@@ -97,7 +97,7 @@ export function SearchPanel() {
 
       {state.kind === 'idle' ? (
         <Text c="dimmed" fz="sm" ta="center" mt="lg">
-          Search across every doc in your org — authored and git-synced.
+          Search across every doc and shared artifact in your org.
         </Text>
       ) : (
         <SearchResults
@@ -237,9 +237,11 @@ function ResultCard({
   terms: string[]
   onOpen: (docId: string, anchor?: string) => void
 }) {
+  const nav = useNavigate()
   const [expanded, setExpanded] = useState(false)
   const shown = expanded ? group.sections : group.sections.slice(0, 2)
   const extra = group.sections.length - shown.length
+  const isArtifact = group.kind === 'artifact'
 
   return (
     <div
@@ -252,7 +254,7 @@ function ResultCard({
     >
       <button
         type="button"
-        onClick={() => onOpen(group.docId)}
+        onClick={() => (isArtifact ? nav(artifactPath(group.docId)) : onOpen(group.docId))}
         style={{
           background: 'transparent',
           border: 'none',
@@ -267,12 +269,17 @@ function ResultCard({
       >
         {group.title}
       </button>
+      {isArtifact && (
+        <Badge size="sm" variant="light" ml={8}>
+          Artifact
+        </Badge>
+      )}
       <div style={{ fontSize: 12, color: 'var(--text-dim)', marginTop: 2 }}>{group.slug}</div>
 
       <Stack gap={8} mt={8}>
         {shown.map((s) => (
           <div key={s.chunkIdx} style={{ borderTop: '1px solid var(--border)', paddingTop: 8 }}>
-            {s.headings.length > 0 && (
+            {!isArtifact && s.headings.length > 0 && (
               <div style={{ fontSize: 11, color: 'var(--text-dim)', marginBottom: 2 }}>
                 {s.headings.join(' › ')}
               </div>
@@ -280,20 +287,22 @@ function ResultCard({
             <div style={{ fontSize: 13, color: 'var(--text-muted)', lineHeight: 1.45 }}>
               <Highlighted text={s.snippet} terms={terms} />
             </div>
-            <button
-              type="button"
-              onClick={() => onOpen(group.docId, s.anchor || undefined)}
-              style={{
-                background: 'transparent',
-                border: 'none',
-                padding: '4px 0 0',
-                cursor: 'pointer',
-                color: 'var(--accent)',
-                fontSize: 12
-              }}
-            >
-              Open at this section ›
-            </button>
+            {!isArtifact && (
+              <button
+                type="button"
+                onClick={() => onOpen(group.docId, s.anchor || undefined)}
+                style={{
+                  background: 'transparent',
+                  border: 'none',
+                  padding: '4px 0 0',
+                  cursor: 'pointer',
+                  color: 'var(--accent)',
+                  fontSize: 12
+                }}
+              >
+                Open at this section ›
+              </button>
+            )}
           </div>
         ))}
       </Stack>

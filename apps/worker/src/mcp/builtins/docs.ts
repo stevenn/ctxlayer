@@ -1,9 +1,11 @@
-import { McpSearchResult } from '@ctxlayer/shared'
+import { type McpSearchHit, McpSearchResult } from '@ctxlayer/shared'
+import { artifactUrl } from '../../artifacts/publish'
 import { resolveUserScope } from '../../db/queries/doc-tags'
 import { getDocByIdOrSlug } from '../../db/queries/docs'
 import { SEARCH_K_DEFAULT, availableScopeFor, effectiveScope, searchDocs } from '../../rag/search'
 import { BUILTIN_INPUT_SHAPES } from '../builtin-schemas'
 import { docMarkdown } from '../doc-markdown'
+import { sanitizeUntrustedStructured } from '../provenance'
 import { errText } from '../tool-result'
 import { defineBuiltin, jsonResult } from './types'
 
@@ -21,7 +23,7 @@ export const getDoc = defineBuiltin({
   }
 })
 
-/** `search_docs` — hybrid retrieval over the doc library. */
+/** `search_docs` — hybrid retrieval over the doc library and shared artifacts. */
 export const searchDocsTool = defineBuiltin({
   name: 'search_docs',
   inputShape: BUILTIN_INPUT_SHAPES.search_docs,
@@ -35,12 +37,20 @@ export const searchDocsTool = defineBuiltin({
     const userScope = await resolveUserScope(env, userId)
     const effective = effectiveScope(scope, userScope)
     const available = await availableScopeFor(env, userScope)
-    const { hits: matches } = await searchDocs(env, {
+    const { hits } = await searchDocs(env, {
       query,
       k: k ?? SEARCH_K_DEFAULT,
       effective,
       available
     })
+
+    // Artifacts are pages that anyone may publish, so like `get_artifact` their
+    // text is cleaned before it reaches the model.
+    const matches = hits.map((hit): McpSearchHit =>
+      hit.kind === 'artifact'
+        ? (sanitizeUntrustedStructured({ ...hit, url: artifactUrl(env, hit.docId) }) as McpSearchHit)
+        : hit
+    )
 
     // Typed against the shared MCP contract (see `McpSearchResult`).
     const body: McpSearchResult = { matches }

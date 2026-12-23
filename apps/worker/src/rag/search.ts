@@ -38,8 +38,10 @@ import {
 } from './query-understanding'
 import { resolveUserScope } from '../db/queries/doc-tags'
 import { gitDocIdsAmong, listDocRefs } from '../db/queries/docs'
+import { searchableArtifacts } from '../db/queries/artifacts'
 import { listTeams } from '../db/queries/teams'
 import { listProducts } from '../db/queries/products'
+import { artifactHostUrl } from '../util/artifact-host'
 import { errMessage } from '../util/errors'
 
 export const SEARCH_K_DEFAULT = 8
@@ -71,7 +73,10 @@ const SNIPPET_MAX = 400
 
 /** A single matching chunk, scope-filtered and ready to return. */
 export interface SearchHit {
+  /** The artifact id when `kind` is 'artifact'. */
   docId: string
+  /** Absent for a doc. */
+  kind?: 'artifact'
   chunkIdx: number
   title: string
   headings: string[]
@@ -237,9 +242,13 @@ export async function retrieveCandidates(
   const merged = [...map.values()]
   // Git-synced docs are always searchable regardless of their team/product
   // tag (the tag organizes, it doesn't gate search).
-  const gitDocIds = await gitDocIdsAmong(env, [...new Set(merged.map((c) => c.metadata.docId))])
+  const [gitDocIds, live] = await Promise.all([
+    gitDocIdsAmong(env, [...new Set(merged.map((c) => c.metadata.docId))]),
+    liveArtifactMatches(env, merged)
+  ])
 
   return merged
+    .filter((c) => !isArtifact(c.metadata) || live.has(c))
     .filter((c) => gitDocIds.has(c.metadata.docId) || passesScope(c.metadata, opts.effective))
     .filter((c) => c.dense >= CANDIDATE_FLOOR || c.lex >= LEXICAL_FLOOR)
     .sort((a, b) => Math.max(b.dense, b.lex) - Math.max(a.dense, a.lex))
@@ -247,10 +256,32 @@ export async function retrieveCandidates(
     .map((c) => ({ metadata: c.metadata, denseScore: c.dense }))
 }
 
+const isArtifact = (m: ChunkMetadata) => m.kind === 'artifact'
+
+/**
+ * The artifact matches that may be shown. Unlike docs, artifacts are not
+ * open-read, and the index runs behind: a page may have been unshared, or its
+ * text replaced, since these vectors were written. So each match must belong to
+ * the version now published to the organization. Hits are returned to agents
+ * without a further lookup, which makes this the access check.
+ */
+async function liveArtifactMatches(
+  env: Env,
+  merged: MergedCandidate[]
+): Promise<Set<MergedCandidate>> {
+  const matches = merged.filter((c) => isArtifact(c.metadata))
+  if (matches.length === 0 || !artifactHostUrl(env)) return new Set()
+  const refs = await searchableArtifacts(env, [...new Set(matches.map((c) => c.metadata.docId))])
+  return new Set(
+    matches.filter((c) => refs.get(c.metadata.docId)?.current_rev_id === c.metadata.revisionId)
+  )
+}
+
 /** Candidate → SearchHit, attaching the matched-span snippet. */
 function toHit(c: Candidate, rerankScore: number | undefined, terms: string[]): SearchHit {
   return {
     docId: c.metadata.docId,
+    ...(isArtifact(c.metadata) ? { kind: 'artifact' as const } : {}),
     chunkIdx: c.metadata.chunkIdx,
     title: c.metadata.title,
     headings: c.metadata.headings,
@@ -398,10 +429,17 @@ async function groupByDoc(env: Env, hits: SearchHit[]): Promise<SearchDocGroup[]
   }
 
   const ids = [...byDoc.keys()]
+  const artifactIds = new Set(hits.filter((h) => h.kind === 'artifact').map((h) => h.docId))
   // One IN-query for the slug+title link fields — not the 5-join
   // getDocById row per result doc.
-  const refs = await listDocRefs(env, ids)
-  const refById = new Map(refs.map((r) => [r.id, r]))
+  const [docRefs, artifactRefs] = await Promise.all([
+    listDocRefs(
+      env,
+      ids.filter((id) => !artifactIds.has(id))
+    ),
+    searchableArtifacts(env, [...artifactIds])
+  ])
+  const refById = new Map([...docRefs, ...artifactRefs.values()].map((r) => [r.id, r]))
 
   const groups: SearchDocGroup[] = []
   ids.forEach((id) => {
@@ -419,6 +457,7 @@ async function groupByDoc(env: Env, hits: SearchHit[]): Promise<SearchDocGroup[]
       }))
     groups.push({
       docId: id,
+      ...(artifactIds.has(id) ? { kind: 'artifact' as const } : {}),
       slug: row.slug,
       title: row.title,
       topScore: sections[0] ? (sections[0].rerankScore ?? sections[0].score) : 0,
