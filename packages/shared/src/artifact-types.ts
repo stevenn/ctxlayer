@@ -44,10 +44,6 @@ export type ArtifactLevel = z.infer<typeof ArtifactLevel>
 export const ArtifactGrantLevel = z.enum(['view', 'comment', 'edit'])
 export type ArtifactGrantLevel = z.infer<typeof ArtifactGrantLevel>
 
-/** The ones that can be given now. 'comment' joins them when comments exist. */
-export const GivableArtifactLevel = z.enum(['view', 'edit'])
-export type GivableArtifactLevel = z.infer<typeof GivableArtifactLevel>
-
 export const ArtifactSummary = z.object({
   id: z.string(),
   slug: z.string(),
@@ -63,6 +59,9 @@ export const ArtifactSummary = z.object({
   level: ArtifactLevel,
   // People and teams it is shared with by name. For its owner and admins only.
   grantCount: z.number().nullish(),
+  // Open threads, and comments that are new to the caller. Null when they may not
+  // read comments, and for an admin on a page that is not shared with them.
+  comments: z.object({ open: z.number(), new: z.number() }).nullish(),
   // Same as level 'owner'. For app bundles loaded before `level` existed.
   canWrite: z.boolean()
 })
@@ -92,7 +91,7 @@ export const ArtifactGrant = z.object({
 })
 export type ArtifactGrant = z.infer<typeof ArtifactGrant>
 
-export const SetArtifactGrantRequest = z.object({ level: GivableArtifactLevel })
+export const SetArtifactGrantRequest = z.object({ level: ArtifactGrantLevel })
 export type SetArtifactGrantRequest = z.infer<typeof SetArtifactGrantRequest>
 
 export const TransferArtifactRequest = z.object({ userId: z.string().min(1) })

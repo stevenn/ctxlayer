@@ -17,6 +17,7 @@ export function ArtifactPill({
   artifact,
   previewRev,
   busy,
+  onComments,
   onPreview,
   onRestore,
   onShare,
@@ -26,6 +27,7 @@ export function ArtifactPill({
   /** An earlier version being looked at; null = the published one. */
   previewRev: string | null
   busy: boolean
+  onComments: () => void
   onPreview: (revisionId: string | null) => void
   onRestore: (revisionId: string) => void
   onShare: () => void
@@ -36,15 +38,21 @@ export function ArtifactPill({
   const publisher = publishedBy && publishedBy.id !== owner?.id ? publishedBy : null
   const isOwner = artifact.level === 'owner'
   const canEdit = isOwner || artifact.level === 'edit'
+  const canComment = canEdit || artifact.level === 'comment'
+  const fresh = artifact.comments?.new ?? 0
 
   // The overlay catches the click that closes the menu: clicks inside the iframe
   // never reach this document.
   return (
     <Menu position="top-end" width={250} withOverlay overlayProps={{ backgroundOpacity: 0 }}>
       <Menu.Target>
-        <UnstyledButton className="artifact-pill" aria-label="Hosted on ctxlayer: page details">
+        <UnstyledButton
+          className="artifact-pill"
+          aria-label={`Hosted on ctxlayer: page details${fresh > 0 ? `, ${newComments(fresh)}` : ''}`}
+        >
           <BrandMark size={14} />
           {busy ? 'Working…' : previewRev ? 'Earlier version' : 'Hosted on ctxlayer'}
+          {fresh > 0 && <span className="artifact-pill-new">{newComments(fresh)}</span>}
         </UnstyledButton>
       </Menu.Target>
       <Menu.Dropdown>
@@ -68,6 +76,9 @@ export function ArtifactPill({
             <Menu.Item onClick={() => onRestore(previewRev)}>Restore this version</Menu.Item>
             <Menu.Divider />
           </>
+        )}
+        {canComment && (
+          <Menu.Item onClick={onComments}>Comments{fresh > 0 ? ` (${fresh} new)` : ''}</Menu.Item>
         )}
         {isOwner && <Menu.Item onClick={onShare}>Share…</Menu.Item>}
         {canEdit && (
@@ -93,6 +104,8 @@ export function ArtifactPill({
     </Menu>
   )
 }
+
+const newComments = (n: number) => `${n} new comment${n === 1 ? '' : 's'}`
 
 function sharingLine(a: ArtifactDetail): string {
   if (a.visibility === 'org') return 'Shared with the organization.'

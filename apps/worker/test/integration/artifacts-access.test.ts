@@ -345,24 +345,39 @@ describe('share_artifact with people and teams', () => {
     expect(res.text).not.toContain('⟦ctxlayer⟧')
   })
 
-  it('offers only view and edit, and no transfer', () => {
+  it('offers view, comment and edit, and no transfer', () => {
     const def = SHARED_BUILTINS.find((t) => t.name === 'share_artifact')
     // biome-ignore lint/suspicious/noExplicitAny: the shape of a zod raw shape
     const shape = def?.inputShape as any
     expect(Object.keys(shape)).toEqual(['artifact', 'visibility', 'people', 'teams'])
-    for (const level of ['comment', 'owner']) {
-      expect(shape.people.safeParse([{ email: 'bob@ac.test', level }]).success).toBe(false)
-      expect(shape.teams.safeParse([{ team: 'team-one', level }]).success).toBe(false)
+    for (const level of ['view', 'comment', 'edit', 'none', 'owner']) {
+      const ok = level !== 'owner'
+      expect(shape.people.safeParse([{ email: 'bob@ac.test', level }]).success).toBe(ok)
+      expect(shape.teams.safeParse([{ team: 'team-one', level }]).success).toBe(ok)
     }
   })
 })
 
 describe('grants over REST', () => {
+  it('gives the comment level, to people and teams', async () => {
+    const id = await create()
+    await join('t1', 'carol')
+    expect((await grant(id, 'user', 'ac-bob', 'comment')).status).toBe(204)
+    expect((await share('alice', id, { teams: [{ team: 't1', level: 'comment' }] })).error).toBe(
+      true
+    )
+    await share('alice', id, { teams: [{ team: 'team-one', level: 'comment' }] })
+    expect(await levelOf('bob', id)).toEqual(both('comment'))
+    expect(await levelOf('carol', id)).toEqual(both('comment'))
+    // Neither a new version nor the earlier ones.
+    expect((await publish('bob', { artifact: id })).error).toBe(true)
+    expect((await rest('bob', 'GET', `/${id}/versions`)).status).toBe(403)
+  })
+
   it('refuses levels and people that cannot be given', async () => {
     const id = await create()
     await on.DB.prepare(`UPDATE users SET status = 'suspended' WHERE id = 'ac-carol'`).run()
     for (const [kind, to, level] of [
-      ['user', 'ac-bob', 'comment'],
       ['user', 'ac-bob', 'owner'],
       ['user', 'ac-alice', 'view'],
       ['user', 'ac-carol', 'view'],

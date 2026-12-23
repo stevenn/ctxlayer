@@ -277,6 +277,64 @@ a:hover {
 .artifact-pill[aria-expanded="true"] {
   opacity: 1;
 }
+.artifact-pill-new {
+  padding: 0 6px;
+  border-radius: 999px;
+  background: var(--accent);
+  color: white;
+}
+.artifact-comments {
+  --width: 360px;
+  position: fixed;
+  inset: 0 0 0 auto;
+  width: var(--width);
+  display: flex;
+  flex-direction: column;
+  border-left: 1px solid var(--border);
+  background: var(--bg-surface);
+  color: var(--text);
+}
+.artifact-comments-head {
+  border-bottom: 1px solid var(--border);
+}
+.artifact-comments-body {
+  flex: 1;
+  overflow-y: auto;
+}
+.artifact-threads {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.artifact-thread {
+  padding: 12px 0;
+  border-top: 1px solid var(--border);
+}
+.artifact-reply {
+  padding-left: 12px;
+  border-left: 2px solid var(--border);
+}
+.artifact-comment-text {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.artifact-stage.with-comments > iframe {
+  width: calc(100% - 360px);
+}
+.artifact-stage.with-comments > .artifact-pill {
+  right: 372px;
+}
+@media (max-width: 720px) {
+  .artifact-comments {
+    --width: 100%;
+  }
+  .artifact-stage.with-comments > iframe {
+    width: 100%;
+  }
+  .artifact-stage.with-comments > .artifact-pill {
+    display: none;
+  }
+}
 .artifact-error {
   position: fixed;
   top: 12px;

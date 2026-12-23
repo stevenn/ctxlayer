@@ -7,7 +7,7 @@ import {
   SetArtifactGrantRequest,
   TransferArtifactRequest,
   UpdateArtifactRequest,
-  type GivableArtifactLevel
+  type ArtifactGrantLevel
 } from '@ctxlayer/shared'
 import { z } from 'zod'
 import { request } from './core'
@@ -49,7 +49,7 @@ export function setArtifactGrant(
   id: string,
   kind: ArtifactGrant['kind'],
   granteeId: string,
-  level: GivableArtifactLevel
+  level: ArtifactGrantLevel
 ): Promise<void> {
   return request(grantPath(id, kind, granteeId), () => undefined, {
     method: 'PUT',

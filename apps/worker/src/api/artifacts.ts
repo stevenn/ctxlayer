@@ -4,9 +4,10 @@
  * title, description or tags: those come from the publishing agent only. Gates live in
  * artifacts/artifact-access.ts. The HTML itself is never served from here: it
  * is untrusted script and this is the app host (see artifacts/view-route.ts).
+ * Comments are in artifact-comments.ts, behind the same middleware.
  */
 
-import { Hono, type Context } from 'hono'
+import { Hono } from 'hono'
 import {
   RestoreRequest,
   SetArtifactGrantRequest,
@@ -14,7 +15,6 @@ import {
   UpdateArtifactRequest,
   type ArtifactDetail,
   type ArtifactGrant,
-  type ArtifactLevel,
   type ArtifactRevisionSummary,
   type ArtifactSummary,
   type ArtifactViewUrl,
@@ -24,11 +24,13 @@ import type { Env } from '../env'
 import { requireUser, type AuthedVariables } from '../auth/middleware'
 import { requireCsrf } from '../auth/csrf'
 import { auditFromCtx } from '../audit/log'
-import { artifactLevel, atLeast } from '../artifacts/artifact-access'
+import { atLeast } from '../artifacts/artifact-access'
 import { listReadableArtifacts, type ReadableArtifact } from '../artifacts/artifact-lookup'
+import { commentCounts } from '../artifacts/comments'
 import { queueArtifactIndexing } from '../artifacts/search-index'
 import { changeArtifactSharing } from '../artifacts/sharing'
 import { signViewToken } from '../artifacts/view-token'
+import type { CommentCounts } from '../db/queries/artifact-comments'
 import {
   listArtifactGrants,
   transferArtifact,
@@ -36,7 +38,6 @@ import {
   type GranteeKind
 } from '../db/queries/artifact-grants'
 import {
-  getArtifactById,
   hasStoredArtifactRevision,
   listArtifactRevisions,
   parseArtifactTags,
@@ -46,9 +47,9 @@ import {
 import { getTeamById } from '../db/queries/teams'
 import { findById } from '../db/queries/users'
 import { artifactHostUrl } from '../util/artifact-host'
+import { artifactCommentsRoute } from './artifact-comments'
+import { inApp, loadArtifact, type ArtifactCtx } from './artifact-request'
 import { notFound, parseJsonBody } from './respond'
-
-type ArtifactCtx = Context<{ Bindings: Env; Variables: AuthedVariables }>
 
 export const artifactsRoute = new Hono<{ Bindings: Env; Variables: AuthedVariables }>()
 artifactsRoute.use('*', requireUser)
@@ -58,17 +59,21 @@ artifactsRoute.use('*', async (c, next) => {
   if (!artifactHostUrl(c.env)) return notFound(c)
   await next()
 })
+artifactsRoute.route('/', artifactCommentsRoute)
 
 artifactsRoute.get('/', async (c) => {
   const { userId, role } = c.get('user')
-  return c.json((await listReadableArtifacts(c.env, userId, role)).map(toSummary))
+  const rows = await listReadableArtifacts(c.env, userId, role)
+  const countsOf = await commentCounts(c.env, userId, rows)
+  return c.json(rows.map((row) => toSummary(row, countsOf(row.id))))
 })
 
 artifactsRoute.get('/:id', async (c) => {
-  const row = await load(c, 'view')
+  const row = await loadArtifact(c, 'view')
   if (row instanceof Response) return row
+  const countsOf = await commentCounts(c.env, c.get('user').userId, [row])
   const body: ArtifactDetail = {
-    ...toSummary(row),
+    ...toSummary(row, countsOf(row.id)),
     currentRevId: row.current_rev_id,
     publishedBy: person(row.published_by, row.published_by_email, row.published_by_name),
     byteSize: row.byte_size
@@ -78,7 +83,7 @@ artifactsRoute.get('/:id', async (c) => {
 
 // Visibility only.
 artifactsRoute.patch('/:id', async (c) => {
-  const row = await load(c, 'owner')
+  const row = await loadArtifact(c, 'owner')
   if (row instanceof Response) return row
   const parsed = await parseJsonBody(c, UpdateArtifactRequest)
   if (!parsed.ok) return parsed.res
@@ -88,13 +93,13 @@ artifactsRoute.patch('/:id', async (c) => {
 })
 
 artifactsRoute.get('/:id/grants', async (c) => {
-  const row = await load(c, 'owner')
+  const row = await loadArtifact(c, 'owner')
   if (row instanceof Response) return row
   return c.json((await listArtifactGrants(c.env, row.id)) satisfies ArtifactGrant[])
 })
 
 artifactsRoute.put('/:id/grants/:kind/:granteeId', async (c) => {
-  const row = await load(c, 'owner')
+  const row = await loadArtifact(c, 'owner')
   if (row instanceof Response) return row
   const grantee = granteeFrom(c)
   if (!grantee) return notFound(c)
@@ -112,7 +117,7 @@ artifactsRoute.put('/:id/grants/:kind/:granteeId', async (c) => {
 })
 
 artifactsRoute.delete('/:id/grants/:kind/:granteeId', async (c) => {
-  const row = await load(c, 'owner')
+  const row = await loadArtifact(c, 'owner')
   if (row instanceof Response) return row
   const grantee = granteeFrom(c)
   if (!grantee) return notFound(c)
@@ -123,7 +128,7 @@ artifactsRoute.delete('/:id/grants/:kind/:granteeId', async (c) => {
 
 // In the app only. No tool does this, because the previous owner cannot undo it.
 artifactsRoute.post('/:id/transfer', async (c) => {
-  const row = await load(c, 'owner')
+  const row = await loadArtifact(c, 'owner')
   if (row instanceof Response) return row
   const parsed = await parseJsonBody(c, TransferArtifactRequest)
   if (!parsed.ok) return parsed.res
@@ -138,7 +143,7 @@ artifactsRoute.post('/:id/transfer', async (c) => {
 })
 
 artifactsRoute.delete('/:id', async (c) => {
-  const row = await load(c, 'owner')
+  const row = await loadArtifact(c, 'owner')
   if (row instanceof Response) return row
   await softDeleteArtifact(c.env, row.id)
   await queueArtifactIndexing(c.env, row.id)
@@ -150,7 +155,7 @@ artifactsRoute.delete('/:id', async (c) => {
 // those who may edit only: a reader gets what is published now, not text the
 // author has since removed.
 artifactsRoute.get('/:id/view-url', async (c) => {
-  const row = await load(c, 'view')
+  const row = await loadArtifact(c, 'view')
   if (row instanceof Response) return row
   const revisionId = c.req.query('rev') ?? row.current_rev_id
   if (revisionId !== row.current_rev_id) {
@@ -172,7 +177,7 @@ artifactsRoute.get('/:id/view-url', async (c) => {
 })
 
 artifactsRoute.get('/:id/versions', async (c) => {
-  const row = await load(c, 'edit')
+  const row = await loadArtifact(c, 'edit')
   if (row instanceof Response) return row
   const revisions = await listArtifactRevisions(c.env, row.id)
   const body: ArtifactRevisionSummary[] = revisions.map((r) => ({
@@ -187,7 +192,7 @@ artifactsRoute.get('/:id/versions', async (c) => {
 
 // Versions are immutable, so reverting moves the pointer; nothing is copied.
 artifactsRoute.post('/:id/revert', async (c) => {
-  const row = await load(c, 'edit')
+  const row = await loadArtifact(c, 'edit')
   if (row instanceof Response) return row
   const parsed = await parseJsonBody(c, RestoreRequest)
   if (!parsed.ok) return parsed.res
@@ -203,20 +208,6 @@ artifactsRoute.post('/:id/revert', async (c) => {
 
 // ----- helpers ------------------------------------------------------------
 
-/**
- * The artifact, for a caller with at least this level. Without any level the
- * answer is the 404 of a missing one; with a lower one it is 403.
- */
-async function load(c: ArtifactCtx, needed: ArtifactLevel): Promise<ReadableArtifact | Response> {
-  const { userId, role } = c.get('user')
-  const row = await getArtifactById(c.env, c.req.param('id') ?? '', userId)
-  const level = row && artifactLevel(row, userId, role)
-  if (!row || !level) return notFound(c)
-  return atLeast(level, needed) ? { ...row, level } : c.json({ error: 'forbidden' }, 403)
-}
-
-const inApp = (c: ArtifactCtx) => ({ actorId: c.get('user').userId, via: 'app' as const })
-
 function granteeFrom(c: ArtifactCtx): { kind: GranteeKind; id: string } | null {
   const kind = c.req.param('kind')
   const id = c.req.param('granteeId')
@@ -227,7 +218,7 @@ async function isActiveUser(env: Env, id: string): Promise<boolean> {
   return (await findById(env, id))?.status === 'active'
 }
 
-function toSummary(row: ReadableArtifact): ArtifactSummary {
+function toSummary(row: ReadableArtifact, comments: CommentCounts | null): ArtifactSummary {
   const isOwner = row.level === 'owner'
   return {
     id: row.id,
@@ -241,6 +232,7 @@ function toSummary(row: ReadableArtifact): ArtifactSummary {
     createdBy: person(row.created_by, row.created_by_email, row.created_by_name),
     level: row.level,
     grantCount: isOwner ? row.grant_count : null,
+    comments,
     canWrite: isOwner
   }
 }

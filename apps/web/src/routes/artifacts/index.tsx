@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
-import { Checkbox, Group, Select, Text, TextInput } from '@mantine/core'
+import { Badge, Checkbox, Group, Select, Text, TextInput } from '@mantine/core'
 import { artifactPath, type ArtifactSummary } from '@ctxlayer/shared'
 import { ListPageShell } from '../../components/list-page-shell'
 import { clickableRow } from '../../lib/a11y'
@@ -117,7 +117,14 @@ export function ArtifactsHome() {
             {filtered.map((a) => (
               <tr key={a.id} {...clickableRow(() => nav(artifactPath(a.id)))}>
                 <td>
-                  <div style={{ fontWeight: 500 }}>{a.title}</div>
+                  <Group gap={6}>
+                    <span style={{ fontWeight: 500 }}>{a.title}</span>
+                    {!!a.comments?.new && (
+                      <Badge size="xs" variant="light">
+                        {a.comments.new} new comment{a.comments.new === 1 ? '' : 's'}
+                      </Badge>
+                    )}
+                  </Group>
                   <Text fz="xs" c="dimmed" lineClamp={1}>
                     {a.description}
                   </Text>

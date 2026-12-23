@@ -5,7 +5,7 @@
  *
  *   owner    share, transfer, delete      its owner; an admin, in the app
  *   edit     publish and restore versions by grant
- *   comment  (not offered yet)            by grant
+ *   comment  read and write comments      by grant
  *   view     open the current version     by grant, or visibility 'org'
  *
  * Agents and upload links always pass the role 'user', so an admin's agent has

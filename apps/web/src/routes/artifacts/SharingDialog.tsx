@@ -11,7 +11,7 @@ import {
   Stack,
   Text
 } from '@mantine/core'
-import type { ArtifactDetail, ArtifactGrant, GivableArtifactLevel } from '@ctxlayer/shared'
+import type { ArtifactDetail, ArtifactGrant, ArtifactGrantLevel } from '@ctxlayer/shared'
 import { PersonSearch } from '../../components/person-search'
 import {
   fetchArtifactGrants,
@@ -26,8 +26,9 @@ import { useBusyAction } from '../../lib/use-busy'
 import { useLoad } from '../../lib/use-load'
 import { explain } from './helpers'
 
-const LEVELS: { value: GivableArtifactLevel; label: string }[] = [
+const LEVELS: { value: ArtifactGrantLevel; label: string }[] = [
   { value: 'view', label: 'Can view' },
+  { value: 'comment', label: 'Can comment' },
   { value: 'edit', label: 'Can edit' }
 ]
 
@@ -66,7 +67,7 @@ export function SharingDialog({
       await Promise.all([reload(), onChanged()])
     }, label)
 
-  const give = (kind: ArtifactGrant['kind'], granteeId: string, level: GivableArtifactLevel) =>
+  const give = (kind: ArtifactGrant['kind'], granteeId: string, level: ArtifactGrantLevel) =>
     change('Share', () => setArtifactGrant(id, kind, granteeId, level))
 
   // Not `change`: the caller may no longer read the grants afterwards.
@@ -133,14 +134,14 @@ export function SharingDialog({
               >
                 <Select
                   size="xs"
-                  w={110}
+                  w={130}
                   aria-label={`Access for ${name}`}
                   data={LEVELS}
                   value={g.level}
                   allowDeselect={false}
                   disabled={busy}
                   onChange={(level) =>
-                    level && void give(g.kind, g.id, level as GivableArtifactLevel)
+                    level && void give(g.kind, g.id, level as ArtifactGrantLevel)
                   }
                 />
                 <ActionIcon
@@ -157,8 +158,8 @@ export function SharingDialog({
           })}
         </Stack>
         <Text fz="xs" c="dimmed">
-          People who can edit publish and restore versions. Only the owner shares or deletes the
-          page. Workspace admins can always open it.
+          People who can comment see all comments. People who can edit also publish and restore
+          versions. Only the owner shares or deletes the page. Workspace admins can always open it.
         </Text>
 
         <Divider />

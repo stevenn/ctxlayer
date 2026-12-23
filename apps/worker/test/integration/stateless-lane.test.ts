@@ -265,7 +265,9 @@ describe('discover + tools/list', () => {
         'publish_artifact',
         'share_artifact',
         'list_artifacts',
-        'get_artifact'
+        'get_artifact',
+        'list_artifact_comments',
+        'comment_on_artifact'
       ])
     )
     const res = await client.callTool({
@@ -289,9 +291,27 @@ describe('discover + tools/list', () => {
     expect(shared.content).toEqual(direct?.content)
     const refused = await client.callTool({
       name: 'share_artifact',
-      arguments: { ...args, people: [{ email: 'nobody@example.test', level: 'comment' }] }
+      arguments: { ...args, people: [{ email: 'nobody@example.test', level: 'owner' }] }
     })
     expect(refused.isError).toBe(true)
+
+    // Comments: posted over the wire, read the same way by both lanes.
+    const posted = await client.callTool({
+      name: 'comment_on_artifact',
+      arguments: { artifact: published.id, text: ' Looks good ' }
+    })
+    expect(JSON.parse(textOf(posted)[0]!)).toMatchObject({ status: 'posted' })
+    const tooLong = { artifact: published.id, text: 'x'.repeat(4001) }
+    expect(
+      (await client.callTool({ name: 'comment_on_artifact', arguments: tooLong })).isError
+    ).toBe(true)
+    const target = { artifact: published.id }
+    const listed = await client.callTool({ name: 'list_artifact_comments', arguments: target })
+    const listedDirect = await SHARED_BUILTINS.find(
+      (t) => t.name === 'list_artifact_comments'
+    )?.run(target, { env: withHost, user: ALICE })
+    expect(listed.content).toEqual(listedDirect?.content)
+    expect(listed.structuredContent).toMatchObject({ total: 1, threads: [{ text: 'Looks good' }] })
     await testEnv.DB.prepare('DELETE FROM artifacts').run()
   })
 
