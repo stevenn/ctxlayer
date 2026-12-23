@@ -144,6 +144,17 @@ export async function bumpSessionEpoch(env: Env, id: string): Promise<void> {
     .run()
 }
 
+/** Current session epoch of each ACTIVE user in `ids`; anyone else is absent. */
+export async function activeSessionEpochs(env: Env, ids: string[]): Promise<Map<string, number>> {
+  const res = await env.DB.prepare(
+    `SELECT id, session_epoch FROM users
+     WHERE status = 'active' AND id IN (SELECT value FROM json_each(?1))`
+  )
+    .bind(JSON.stringify(ids))
+    .all<{ id: string; session_epoch: number }>()
+  return new Map(res.results.map((r) => [r.id, r.session_epoch]))
+}
+
 export async function bumpLastSeen(env: Env, id: string): Promise<void> {
   const now = Math.floor(Date.now() / 1000)
   await env.DB.prepare(`UPDATE users SET last_seen_at = ?1 WHERE id = ?2`).bind(now, id).run()

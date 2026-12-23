@@ -10,9 +10,10 @@
  *
  * Lifecycle:
  *   - Parent worker authenticates the upgrade (session cookie +
- *     canEditDoc / open-read), then forwards to this DO. The DO never
- *     re-checks auth on subsequent messages because it never *applies*
- *     write messages from sockets that came in tagged read-only.
+ *     canEditDoc / open-read), then forwards to this DO. Edit rights are
+ *     fixed at that point: writes from sockets tagged read-only are never
+ *     applied. The session is re-checked while the socket is open, so
+ *     sign-out and suspend close it (`closeEndedSessions`).
  *   - With WS Hibernation, the JS instance can be evicted between
  *     events while sockets stay open. On the next message we
  *     reconstruct, lazy-load the Y.Doc from R2, and then send a
@@ -34,6 +35,7 @@ import * as encoding from 'lib0/encoding'
 import * as decoding from 'lib0/decoding'
 import type { Env } from '../env'
 import { isDocLocked } from '../db/queries/docs'
+import { activeSessionEpochs } from '../db/queries/users'
 import { markGitDocLocallyEdited } from '../db/queries/git-sources'
 import {
   readYjsSnapshot,
@@ -48,6 +50,13 @@ import { yDocToBlocks } from './yjs-blocks'
 // the D1 read across rapid Yjs frames, short enough that a lock applied
 // by an admin propagates in a few seconds.
 const LOCK_CACHE_TTL_MS = 5_000
+
+// How long to trust the last session check for. Same trade-off as the lock
+// cache: at most one D1 read per window for the whole room.
+const SESSION_CHECK_TTL_MS = 5_000
+
+// Application close code: the session behind this socket has ended.
+const CLOSE_SESSION_ENDED = 4401
 
 // Debounce for the DO-triggered reindex (B2 / DO-owns-current-content):
 // a materialised write lands per edit-drain, and embedding every burst
@@ -66,7 +75,10 @@ const LOAD_ORIGIN = Symbol('doc-room-do.load')
 
 interface SocketAttachment {
   userId: string
+  epoch: number
   canEdit: boolean
+  /** Set once closed by the session check; frames still in flight are dropped. */
+  ended?: boolean
 }
 
 export class DocRoomDO extends DurableObject<Env> {
@@ -102,6 +114,9 @@ export class DocRoomDO extends DurableObject<Env> {
   private lockCacheUntil = 0
   private isLockedCached = false
 
+  private sessionCheckUntil = 0
+  private sessionCheck: Promise<void> | null = null
+
   override async fetch(req: Request): Promise<Response> {
     const url = new URL(req.url)
     // Internal control plane — only worker code holding the DO binding can
@@ -120,14 +135,15 @@ export class DocRoomDO extends DurableObject<Env> {
     if (!docId) return new Response('missing docId', { status: 400 })
     const userId = req.headers.get('x-ctx-user-id') ?? ''
     const canEdit = req.headers.get('x-ctx-can-edit') === '1'
-    if (!userId) return new Response('missing user', { status: 401 })
+    const epoch = Number(req.headers.get('x-ctx-session-epoch') ?? Number.NaN)
+    if (!userId || !Number.isInteger(epoch)) return new Response('missing user', { status: 401 })
 
     await this.ctx.storage.put('docId', docId)
     this.docId = docId
 
     const pair = new WebSocketPair()
     const [client, server] = [pair[0], pair[1]]
-    server.serializeAttachment({ userId, canEdit } satisfies SocketAttachment)
+    server.serializeAttachment({ userId, epoch, canEdit } satisfies SocketAttachment)
     this.ctx.acceptWebSocket(server)
 
     return new Response(null, { status: 101, webSocket: client })
@@ -135,11 +151,15 @@ export class DocRoomDO extends DurableObject<Env> {
 
   override async webSocketMessage(ws: WebSocket, data: ArrayBuffer | string): Promise<void> {
     if (typeof data === 'string') return // y-websocket is binary only
+    // Before anything is applied or broadcast: every broadcast of content
+    // starts from a message, so checking here covers receivers too.
+    await this.closeEndedSessions()
+    const attachment = (ws.deserializeAttachment() ?? {}) as Partial<SocketAttachment>
+    if (attachment.ended) return
     await this.ensureLoaded()
     const buf = new Uint8Array(data)
     const decoder = decoding.createDecoder(buf)
     const messageType = decoding.readVarUint(decoder)
-    const attachment = (ws.deserializeAttachment() ?? {}) as Partial<SocketAttachment>
     const canEdit = attachment.canEdit === true
 
     switch (messageType) {
@@ -262,6 +282,45 @@ export class DocRoomDO extends DurableObject<Env> {
     }
     this.lockCacheUntil = now + LOCK_CACHE_TTL_MS
     return this.isLockedCached
+  }
+
+  /**
+   * Close every socket whose session has ended since it connected: signed
+   * out (epoch moved on), suspended or deleted. Messages that arrive during
+   * a check wait for the same check.
+   */
+  private async closeEndedSessions(): Promise<void> {
+    if (Date.now() < this.sessionCheckUntil) return
+    this.sessionCheck ??= this.checkSessions().finally(() => {
+      this.sessionCheck = null
+    })
+    await this.sessionCheck
+  }
+
+  private async checkSessions(): Promise<void> {
+    const open = this.ctx
+      .getWebSockets()
+      .map((ws) => ({ ws, attachment: ws.deserializeAttachment() as SocketAttachment | null }))
+    const userIds = [...new Set(open.flatMap((s) => s.attachment?.userId ?? []))]
+    let epochs: Map<string, number>
+    try {
+      epochs = await activeSessionEpochs(this.env, userIds)
+    } catch (err) {
+      // Like the lock check: a D1 error must not cost live editors their
+      // work. The window is not extended, so the next message retries.
+      console.error('doc-room-do: session check failed', err)
+      return
+    }
+    for (const { ws, attachment } of open) {
+      if (attachment && epochs.get(attachment.userId) === attachment.epoch) continue
+      ws.serializeAttachment({ ...attachment, ended: true })
+      try {
+        ws.close(CLOSE_SESSION_ENDED, 'session-ended')
+      } catch {
+        // already closing
+      }
+    }
+    this.sessionCheckUntil = Date.now() + SESSION_CHECK_TTL_MS
   }
 
   /**
