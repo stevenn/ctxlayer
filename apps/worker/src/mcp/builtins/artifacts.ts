@@ -1,5 +1,6 @@
 import { artifactIdFrom, ARTIFACT_MAX_BYTES, clampTags, type DocTags } from '@ctxlayer/shared'
 import { canReadArtifact } from '../../artifacts/artifact-access'
+import { localFilesWarning } from '../../artifacts/local-files'
 import { pageText } from '../../artifacts/page-text'
 import {
   artifactUrl,
@@ -106,7 +107,10 @@ export const publishArtifact = defineBuiltin({
 
     const visibility = row?.visibility ?? 'private'
     const common = { id, url: artifactUrl(env, id), visibility, audience: audience(visibility) }
-    if (bytes) return jsonResult({ status: 'published', ...common, note: SHOW_URL_NOTE })
+    if (bytes) {
+      const warning = await localFilesWarning(bytes)
+      return jsonResult({ status: 'published', ...common, ...warning, note: SHOW_URL_NOTE })
+    }
 
     const { token } = await signUploadToken(
       { userId, artifactId: id, revisionId: newId() },
@@ -119,7 +123,8 @@ export const publishArtifact = defineBuiltin({
       upload_url: uploadUrl,
       upload_command: `curl -sS -T <file.html> '${uploadUrl}'`,
       note:
-        'Not published yet. Upload the HTML file with upload_command; its reply says "published". ' +
+        'Not published yet. Upload the HTML file with upload_command; its reply says "published", ' +
+        'and lists `missing_files` if the page needs files that are not in it. ' +
         'Then show the user `url` in your reply: in full, on its own line. ' +
         `The link works once, for ${UPLOAD_TOKEN_TTL_SECONDS / 60} minutes, up to ` +
         `${ARTIFACT_MAX_BYTES / 1024 / 1024} MB. Never show the upload link.`
