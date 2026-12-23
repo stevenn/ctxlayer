@@ -108,7 +108,7 @@ export const BUILTIN_TOOLS: BuiltinTool[] = [
     name: 'publish_artifact',
     title: 'Publish artifact',
     description:
-      "Publishes a self-contained HTML page (report, dashboard, explainer, prototype) on this organization's own artifact host and returns its permanent address. Use when the user wants a page published, hosted or shared INSIDE the organization. A new artifact is private to the user; call `share_artifact` only if they asked to share it. With a shell, omit `html`: the result has a one-time upload command for the file. To update a page, pass `artifact`; the new version is live at once, for everyone it is shared with. Pages may load scripts from cdnjs, jsDelivr, unpkg, Tailwind and jQuery CDNs; other network requests, external images, localStorage and cookies do not work, so inline data and images."
+      "Publishes a self-contained HTML page (report, dashboard, explainer, prototype) on this organization's own artifact host and returns its permanent address. Use when the user wants a page published, hosted or shared INSIDE the organization. A new artifact is private to the user; call `share_artifact` only if they asked to share it. With a shell, omit `html`: the result has a one-time upload command for the file. To update a page, pass `artifact`; the new version is live at once, for everyone it is shared with. Pages may load scripts from cdnjs, jsDelivr, unpkg, Tailwind and jQuery CDNs; other network requests, external images, localStorage, cookies and claude.ai storage do not work, so inline data and images, and keep what people fill in with shared data (`window.ctxlayer.data`)."
   },
   {
     name: 'share_artifact',

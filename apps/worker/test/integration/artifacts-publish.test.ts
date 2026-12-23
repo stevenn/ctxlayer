@@ -2,6 +2,7 @@ import { createExecutionContext, env } from 'cloudflare:test'
 import { beforeEach, describe, expect, it } from 'vitest'
 import { app } from '../../src/app'
 import { findLocalFiles } from '../../src/artifacts/local-files'
+import { findStorageUse } from '../../src/artifacts/storage-use'
 import { SHOW_URL_NOTE } from '../../src/artifacts/publish'
 import { signUploadToken } from '../../src/artifacts/upload-token'
 import { signViewToken } from '../../src/artifacts/view-token'
@@ -337,5 +338,43 @@ describe('local files a page refers to', () => {
     const { data } = await publish({ html })
     expect(data.missing_files).toHaveLength(20)
     expect(data.warning).toContain('30 local file')
+  })
+})
+
+describe('storage that does not work here', () => {
+  const find = (html: string) => findStorageUse(new TextEncoder().encode(html))
+
+  it('is found in the scripts of a page', async () => {
+    expect(
+      await find(`<script>try { localStorage.setItem('a', 1) } catch {}</script>
+        <script type="module">sessionStorage.a; window.indexedDB.open('x'); document.cookie = 'a=1'
+        const db = await window.claude?.db</script>`)
+    ).toEqual(['localStorage', 'sessionStorage', 'indexedDB', 'document.cookie', 'window.claude'])
+    expect(await find('<script>self.claude.x; globalThis?.claude</script>')).toEqual([
+      'window.claude'
+    ])
+  })
+
+  it('is not found in text, data or links', async () => {
+    expect(
+      await find(`<p>localStorage and document.cookie</p><a href="https://claude.ai/x">x</a>
+        <script type="application/json">{"a":"localStorage"}</script>
+        <script>const mylocalStorages = 'https://claude.ai'; window.ctxlayer?.data</script>`)
+    ).toEqual([])
+  })
+
+  it('is reported by both ways of publishing, and the page still goes live', async () => {
+    const html = '<img src="logo.png"><script>localStorage.a = 1</script>'
+    const expected = {
+      status: 'published',
+      missing_files: ['logo.png'],
+      unsupported_storage: ['localStorage']
+    }
+    const inline = (await publish({ html })).data
+    expect(inline).toMatchObject(expected)
+    expect(inline.storage_warning).toContain('window.ctxlayer.data')
+    const link = (await publish()).data
+    expect(await (await put(link.upload_url, html)).json()).toMatchObject(expected)
+    expect((await publish({ html: '<p>ok</p>' })).data).not.toHaveProperty('unsupported_storage')
   })
 })
