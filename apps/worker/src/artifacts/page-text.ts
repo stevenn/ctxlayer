@@ -21,10 +21,14 @@ export async function pageText(html: Uint8Array): Promise<string> {
   const rewriter = new HTMLRewriter()
     .on('script,style,template', {
       element(el) {
+        try {
+          el.onEndTag(() => {
+            hidden--
+          })
+        } catch {
+          return // Self-closed, as `<style/>` inside an SVG: nothing to hide.
+        }
         hidden++
-        el.onEndTag(() => {
-          hidden--
-        })
       }
     })
     .on(BLOCKS, { element: newline })
