@@ -1,6 +1,7 @@
 import { createExecutionContext, env } from 'cloudflare:test'
 import { beforeEach, describe, expect, it } from 'vitest'
 import { app } from '../../src/app'
+import { findLocalFiles } from '../../src/artifacts/local-files'
 import { SHOW_URL_NOTE } from '../../src/artifacts/publish'
 import { signUploadToken } from '../../src/artifacts/upload-token'
 import { signViewToken } from '../../src/artifacts/view-token'
@@ -274,5 +275,69 @@ describe('list_artifacts and get_artifact', () => {
     expect((await tool('get_artifact', ALICE, { artifact: id, format: 'html' })).text).toBe(HTML)
     const link = await tool('get_artifact', ALICE, { artifact: id, format: 'download_url' })
     expect(await (await send(link.data.download_url)).text()).toContain(HTML)
+  })
+})
+
+describe('local files a page refers to', () => {
+  const find = (html: string) => findLocalFiles(new TextEncoder().encode(html))
+
+  it('finds what the browser would load from the project folder', async () => {
+    const files = await find(`
+      <link rel="stylesheet" href="style.css"><link rel="icon" href="/favicon.ico">
+      <style>@import 'theme.css'; body { background: url("img/bg.png") } i { cursor: url(c.cur) }</style>
+      <img src="images/logo.png"><img src="./images/logo.png" srcset="a.png 1x, b.png 2x">
+      <img src="file:///Users/x/y.png"><img src="C:\\pics\\z.jpg">
+      <video src="v.mp4" poster="p.jpg"></video><script src="app.js"></script>
+      <svg><image href="s.png"/><style/></svg>
+      <div style="background:url(&quot;d.png&quot;)"></div>`)
+    expect(files.sort()).toEqual(
+      [
+        './images/logo.png',
+        '/favicon.ico',
+        'C:\\pics\\z.jpg',
+        'a.png',
+        'app.js',
+        'b.png',
+        'c.cur',
+        'd.png',
+        'file:///Users/x/y.png',
+        'images/logo.png',
+        'img/bg.png',
+        'p.jpg',
+        's.png',
+        'style.css',
+        'theme.css',
+        'v.mp4'
+      ].sort()
+    )
+  })
+
+  it('accepts a complete page', async () => {
+    expect(
+      await find(`
+        <link rel="canonical" href="page.html"><link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter">
+        <style>a { background: url(data:image/png;base64,AA==) } b { fill: url(#grad) }</style>
+        <script src="https://cdn.jsdelivr.net/npm/x@1.0.0"></script><script>const s = '<img src="no.png">'</script>
+        <img src="data:image/png;base64,AA=="><img srcset="data:image/png;base64,AA== 1x"><img src="">
+        <svg><use href="#icon"/></svg><a href="other.html">x</a><img src="//cdn.example.com/x.png">`)
+    ).toEqual([])
+  })
+
+  it('is reported by both ways of publishing, and the page still goes live', async () => {
+    const inline = (await publish({ html: '<img src="logo.png">' })).data
+    expect(inline).toMatchObject({ status: 'published', missing_files: ['logo.png'] })
+    expect(inline.warning).toContain('1 local file')
+
+    const link = (await publish()).data
+    const res = await put(link.upload_url, '<img src="logo.png">')
+    expect(res.status).toBe(201)
+    expect(await res.json()).toMatchObject({ status: 'published', missing_files: ['logo.png'] })
+  })
+
+  it('lists at most 20', async () => {
+    const html = Array.from({ length: 30 }, (_, i) => `<img src="${i}.png">`).join('')
+    const { data } = await publish({ html })
+    expect(data.missing_files).toHaveLength(20)
+    expect(data.warning).toContain('30 local file')
   })
 })

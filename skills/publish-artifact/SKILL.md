@@ -15,10 +15,17 @@ Use these tools, not the client's built-in artifact publishing, when the page is
 
 One self-contained HTML file, up to 10 MB.
 
-- Put CSS, data and images in the file. Images go in as `data:` URIs or inline SVG.
+- Only this file is published. Images, CSS, scripts and data in a project folder do not go with it, so put them in the file. See "Embed local files" below.
 - Scripts may load from cdnjs.cloudflare.com, cdn.jsdelivr.net, unpkg.com, cdn.tailwindcss.com and code.jquery.com. Styles and fonts may also come from Google Fonts.
 - Every other request is blocked, `fetch` included. `localStorage` and cookies throw an error, so keep state in memory.
 - Leave out passwords, keys and personal data the audience should not see.
+
+## Embed local files
+
+- Raster images and fonts: `data:` URIs. Paste SVG as `<svg>` code. CSS goes in `<style>`, scripts in `<script>`, data in a variable in a script.
+- With a shell, use a short script that reads each file and writes the result to a separate copy for publishing. Never type base64 yourself, and leave the user's own files unchanged.
+- Base64 adds about a third. Shrink or compress large photos first, to stay under 10 MB.
+- Without a shell, use inline SVG or very small images only. Tell the user which images you left out.
 
 ## Publish it
 
@@ -30,9 +37,10 @@ Give a `title`, and a `description` that says what the page shows: colleagues se
 2. Call `publish_artifact` without `html`.
 3. Run the `upload_command` from the result, with your file's path in it.
 4. Continue only when the reply says `"status":"published"`. If the link has expired or was used, call `publish_artifact` again with `artifact` set to the `id` you got.
-5. Show the address.
+5. If the reply lists `missing_files`, the page refers to files that were not published. Embed them and publish again with `artifact` set to the `id`. Tell the user about any you could not embed.
+6. Show the address.
 
-**Without a shell:** pass the whole page as `html`, up to 256 KB. Then show the address.
+**Without a shell:** pass the whole page as `html`, up to 256 KB. Deal with `missing_files` in the same way, then show the address.
 
 ## Share it
 
