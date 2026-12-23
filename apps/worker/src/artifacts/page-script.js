@@ -12,10 +12,19 @@
  *
  * The function is sent as source text. It must not use anything outside itself.
  *
+ * It shares its globals with the page, and runs last: a page with `const parent = …` or
+ * `class Node {}` replaces those names here too. So take names a page is likely to use
+ * from `window` or `document`, or avoid them. `top` cannot be replaced, and is the
+ * viewer: only the app may frame a page, and nothing may frame the app.
+ *
  * @param {{ version: number, quoteMax: number, contextMax: number, valueMax: number,
  *   keyMax: number, changesPerMinute: number }} limits
  */
 export function pageScript(limits) {
+  // A page that was published with a copy of this script in it, as a saved page has.
+  // Two would both answer the viewer. A page's own stand-in is writable, and replaced.
+  if (Object.getOwnPropertyDescriptor(window, 'ctxlayer')?.writable === false) return
+
   // Past this, a page is data. Searching it all would make it slow.
   const MAX_TEXT = 500_000
   const SKIP = new Set(['SCRIPT', 'STYLE', 'NOSCRIPT', 'TEMPLATE', 'TEXTAREA', 'SELECT', 'IFRAME'])
@@ -32,8 +41,8 @@ export function pageScript(limits) {
   /** @type {Map<string, Range>} */
   let placed = new Map()
 
-  addEventListener('message', (e) => {
-    if (port || e.source !== parent || e.data?.type !== 'ctxlayer:connect') return
+  window.addEventListener('message', (e) => {
+    if (port || e.source !== top || e.data?.type !== 'ctxlayer:connect') return
     if (e.data.version !== limits.version || !e.ports[0]) return
     port = e.ports[0]
     port.onmessage = (m) => receive(m.data)
@@ -64,7 +73,7 @@ export function pageScript(limits) {
 
   function ask(message) {
     // Opened outside the viewer: nobody will answer.
-    if (parent === window) return Promise.reject(failure('unavailable'))
+    if (top === window) return Promise.reject(failure('unavailable'))
     const n = ++requestCount
     return new Promise((resolve, reject) => {
       requests.set(n, { resolve, reject })
@@ -131,7 +140,11 @@ export function pageScript(limits) {
       return () => listeners.delete(listener)
     }
   })
-  Object.defineProperty(window, 'ctxlayer', { value: Object.freeze({ data: api }) })
+  // Writable is named, or a page's own stand-in would keep it (see the top).
+  Object.defineProperty(window, 'ctxlayer', {
+    value: Object.freeze({ data: api }),
+    writable: false
+  })
 
   function receive(message) {
     if (message.type === 'data' || message.type === 'data-done') {
@@ -161,7 +174,7 @@ export function pageScript(limits) {
     document.head.append(style)
     document.addEventListener('click', openMark)
     for (const type of ['selectionchange', 'scroll', 'resize']) {
-      addEventListener(type, offerSoon, { capture: true, passive: true })
+      window.addEventListener(type, offerSoon, { capture: true, passive: true })
     }
     // A page that draws itself, or changes while it is open.
     let waiting = false
@@ -172,9 +185,9 @@ export function pageScript(limits) {
       setTimeout(
         () => {
           waiting = false
-          const started = performance.now()
+          const started = Date.now()
           place()
-          cost = performance.now() - started
+          cost = Date.now() - started
         },
         Math.max(500, cost * 20)
       )
@@ -213,13 +226,15 @@ export function pageScript(limits) {
     }
     const walker = document.createTreeWalker(
       document.body,
-      NodeFilter.SHOW_TEXT | NodeFilter.SHOW_ELEMENT,
-      (n) => (SKIP.has(n.nodeName) ? NodeFilter.FILTER_REJECT : NodeFilter.FILTER_ACCEPT)
+      // NodeFilter.SHOW_ELEMENT | SHOW_TEXT, then FILTER_REJECT or FILTER_ACCEPT.
+      1 | 4,
+      (n) => (SKIP.has(n.nodeName) ? 2 : 1)
     )
     let lastBlock = null
     while (walker.nextNode() && text.length < MAX_TEXT) {
       const node = walker.currentNode
-      if (node.nodeType !== Node.TEXT_NODE) {
+      // Not a text node.
+      if (node.nodeType !== 3) {
         if (node.nodeName === 'BR') space(null, 0)
         continue
       }
@@ -316,7 +331,8 @@ export function pageScript(limits) {
 
   function draw() {
     // An older browser shows no marks. The comments still work.
-    if (!globalThis.CSS?.highlights) return
+    const { CSS, Highlight } = window
+    if (!CSS?.highlights) return
     const others = [...placed].filter(([id]) => id !== focused).map(([, range]) => range)
     const one = placed.get(focused)
     CSS.highlights.set('ctxlayer-comment', new Highlight(...others))
@@ -324,10 +340,12 @@ export function pageScript(limits) {
   }
 
   function openMark(e) {
-    if (!getSelection().isCollapsed) return
+    if (!document.getSelection().isCollapsed) return
     // A marked link or button keeps doing what it does.
     if (e.target.closest?.('a,button,input,label,select,summary,textarea')) return
     for (const [id, range] of placed) {
+      // Something of the page may lie over the text, such as a dialog.
+      if (!range.intersectsNode(e.target)) continue
       for (const r of range.getClientRects()) {
         const hit =
           e.clientX >= r.left && e.clientX <= r.right && e.clientY >= r.top && e.clientY <= r.bottom
@@ -355,19 +373,19 @@ export function pageScript(limits) {
   function offer() {
     host?.remove()
     host = null
-    const selection = getSelection()
+    const selection = document.getSelection()
     if (!canSelect || !selection?.rangeCount || !selection.toString().trim()) return
     const range = selection.getRangeAt(0)
     if (!document.body.contains(range.commonAncestorContainer)) return
     const box = [...range.getClientRects()].findLast((r) => r.width > 0)
-    if (!box || box.bottom < 0 || box.top > innerHeight) return
+    if (!box || box.bottom < 0 || box.top > window.innerHeight) return
 
     host = document.createElement('div')
     const button = document.createElement('button')
     button.type = 'button'
     button.textContent = 'Comment'
-    const left = Math.max(8, Math.min(box.right - 40, innerWidth - 104))
-    const top = Math.max(8, Math.min(box.bottom + 8, innerHeight - 44))
+    const left = Math.max(8, Math.min(box.right - 40, window.innerWidth - 104))
+    const top = Math.max(8, Math.min(box.bottom + 8, window.innerHeight - 44))
     host.style.cssText = `all:initial;position:fixed;z-index:2147483647;left:${left}px;top:${top}px`
     button.style.cssText =
       'all:initial;box-sizing:border-box;cursor:pointer;padding:8px 14px;border-radius:8px;' +
@@ -377,7 +395,7 @@ export function pageScript(limits) {
     // page has the focus, which a selection made by touch may not have given it.
     button.addEventListener('pointerdown', (e) => {
       e.preventDefault()
-      focus()
+      window.focus()
     })
     button.addEventListener('click', (e) => {
       e.stopPropagation()

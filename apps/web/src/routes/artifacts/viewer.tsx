@@ -52,6 +52,9 @@ function Viewer({ id }: { id: string }) {
   // A link to where someone is mentioned opens that thread.
   const [linked] = useState(() => new URLSearchParams(window.location.search).get(THREAD_PARAM))
   const [commenting, setCommenting] = useState(linked !== null)
+  // Once opened, the comments stay, for text that was not sent (CommentsPanel).
+  const opened = useRef(false)
+  opened.current ||= commenting
   // The text a new comment is about, and the thread that was last pointed at.
   const [quote, setQuote] = useState<ArtifactQuote | null>(null)
   // Whether a new comment is being written. The page must not change what it is about.
@@ -98,6 +101,7 @@ function Viewer({ id }: { id: string }) {
     select: previewRev === null,
     onSelect: (selected) => {
       if (drafting.current) {
+        setCommenting(true)
         setError('First post or clear the comment you are writing.')
         return
       }
@@ -150,9 +154,8 @@ function Viewer({ id }: { id: string }) {
   }
 
   function closeComments() {
-    drafting.current = false
     setCommenting(false)
-    setQuote(null)
+    if (!drafting.current) setQuote(null)
     setActive(null)
   }
 
@@ -189,9 +192,10 @@ function Viewer({ id }: { id: string }) {
           }}
         />
       </div>
-      {commenting && canComment && (
+      {opened.current && canComment && (
         <CommentsPanel
           artifactId={id}
+          open={commenting}
           data={comments.data}
           reload={comments.reload}
           quote={quote}

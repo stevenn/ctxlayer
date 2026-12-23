@@ -19,9 +19,9 @@ import {
 } from '../../artifacts/publish'
 import { queueArtifactIndexing } from '../../artifacts/search-index'
 import { changeArtifactSharing } from '../../artifacts/sharing'
+import { signSourceToken, SOURCE_TOKEN_TTL_SECONDS } from '../../artifacts/source-token'
 import { storageWarning } from '../../artifacts/storage-use'
 import { signUploadToken, UPLOAD_TOKEN_TTL_SECONDS } from '../../artifacts/upload-token'
-import { signViewToken, VIEW_TOKEN_TTL_SECONDS } from '../../artifacts/view-token'
 import {
   listArtifactGrants,
   type ArtifactGrantRow,
@@ -302,14 +302,14 @@ export const getArtifact = defineBuiltin({
     if (!revisionId) return errText('Nothing has been uploaded to this artifact yet.')
 
     if (format === 'download_url') {
-      const { token } = await signViewToken(
+      const { token } = await signSourceToken(
         { artifactId: id, revisionId },
         env.SESSION_COOKIE_SECRET
       )
       return jsonResult({
         id,
-        download_url: `${artifactHostUrl(env)}/_artifact/view/${token}`,
-        note: `Works for ${VIEW_TOKEN_TTL_SECONDS} seconds. Not a link to share; that is ${artifactUrl(env, id)}.`
+        download_url: `${artifactHostUrl(env)}/_artifact/source/${token}`,
+        note: `Works for ${SOURCE_TOKEN_TTL_SECONDS} seconds. Not a link to share; that is ${artifactUrl(env, id)}.`
       })
     }
 

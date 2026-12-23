@@ -10,12 +10,13 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { withPageScript } from '../../../../worker/src/artifacts/page-policy'
 
 /** Run the script as a page gets it: from its text, with nothing around it. */
-function serve(body: string) {
+function serve(body: string, top: unknown = viewer) {
   document.body.innerHTML = body
   const added = new TextDecoder().decode(withPageScript(new Uint8Array()))
   const source = added.match(/^\n<script>([\s\S]*)<\/script>$/)?.[1]
   if (!source || source.includes('</script')) throw new Error('not one script element')
-  new Function(source)()
+  // The viewer has the page in a frame. `top` cannot be stubbed.
+  new Function('top', source)(top)
 }
 
 const viewer = {}
@@ -82,8 +83,6 @@ beforeEach(() => {
     roots.push(root)
     return root
   })
-  // The viewer has the page in a frame.
-  vi.stubGlobal('parent', viewer)
   Reflect.deleteProperty(window, 'ctxlayer')
   const define = Object.defineProperty
   vi.spyOn(Object, 'defineProperty').mockImplementation((target, key, how) =>
@@ -203,6 +202,54 @@ it('opens a mark on a click, but not under a link', () => {
   expect(highlights.get('ctxlayer-focus')).toHaveLength(1)
 })
 
+it('does not open a mark under something that lies over it', () => {
+  serve('<p>Some text</p><dialog open>Sure?</dialog>')
+  connect()
+  found(mark('t', 'Some text'))
+  getSelection()?.removeAllRanges()
+  document
+    .querySelector('dialog')
+    ?.dispatchEvent(new MouseEvent('click', { bubbles: true, clientX: 20, clientY: 20 }))
+  expect(sent.at(-1)?.type).toBe('found')
+})
+
+it('works in a page that uses the names of browser globals', async () => {
+  for (const name of ['parent', 'Node', 'NodeFilter', 'performance', 'getSelection']) {
+    vi.stubGlobal(name, 'of the page')
+  }
+  serve('<p>Some text</p>')
+  connect()
+  expect(found(mark('t', 'Some text'))).toEqual(['t'])
+  const p = text('p')
+  const range = document.createRange()
+  range.selectNodeContents(p)
+  document.getSelection()?.removeAllRanges()
+  document.getSelection()?.addRange(range)
+  tell({ type: 'marks', marks: [], select: true })
+  const button = roots.at(-1)?.querySelector('button')
+  button?.dispatchEvent(new Event('pointerdown'))
+  button?.click()
+  expect(sent.at(-1)).toMatchObject({ type: 'select', quote: { text: 'Some text' } })
+  const loaded = api().load()
+  tellData('1')
+  tell({ type: 'data-done', n: lastN() })
+  expect((await loaded).canWrite).toBe(true)
+})
+
+it('runs once in a page that has a copy of it, and replaces a stand-in', async () => {
+  Object.assign(window, { ctxlayer: { data: 'stand-in' } })
+  serve('<p>x</p>')
+  const first = api()
+  expect(first.load).toBeDefined()
+  serve('<p>x</p>')
+  expect(api()).toBe(first)
+  connect()
+  const saved = first.set('a', 1)
+  expect(sent).toHaveLength(1)
+  tell({ type: 'data-done', n: 1 })
+  await saved
+})
+
 it('does not change the content of the page', () => {
   serve('<p>Some text</p>')
   connect()
@@ -297,7 +344,6 @@ it('tells every listener about a change once, with a copy', async () => {
 })
 
 it('answers at once when the page is not in the viewer', async () => {
-  vi.stubGlobal('parent', window)
-  serve('<p>x</p>')
+  serve('<p>x</p>', window)
   await expect(api().load()).rejects.toMatchObject({ code: 'unavailable' })
 })
