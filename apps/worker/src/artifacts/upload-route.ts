@@ -14,6 +14,7 @@ import { isUniqueViolation } from '../db/queries/util'
 import type { Env } from '../env'
 import { isArtifactHost } from '../util/artifact-host'
 import { readBodyCapped } from '../util/read-capped'
+import { localFilesWarning } from './local-files'
 import { artifactUrl, publishVersion, SHOW_URL_NOTE } from './publish'
 import { verifyUploadToken } from './upload-token'
 
@@ -59,6 +60,7 @@ artifactUploadRoute.put('/upload/:token', async (c) => {
       status: 'published',
       url: artifactUrl(c.env, artifact.id),
       visibility: artifact.visibility,
+      ...(await localFilesWarning(bytes)),
       note: SHOW_URL_NOTE
     },
     201
