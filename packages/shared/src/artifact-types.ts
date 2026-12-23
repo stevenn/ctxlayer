@@ -32,6 +32,22 @@ export const ARTIFACT_SANDBOX =
 export const ArtifactVisibility = z.enum(['private', 'org'])
 export type ArtifactVisibility = z.infer<typeof ArtifactVisibility>
 
+/**
+ * What a person may do with an artifact, lowest first; each includes the ones
+ * before it. 'owner' is never granted: it moves by transfer. Who has which is
+ * decided in the Worker's artifacts/artifact-access.ts.
+ */
+export const ArtifactLevel = z.enum(['view', 'comment', 'edit', 'owner'])
+export type ArtifactLevel = z.infer<typeof ArtifactLevel>
+
+/** A level that a person or team can hold by grant. */
+export const ArtifactGrantLevel = z.enum(['view', 'comment', 'edit'])
+export type ArtifactGrantLevel = z.infer<typeof ArtifactGrantLevel>
+
+/** The ones that can be given now. 'comment' joins them when comments exist. */
+export const GivableArtifactLevel = z.enum(['view', 'edit'])
+export type GivableArtifactLevel = z.infer<typeof GivableArtifactLevel>
+
 export const ArtifactSummary = z.object({
   id: z.string(),
   slug: z.string(),
@@ -41,23 +57,46 @@ export const ArtifactSummary = z.object({
   tags: DocTags,
   createdAt: z.number(),
   updatedAt: z.number(),
-  // Null once the author's account is deleted.
+  // The owner. Null once their account is deleted.
   createdBy: UserSummary.nullish(),
-  // Whether the CALLER may share, revert and delete it (owner or admin).
+  // The CALLER's level.
+  level: ArtifactLevel,
+  // People and teams it is shared with by name. For its owner and admins only.
+  grantCount: z.number().nullish(),
+  // Same as level 'owner'. For app bundles loaded before `level` existed.
   canWrite: z.boolean()
 })
 export type ArtifactSummary = z.infer<typeof ArtifactSummary>
 
 export const ArtifactDetail = ArtifactSummary.extend({
   currentRevId: z.string(),
+  // Who published the current version. Null once their account is deleted.
+  publishedBy: UserSummary.nullish(),
   byteSize: z.number()
 })
 export type ArtifactDetail = z.infer<typeof ArtifactDetail>
 
-// Visibility is all a person can change in the app; the rest is set by the
-// agent that publishes the page.
+// Of the artifact itself, visibility is all a person can change in the app; the
+// rest is set by the agent that publishes the page.
 export const UpdateArtifactRequest = z.object({ visibility: ArtifactVisibility })
 export type UpdateArtifactRequest = z.infer<typeof UpdateArtifactRequest>
+
+/** Who an artifact is shared with by name. For its owner and admins only. */
+export const ArtifactGrant = z.object({
+  kind: z.enum(['user', 'team']),
+  id: z.string(),
+  name: z.string().nullish(),
+  // People only.
+  email: z.string().nullish(),
+  level: ArtifactGrantLevel
+})
+export type ArtifactGrant = z.infer<typeof ArtifactGrant>
+
+export const SetArtifactGrantRequest = z.object({ level: GivableArtifactLevel })
+export type SetArtifactGrantRequest = z.infer<typeof SetArtifactGrantRequest>
+
+export const TransferArtifactRequest = z.object({ userId: z.string().min(1) })
+export type TransferArtifactRequest = z.infer<typeof TransferArtifactRequest>
 
 export const ArtifactRevisionSummary = z.object({
   id: z.string(),

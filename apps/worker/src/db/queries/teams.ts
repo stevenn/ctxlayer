@@ -56,6 +56,18 @@ export async function getTeamById(env: Env, id: string): Promise<TeamRow | null>
   return row ?? null
 }
 
+/** The team with this slug, else every team with this name, ignoring case. */
+export async function findTeamsByRef(env: Env, ref: string): Promise<TeamRef[]> {
+  const res = await env.DB.prepare(
+    `${SELECT_TEAM} WHERE slug = ?1 OR LOWER(display_name) = LOWER(?1)`
+  )
+    .bind(ref)
+    .all<TeamRow>()
+  const rows = res.results ?? []
+  const bySlug = rows.find((r) => r.slug === ref)
+  return (bySlug ? [bySlug] : rows).map(toTeamRef)
+}
+
 export interface CreateTeamInput {
   slug: string
   displayName: string
@@ -168,4 +180,3 @@ export async function removeTeamMember(env: Env, teamId: string, userId: string)
     .bind(teamId, userId)
     .run()
 }
-

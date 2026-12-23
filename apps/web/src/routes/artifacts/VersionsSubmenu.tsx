@@ -6,7 +6,7 @@ import { useLoad } from '../../lib/use-load'
 import { explain, formatBytes } from './helpers'
 
 /**
- * Pick a version to look at. For those who may write only. Mounted with the
+ * Pick a version to look at. For those who may edit only. Mounted with the
  * menu, so every opening reads the current list.
  */
 export function VersionsSubmenu({

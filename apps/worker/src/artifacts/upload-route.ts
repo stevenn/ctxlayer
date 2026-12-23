@@ -2,8 +2,9 @@
  * `PUT /_artifact/upload/<token>` on the artifact host: the HTML file, sent by
  * an agent's shell so that the model need not repeat the page.
  *
- * The token (upload-token.ts) was issued by `publish_artifact` to the artifact's
- * author. Account and authorship are checked again, because it lives 10 minutes.
+ * The token (upload-token.ts) was issued by `publish_artifact` to someone who may
+ * edit the artifact. Account and level are checked again, because it lives 10
+ * minutes.
  */
 
 import { Hono } from 'hono'
@@ -14,6 +15,7 @@ import { isUniqueViolation } from '../db/queries/util'
 import type { Env } from '../env'
 import { isArtifactHost } from '../util/artifact-host'
 import { readBodyCapped } from '../util/read-capped'
+import { artifactLevel, atLeast } from './artifact-access'
 import { localFilesWarning } from './local-files'
 import { artifactUrl, publishVersion, SHOW_URL_NOTE } from './publish'
 import { verifyUploadToken } from './upload-token'
@@ -31,10 +33,11 @@ artifactUploadRoute.put('/upload/:token', async (c) => {
   }
   const [user, artifact] = await Promise.all([
     findById(c.env, ref.userId),
-    getArtifactHead(c.env, ref.artifactId)
+    getArtifactHead(c.env, ref.artifactId, ref.userId)
   ])
   if (user?.status !== 'active') return fail(403, 'forbidden', 'This account is not active.')
-  if (!artifact || artifact.created_by !== ref.userId) {
+  // As a plain member, also for an admin: an agent holds this link.
+  if (!artifact || !atLeast(artifactLevel(artifact, ref.userId, 'user'), 'edit')) {
     return fail(404, 'not_found', 'This artifact no longer exists.')
   }
 

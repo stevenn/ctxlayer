@@ -2,7 +2,9 @@
 
 Status: all three phases of the [build order](#build-order) are built: storing,
 serving, publishing from agents, and search. The operator's
-choices are recorded under [Decisions](#decisions).
+choices are recorded under [Decisions](#decisions). Sharing with people and teams,
+and ownership transfer, were added later: see
+[Q](Q-artifact-comments-and-data.md), phase 1.
 
 ## Scope
 
@@ -13,7 +15,7 @@ to the deployment, without a claude.ai account.
 | In v1 | Not in v1 |
 |---|---|
 | One self-contained HTML file per artifact, up to 10 MiB | Multi-file sites, separate assets |
-| Private or org-wide visibility | Anonymous public links |
+| Private or org-wide visibility; since [Q](Q-artifact-comments-and-data.md) also named people and teams | Anonymous public links |
 | Immutable versions, revert | Comments, collaborative editing |
 | Publish and read over MCP | Inline rendering in the Claude conversation |
 | Search through `search_docs` / `/api/search` | Live data, shared storage, `window.claude.*` |
@@ -42,8 +44,8 @@ messages, so its shape does not change (`artifactPath` in `packages/shared`).
 
 | Event | Address |
 |---|---|
-| New version, revert, new title, share, unshare | Same. It shows the current version |
-| Artifact deleted, or private to someone else | "Does not exist". The id is never given to another page |
+| New version, revert, new title, share, unshare, transfer | Same. It shows the current version |
+| Artifact deleted, or not shared with the reader | "Does not exist". The id is never given to another page |
 | Reader signed out | Sign-in, then back to the page |
 | Artifact host renamed | Same. That host appears only in the short-lived URLs inside the page |
 | App host renamed | Changes, unless the old host redirects |
@@ -219,28 +221,31 @@ CREATE INDEX idx_artifact_tags_lookup ON artifact_tags(tag_kind, tag_value);
 
 ## Access
 
-`artifacts/artifact-access.ts`, matching `skill-access.ts`:
+`artifactLevel` in `artifacts/artifact-access.ts` decides, for every surface.
+The levels (view, edit, owner), the grants to people and teams, and transfer are
+described in [Q](Q-artifact-comments-and-data.md), phase 1.
 
-- Read: admin, owner, or `visibility = 'org'`.
-- Write, share, revert, delete: owner or admin.
+- Read: anyone with a level: owner, admin, a grant, or `visibility = 'org'`.
+- Publish a version, revert: `edit` or higher. Share, transfer, delete: owner or admin.
 - An artifact the caller cannot read returns the same result as one that does
   not exist.
 - Team and product tags organize. They do not gate reads.
 - New artifacts are private. The owner shares one in the SPA, or asks an agent to,
   through `share_artifact`.
 - An agent acting on injected instructions can therefore share the caller's own
-  artifacts with the organization. Limits on this:
+  artifacts with the organization, a team or a person. Limits on this:
   - Sharing is a separate tool, never a side effect of `publish_artifact`. Clients
     that ask for approval per tool can ask for this one alone.
   - It is owner-only. An admin changes another person's artifact in the SPA, so an
     admin's agent cannot expose someone else's private page.
   - The tool description limits it to an explicit request from the user. This is
     guidance, not enforcement.
-  - Reach is the organization. There is no public link.
+  - Reach is the organization. There is no public link, and no tool transfers
+    ownership.
   - Each change is audited, marked `via: agent` when a tool made it, and the owner
     can reverse it.
 - The tools give an admin's agent the rights of a plain member. It cannot read or
-  change another person's private artifact.
+  change another person's artifact without a grant of its own.
 - A new version of a shared artifact is live immediately. The agent is told so in
   the tool result.
 
@@ -256,8 +261,8 @@ unaffected. Titles and descriptions go in `packages/shared/src/builtin-tools.ts`
 | Tool | Input | Result |
 |---|---|---|
 | `publish_artifact` | `title`, `description`, `tags?`, `artifact?` (address, id or slug, to add a version), `html?` | With `html`: stored, returns the permanent address. Without: also returns an upload URL and command |
-| `share_artifact` | `artifact`, `visibility`: `org` or `private` | New visibility and address. Owner only |
-| `list_artifacts` | `query?`, `mine?`, `limit?` | Title, description, author, visibility, address. Matches title, description, author and tags, including the caller's private artifacts |
+| `share_artifact` | `artifact`, and any of `visibility` (`org` or `private`), `people` and `teams` (each with `view`, `edit` or `none`) | Who can open it, and the address. Owner only |
+| `list_artifacts` | `query?`, `mine?`, `limit?` | Title, description, owner, the caller's level, visibility, address. Matches title, description, owner and tags, including artifacts that search does not cover |
 | `get_artifact` | `artifact`, `format`: `text` (default), `html` or `download_url` | Extracted text, the source, or a 60-second URL to fetch the source with a shell |
 
 - With `artifact`, a given title, description or tag list replaces the current one at
@@ -277,7 +282,7 @@ unaffected. Titles and descriptions go in `packages/shared/src/builtin-tools.ts`
 `PUT <artifact host>/_artifact/upload/<token>`, raw HTML body, limit 10 MiB.
 
 1. The token carries `{ userId, artifactId, revisionId, exp }`, valid 10 minutes.
-2. The handler verifies it, re-checks that the user is active and owns the artifact, and
+2. The handler verifies it, re-checks that the user is active and may edit the artifact, and
    reads the body with the size cap.
 3. It inserts the revision row. The primary key makes the token single-use: a
    second request conflicts and returns 409 before any R2 write.
@@ -290,9 +295,9 @@ new URL is required.
 ### REST
 
 `/api/artifacts`, `requireUser`, `requireCsrf` on every mutation, audited through
-`auditFromCtx`: list, read, change visibility, delete, list versions,
-revert, `view-url`. Only the owner and admins can list or open earlier versions;
-other readers get the current one.
+`auditFromCtx`: list, read, change visibility, grants, transfer, delete, list versions,
+revert, `view-url`. Listing or opening earlier versions needs `edit`; other readers
+get the current one.
 
 No REST route adds a page or a version, or changes title, description or tags.
 Those come from `publish_artifact` only.
@@ -301,15 +306,15 @@ Those come from `publish_artifact` only.
 
 - `/app/artifacts`: list with search, tag filter, "Mine" and "My private". It has no upload.
 - `/a/:id`: the iframe fills the window, outside the app shell. A corner
-  pill, "Hosted on ctxlayer", opens a menu with title, author, sharing, versions
-  (view and restore) and delete.
+  pill, "Hosted on ctxlayer", opens a menu with title, owner, publisher, sharing,
+  versions (view and restore) and delete.
 
 The share link is the [permanent address](#permanent-address).
 
 ## Search
 
 Org-visible artifacts are indexed in the existing dense and lexical indexes.
-Private artifacts are never embedded; `list_artifacts` covers them for the owner.
+Others are never embedded; `list_artifacts` covers them for those who can open them.
 
 | Area | Change |
 |---|---|
@@ -455,8 +460,8 @@ existing bindings.
   and an upload token as a view token.
 - Expired token, deleted artifact, suspended uploader and reused upload token are
   each rejected.
-- A private artifact is absent from `list_artifacts`, `get_artifact`,
-  `search_docs` and `/api/search` for another user, including directly after
+- An artifact that is not shared with a user is absent from `list_artifacts`, `get_artifact`,
+  `search_docs` and `/api/search` for them, including directly after
   unsharing.
 - Both MCP lanes return identical results for the four tools.
 - In Chrome, Firefox and Safari: a page attempting `fetch`, an image request,
@@ -486,8 +491,8 @@ Taken by the operator on 2026-12-22.
 | Question | Decision |
 |---|---|
 | Host name | `artifacts.<domain>` on each deployment. It is not part of share links, so it can change later |
-| Audience | Private or whole organization. Team, product and role grants, as on upstreams, were considered and left out |
-| Who may share with the organization | The owner in the SPA, or an agent when the user asks |
+| Audience | Private or whole organization. Changed on 2026-12-23: also named people and teams, see [Q](Q-artifact-comments-and-data.md) |
+| Who may share with the organization | The owner in the SPA, or the owner's agent when asked |
 | How pages get in | Through the publish skill only. The SPA has no upload |
 | Editable details | None in the SPA. Title, description and tags are what the last publish sent |
 | Address | Permanent, see [above](#permanent-address) |
