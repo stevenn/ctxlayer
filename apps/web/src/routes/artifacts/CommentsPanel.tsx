@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
-import { ActionIcon, Alert, Badge, Button, Checkbox, Group, Stack, Text } from '@mantine/core'
-import type { ArtifactCommentThread } from '@ctxlayer/shared'
+import { Alert, Text, UnstyledButton } from '@mantine/core'
+import type { ArtifactComment } from '@ctxlayer/shared'
 import {
   deleteArtifactComment,
   editArtifactComment,
@@ -10,18 +10,17 @@ import {
   resolveArtifactThread
 } from '../../lib/api'
 import { useDialogs } from '../../lib/dialogs'
-import { personLabel } from '../../lib/person'
-import { relativeTime } from '../../lib/time'
 import { useBusyAction } from '../../lib/use-busy'
 import { useLoad } from '../../lib/use-load'
 import { CommentEditor } from './CommentEditor'
-import { CommentItem } from './CommentItem'
+import { CommentThread } from './CommentThread'
 import { explain } from './helpers'
+import { CloseIcon } from './icons'
 
 /**
- * The comments on an artifact, beside the page and outside its frame, so the page
- * can neither read them nor draw over them. Opening it marks them as seen;
- * `onSeen` lets the pill's count follow.
+ * The comments on an artifact, in a card over the page. It is outside the page's
+ * frame, so the page can neither read them nor draw over them. Opening it marks them as seen;
+ * `onSeen` lets the bar's count follow.
  */
 export function CommentsPanel({
   artifactId,
@@ -86,69 +85,28 @@ export function CommentsPanel({
   const resolvedCount = threads.filter((t) => t.resolvedAt).length
   const shown = threads.filter((t) => showResolved || !t.resolvedAt)
 
-  const renderThread = (thread: ArtifactCommentThread) => (
-    <Stack key={thread.id} component="li" gap="sm" className="artifact-thread">
-      {[thread, ...thread.replies].map((comment) => (
-        <CommentItem
-          key={comment.id}
-          comment={comment}
-          isNew={!comment.mine && !comment.deleted && comment.seq > (seenBefore.current ?? 0)}
-          isReply={comment !== thread}
-          busy={busy}
-          onEdit={(text) => change('Save', () => editArtifactComment(artifactId, comment.id, text))}
-          onDelete={() => void remove(comment.id)}
-        />
-      ))}
-      {thread.resolvedAt && (
-        <Text fz="xs" c="dimmed">
-          Resolved{thread.resolvedBy ? ` by ${personLabel(thread.resolvedBy)}` : ''}{' '}
-          {relativeTime(thread.resolvedAt)}
-        </Text>
-      )}
-      <CommentEditor
-        label="Reply"
-        placeholder={thread.resolvedAt ? 'Reply and reopen…' : 'Reply…'}
-        submitLabel="Reply"
-        busy={busy}
-        onSubmit={(text) => change('Reply', () => postArtifactComment(artifactId, text, thread.id))}
-        extra={
-          thread.canResolve && (
-            <Button
-              size="compact-xs"
-              variant="subtle"
-              disabled={busy}
-              onClick={() =>
-                void change(thread.resolvedAt ? 'Reopen' : 'Resolve', () =>
-                  resolveArtifactThread(artifactId, thread.id, !thread.resolvedAt)
-                )
-              }
-            >
-              {thread.resolvedAt ? 'Reopen' : 'Resolve'}
-            </Button>
-          )
-        }
-      />
-    </Stack>
-  )
+  const isNew = (c: ArtifactComment) => !c.mine && !c.deleted && c.seq > (seenBefore.current ?? 0)
 
   return (
     <aside className="artifact-comments" aria-label="Comments">
-      <Group justify="space-between" wrap="nowrap" p="sm" className="artifact-comments-head">
-        <Group gap="xs">
-          <Text fw={600}>Comments</Text>
-          {data && (
-            <Badge size="sm" variant="light" color="gray">
-              {threads.length - resolvedCount} open
-            </Badge>
-          )}
-        </Group>
-        <ActionIcon variant="subtle" color="gray" aria-label="Close comments" onClick={onClose}>
-          ×
-        </ActionIcon>
-      </Group>
-      <Stack gap="md" p="sm" className="artifact-comments-body">
+      <div className="artifact-comments-head">
+        <h2>Comments</h2>
+        {resolvedCount > 0 && (
+          <UnstyledButton
+            className="artifact-button"
+            aria-pressed={showResolved}
+            onClick={() => setShowResolved(!showResolved)}
+          >
+            {showResolved ? 'Hide' : 'Show'} resolved ({resolvedCount})
+          </UnstyledButton>
+        )}
+        <UnstyledButton className="artifact-button" aria-label="Close comments" onClick={onClose}>
+          <CloseIcon />
+        </UnstyledButton>
+      </div>
+      <div className="artifact-comments-body">
         {error && (
-          <Alert color="red" variant="light" radius="sm">
+          <Alert color="red" variant="light" radius="md" mb="sm">
             {error}
           </Alert>
         )}
@@ -156,29 +114,41 @@ export function CommentsPanel({
           <>
             <CommentEditor
               label="New comment"
-              placeholder="Write a comment…"
+              placeholder="Add a comment…"
               submitLabel="Comment"
               busy={busy}
               onSubmit={(text) => change('Comment', () => postArtifactComment(artifactId, text))}
             />
-            {resolvedCount > 0 && (
-              <Checkbox
-                size="xs"
-                label={`Show resolved (${resolvedCount})`}
-                checked={showResolved}
-                onChange={(e) => setShowResolved(e.currentTarget.checked)}
-              />
-            )}
-            {shown.length === 0 ? (
-              <Text fz="sm" c="dimmed">
+            {shown.length === 0 && (
+              <Text fz="sm" c="dimmed" mt="sm">
                 {threads.length === 0 ? 'No comments yet.' : 'No open comments.'}
               </Text>
-            ) : (
-              <ul className="artifact-threads">{shown.map(renderThread)}</ul>
             )}
+            <ul className="artifact-threads">
+              {shown.map((thread) => (
+                <CommentThread
+                  key={thread.id}
+                  thread={thread}
+                  isNew={isNew}
+                  busy={busy}
+                  onReply={(text) =>
+                    change('Reply', () => postArtifactComment(artifactId, text, thread.id))
+                  }
+                  onEdit={(commentId, text) =>
+                    change('Save', () => editArtifactComment(artifactId, commentId, text))
+                  }
+                  onDelete={(commentId) => void remove(commentId)}
+                  onResolve={(resolved) =>
+                    void change(resolved ? 'Resolve' : 'Reopen', () =>
+                      resolveArtifactThread(artifactId, thread.id, resolved)
+                    )
+                  }
+                />
+              ))}
+            </ul>
           </>
         )}
-      </Stack>
+      </div>
     </aside>
   )
 }

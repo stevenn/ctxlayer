@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import {
-  ActionIcon,
   Alert,
+  Avatar,
   Button,
   Checkbox,
   Divider,
@@ -9,7 +9,8 @@ import {
   Modal,
   Select,
   Stack,
-  Text
+  Text,
+  UnstyledButton
 } from '@mantine/core'
 import type { ArtifactDetail, ArtifactGrant, ArtifactGrantLevel } from '@ctxlayer/shared'
 import { PersonSearch } from '../../components/person-search'
@@ -25,6 +26,7 @@ import { personLabel } from '../../lib/person'
 import { useBusyAction } from '../../lib/use-busy'
 import { useLoad } from '../../lib/use-load'
 import { explain } from './helpers'
+import { CloseIcon } from './icons'
 
 const LEVELS: { value: ArtifactGrantLevel; label: string }[] = [
   { value: 'view', label: 'Can view' },
@@ -79,7 +81,7 @@ export function SharingDialog({
     }, 'Transfer')
 
   return (
-    <Modal opened onClose={onClose} title="Share this page" centered size="md">
+    <Modal opened onClose={onClose} title="Share this page" centered size="md" radius="lg">
       <Stack gap="md">
         {error && (
           <Alert color="red" variant="light" radius="sm">
@@ -134,6 +136,8 @@ export function SharingDialog({
               >
                 <Select
                   size="xs"
+                  radius="md"
+                  variant="filled"
                   w={130}
                   aria-label={`Access for ${name}`}
                   data={LEVELS}
@@ -144,15 +148,14 @@ export function SharingDialog({
                     level && void give(g.kind, g.id, level as ArtifactGrantLevel)
                   }
                 />
-                <ActionIcon
-                  variant="subtle"
-                  color="red"
+                <UnstyledButton
+                  className="artifact-button"
                   disabled={busy}
                   aria-label={`Remove ${name}`}
                   onClick={() => void change('Remove', () => removeArtifactGrant(id, g.kind, g.id))}
                 >
-                  ×
-                </ActionIcon>
+                  <CloseIcon />
+                </UnstyledButton>
               </Row>
             )
           })}
@@ -208,14 +211,9 @@ function Row({
   children: React.ReactNode
 }) {
   return (
-    <Group
-      role="listitem"
-      justify="space-between"
-      wrap="nowrap"
-      py={8}
-      style={{ borderBottom: '1px solid var(--border)' }}
-    >
-      <div style={{ minWidth: 0 }}>
+    <Group role="listitem" justify="space-between" wrap="nowrap" py={8}>
+      <Avatar name={name} color="initials" size={30} radius="50%" aria-hidden />
+      <div style={{ minWidth: 0, flex: 1 }}>
         <Text fz="sm" truncate>
           {name}
         </Text>

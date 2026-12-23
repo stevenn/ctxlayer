@@ -150,8 +150,9 @@ behaviour, so all three browsers belong in the acceptance tests.
 - WebRTC is not reliably covered by CSP.
 - The data at risk is the page's own content and what a viewer types into it.
   The viewer's session is not reachable.
-- A page can imitate a sign-in form. The pill sits outside the
-  iframe on every page. The author is one click away in its menu, not always visible.
+- A page can imitate a sign-in form. The bar with
+  ctxlayer's name sits outside the iframe on every page. The author is one click away
+  in its menu, not always visible.
 
 ### Cloudflare Access
 
@@ -305,9 +306,10 @@ Those come from `publish_artifact` only.
 ### SPA
 
 - `/app/artifacts`: list with search, tag filter, "Mine" and "My private". It has no upload.
-- `/a/:id`: the iframe fills the window, outside the app shell. A corner
-  pill, "Hosted on ctxlayer", opens a menu with title, owner, publisher, sharing,
-  versions (view and restore) and delete.
+- `/a/:id`: a slim bar above the iframe, outside the app shell. It shows ctxlayer's
+  name and mark, so the page is not taken for one on another service, then the title,
+  comments and sharing. Its menu has owner, publisher, sharing, versions (view and
+  restore) and delete.
 
 The share link is the [permanent address](#permanent-address).
 
