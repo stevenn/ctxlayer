@@ -4,7 +4,11 @@ import { act, fireEvent, render, screen } from '@testing-library/react'
 import { MemoryRouter } from 'react-router-dom'
 import { beforeEach, expect, it, vi } from 'vitest'
 
-const api = vi.hoisted(() => ({ fetchInbox: vi.fn(), markNotificationsRead: vi.fn() }))
+const api = vi.hoisted(() => ({
+  fetchInbox: vi.fn(),
+  markNotificationsRead: vi.fn(),
+  setNotificationEmail: vi.fn()
+}))
 vi.mock('../lib/api', () => api)
 
 import { resetInbox } from '../lib/inbox'
@@ -25,7 +29,8 @@ const note = (id: number, more: Partial<AppNotification> = {}): AppNotification 
 const has = (...items: AppNotification[]) =>
   api.fetchInbox.mockResolvedValue({
     unread: items.filter((n) => !n.read).length,
-    items
+    items,
+    email: null
   } satisfies Inbox)
 const show = (page = <NotificationBell />) =>
   render(
@@ -100,4 +105,17 @@ it('lists everything on the inbox page', async () => {
   await vi.waitFor(() =>
     expect(screen.queryByRole('button', { name: 'Mark all as read' })).toBeNull()
   )
+})
+
+it('has a switch for email, where ctxlayer sends any', async () => {
+  has()
+  const page = show(<InboxPage />)
+  await screen.findByText('Nothing here yet.')
+  expect(screen.queryByRole('switch')).toBeNull()
+  page.unmount()
+  api.fetchInbox.mockResolvedValue({ unread: 0, items: [], email: true } satisfies Inbox)
+  api.setNotificationEmail.mockResolvedValue(undefined)
+  show(<InboxPage />)
+  fireEvent.click(await screen.findByRole('switch', { name: /Email me/ }))
+  expect(api.setNotificationEmail).toHaveBeenCalledWith(false)
 })

@@ -13,10 +13,12 @@ import { USAGE_LANES } from '@ctxlayer/shared'
 import { buildUsageMsg } from '../usage/record'
 import { scrubErrorForStorage } from '../usage/error-detail'
 import { mangleToolName } from '../mcp/tool-name'
+import { NotificationEmailMessage, sendWaiting } from '../notifications/email'
 import { errMessage } from '../util/errors'
 
 /**
- * Batch consumer for ctxlayer-jobs. One message per async tool submit
+ * Batch consumer for ctxlayer-jobs. Besides notification emails
+ * (notifications/email.ts), it gets one message per async tool submit
  * (`mcp/async-submit.ts submitAsyncJob`). The consumer re-dials the upstream with
  * the caller's credentials and runs the real `tools/call` with the full
  * per-upstream budget — a background queue invocation has ~15 min wall-clock,
@@ -53,6 +55,13 @@ export async function jobsConsumer(
   _ctx: ExecutionContext
 ): Promise<void> {
   for (const msg of batch.messages) {
+    const email = NotificationEmailMessage.safeParse(msg.body)
+    if (email.success) {
+      const { retryIn } = await sendWaiting(env, email.data.userId)
+      if (retryIn) msg.retry({ delaySeconds: retryIn })
+      else msg.ack()
+      continue
+    }
     const parsed = JobMessage.safeParse(msg.body)
     if (!parsed.success) {
       console.error('[jobs-consumer] malformed message; dropping', { id: msg.id })
@@ -155,7 +164,10 @@ export async function runJob(
     // error/timeout → terminal error job. The surface text is already
     // credential-scrubbed by runUpstreamCall (formatUpstreamError).
     const detail =
-      outcome.surface.content[0]?.text ?? outcome.errorDetail ?? outcome.errorCode ?? 'upstream_error'
+      outcome.surface.content[0]?.text ??
+      outcome.errorDetail ??
+      outcome.errorCode ??
+      'upstream_error'
     await completeJobError(env, j.jobId, outcome.errorCode ?? outcome.status, detail, nowSec())
   }
 

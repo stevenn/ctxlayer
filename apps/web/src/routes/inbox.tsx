@@ -1,10 +1,11 @@
 import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
-import { Button, Text } from '@mantine/core'
+import { Button, Switch, Text } from '@mantine/core'
+import { notificationPath } from '@ctxlayer/shared'
 import { ListPageShell } from '../components/list-page-shell'
-import { NotificationText, notificationPath } from '../components/notification-text'
+import { NotificationText } from '../components/notification-text'
 import { explain } from '../lib/explain'
-import { markRead, refreshInbox, useInbox } from '../lib/inbox'
+import { markRead, refreshInbox, setEmail, useInbox } from '../lib/inbox'
 import { useBusyAction } from '../lib/use-busy'
 
 /** Everything the caller was notified of (/app/inbox), newest first. */
@@ -31,9 +32,24 @@ export function InboxPage() {
         )
       }
       description={
-        <Text fz="sm" c="dimmed" mb="md">
-          Mentions, replies, comments on your pages, and pages shared with you.
-        </Text>
+        <>
+          <Text fz="sm" c="dimmed" mb="md">
+            Mentions, replies, comments on your pages, and pages shared with you.
+          </Text>
+          {typeof inbox?.email === 'boolean' && (
+            <Switch
+              mb="md"
+              size="sm"
+              label="Email me what I have not read after 10 minutes"
+              checked={inbox.email}
+              disabled={busy}
+              onChange={(e) => {
+                const on = e.currentTarget.checked
+                void run(() => setEmail(on), 'Change')
+              }}
+            />
+          )}
+        </>
       }
       error={error}
       loading={!inbox}

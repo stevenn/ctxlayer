@@ -13,6 +13,7 @@ import {
 } from '../db/queries/artifact-mentions'
 import { notifyOfMentions } from '../db/queries/notifications'
 import type { Env } from '../env'
+import { queueEmails } from '../notifications/email'
 import { artifactLevel, atLeast } from './artifact-access'
 import { changeArtifactSharing } from './sharing'
 
@@ -46,10 +47,11 @@ export async function saveMentions(
     mentioned.map(({ person, label }) => ({ userId: person.id, label }))
   )
   const ids = mentioned.map(({ person }) => person.id)
-  await notifyOfMentions(env, comment.id, by.actorId, {
+  const told = await notifyOfMentions(env, comment.id, by.actorId, {
     added: ids.filter((id) => !labels.has(id)),
     kept: ids
   })
+  await queueEmails(env, told)
   const without = mentioned
     .map(({ person }) => person)
     .filter((p) => p.status !== 'active' || !atLeast(artifactLevel(p, p.id), 'comment'))

@@ -12,13 +12,21 @@ const nowSeconds = () => Math.floor(Date.now() / 1000)
 
 const INSERT = `INSERT INTO notifications (user_id, kind, artifact_id, comment_id, actor_id, created_at)`
 
+const told = (results: D1Result<{ user_id: string }>[]) =>
+  results.flatMap((r) => r.results ?? []).map((r) => r.user_id)
+
 /**
  * Tell the people in the thread and the owner about a comment. Whoever has one for
- * this comment already, because it mentions them, gets no second one.
+ * this comment already, because it mentions them, gets no second one. Resolves to who
+ * was told, as do the next two.
  */
-export async function notifyOfComment(env: Env, commentId: string, actorId: string): Promise<void> {
+export async function notifyOfComment(
+  env: Env,
+  commentId: string,
+  actorId: string
+): Promise<string[]> {
   const now = nowSeconds()
-  await env.DB.batch([
+  const res = await env.DB.batch<{ user_id: string }>([
     env.DB.prepare(
       `${INSERT}
        SELECT DISTINCT o.author_id, 'reply', c.artifact_id, c.id, ?2, ?3
@@ -26,16 +34,19 @@ export async function notifyOfComment(env: Env, commentId: string, actorId: stri
        JOIN artifact_comments o ON (o.id = c.parent_id OR o.parent_id = c.parent_id)
        WHERE c.id = ?1 AND o.author_id IS NOT NULL AND o.author_id <> ?2
          AND o.deleted_at IS NULL
-       ON CONFLICT DO NOTHING`
+       ON CONFLICT DO NOTHING
+       RETURNING user_id`
     ).bind(commentId, actorId, now),
     env.DB.prepare(
       `${INSERT}
        SELECT a.created_by, 'comment', a.id, c.id, ?2, ?3
        FROM artifact_comments c JOIN artifacts a ON a.id = c.artifact_id
        WHERE c.id = ?1 AND a.created_by IS NOT NULL AND a.created_by <> ?2
-       ON CONFLICT DO NOTHING`
+       ON CONFLICT DO NOTHING
+       RETURNING user_id`
     ).bind(commentId, actorId, now)
   ])
+  return told(res)
 }
 
 /**
@@ -47,9 +58,9 @@ export async function notifyOfMentions(
   commentId: string,
   actorId: string,
   mentioned: { added: string[]; kept: string[] }
-): Promise<void> {
+): Promise<string[]> {
   const added = JSON.stringify(mentioned.added.filter((id) => id !== actorId))
-  await env.DB.batch([
+  const res = await env.DB.batch<{ user_id: string }>([
     env.DB.prepare(
       `DELETE FROM notifications
        WHERE comment_id = ?1
@@ -60,9 +71,11 @@ export async function notifyOfMentions(
       `${INSERT}
        SELECT j.value, 'mention', c.artifact_id, c.id, ?3, ?4
        FROM artifact_comments c JOIN json_each(?2) AS j
-       WHERE c.id = ?1 AND c.deleted_at IS NULL`
+       WHERE c.id = ?1 AND c.deleted_at IS NULL
+       RETURNING user_id`
     ).bind(commentId, added, actorId, nowSeconds())
   ])
+  return told(res)
 }
 
 /** An artifact is shared with these people by name. Replaces an earlier one. */
@@ -71,20 +84,18 @@ export async function notifyOfShare(
   artifactId: string,
   actorId: string,
   userIds: string[]
-): Promise<void> {
+): Promise<string[]> {
   const people = JSON.stringify(userIds.filter((id) => id !== actorId))
-  await env.DB.batch([
+  const res = await env.DB.batch<{ user_id: string }>([
     env.DB.prepare(
       `DELETE FROM notifications WHERE artifact_id = ?1 AND comment_id IS NULL
          AND user_id IN (SELECT value FROM json_each(?2))`
     ).bind(artifactId, people),
-    env.DB.prepare(`${INSERT} SELECT value, 'share', ?1, NULL, ?3, ?4 FROM json_each(?2)`).bind(
-      artifactId,
-      people,
-      actorId,
-      nowSeconds()
-    )
+    env.DB.prepare(
+      `${INSERT} SELECT value, 'share', ?1, NULL, ?3, ?4 FROM json_each(?2) RETURNING user_id`
+    ).bind(artifactId, people, actorId, nowSeconds())
   ])
+  return told(res)
 }
 
 export interface NotificationRow extends AccessFields {
@@ -99,6 +110,7 @@ export interface NotificationRow extends AccessFields {
   actor_name: string | null
   created_at: number
   read_at: number | null
+  emailed_at: number | null
 }
 
 const ROWS_MAX = 300
@@ -107,7 +119,7 @@ const ROWS_MAX = 300
 export async function listNotificationRows(env: Env, userId: string): Promise<NotificationRow[]> {
   const res = await env.DB.prepare(
     `SELECT n.id, n.kind, n.artifact_id, a.title, COALESCE(c.parent_id, c.id) AS thread_id,
-            n.actor_id, u.email AS actor_email, u.name AS actor_name, n.created_at, n.read_at,
+            n.actor_id, u.email AS actor_email, u.name AS actor_name, n.created_at, n.read_at, n.emailed_at,
             a.created_by, a.visibility, ${grantLevelSql('?1')} AS grant_level
      FROM notifications n
      JOIN artifacts a ON a.id = n.artifact_id
@@ -178,4 +190,48 @@ export async function pruneNotifications(env: Env, olderThanSec: number): Promis
     .bind(nowSeconds() - olderThanSec)
     .run()
   return res.meta.changes ?? 0
+}
+
+/** Mark these as emailed. Only those that still have to be: resolves to which. */
+export async function claimForEmail(env: Env, ids: number[]): Promise<number[]> {
+  const res = await env.DB.prepare(
+    `UPDATE notifications SET emailed_at = ?2
+     WHERE id IN (SELECT value FROM json_each(?1)) AND emailed_at IS NULL AND read_at IS NULL
+     RETURNING id`
+  )
+    .bind(JSON.stringify(ids), nowSeconds())
+    .all<{ id: number }>()
+  return (res.results ?? []).map((r) => r.id)
+}
+
+/** The email about these did not go out. */
+export async function releaseFromEmail(env: Env, ids: number[]): Promise<void> {
+  await env.DB.prepare(
+    `UPDATE notifications SET emailed_at = NULL WHERE id IN (SELECT value FROM json_each(?1))`
+  )
+    .bind(JSON.stringify(ids))
+    .run()
+}
+
+/** The address of someone who wants these emails, else null. */
+export async function emailRecipient(env: Env, userId: string): Promise<string | null> {
+  const row = await env.DB.prepare(
+    `SELECT email FROM users WHERE id = ?1 AND status = 'active' AND notify_by_email = 1`
+  )
+    .bind(userId)
+    .first<{ email: string }>()
+  return row?.email ?? null
+}
+
+export async function getNotifyByEmail(env: Env, userId: string): Promise<boolean> {
+  const row = await env.DB.prepare(`SELECT notify_by_email FROM users WHERE id = ?1`)
+    .bind(userId)
+    .first<{ notify_by_email: number }>()
+  return row?.notify_by_email === 1
+}
+
+export async function setNotifyByEmail(env: Env, userId: string, on: boolean): Promise<void> {
+  await env.DB.prepare(`UPDATE users SET notify_by_email = ?2 WHERE id = ?1`)
+    .bind(userId, on ? 1 : 0)
+    .run()
 }

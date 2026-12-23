@@ -33,6 +33,10 @@ PUBLIC_BASE_URL=https://your-worker.workers.dev
 # only to serve hosted HTML pages. Unset = the feature is off. See README §2f.
 # ARTIFACT_PUBLIC_URL=https://artifacts.example.com
 
+# Email about unread notifications: the sender, on a domain set up in Cloudflare
+# Email Service. Unset = no email. See README §2g.
+# EMAIL_FROM=notifications@notify.example.com
+
 # Operator alerting (optional). Slack/Discord/generic incoming-webhook URL —
 # when set, cron/queue/poison-message failures are POSTed here (ops/alert.ts).
 # Set via `wrangler secret put ALERT_WEBHOOK_URL`. Unset ⇒ alerting is a no-op.

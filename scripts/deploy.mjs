@@ -57,6 +57,9 @@ const accessPolicy = process.env.ACCESS_POLICY ?? fileVars.ACCESS_POLICY
 // Skill publish policy for the BASE deploy (open | review), same injection.
 const skillPublishPolicy = process.env.SKILL_PUBLISH_POLICY ?? fileVars.SKILL_PUBLISH_POLICY
 
+// Sender of notification emails for the BASE deploy, same injection.
+const emailFrom = process.env.EMAIL_FROM ?? fileVars.EMAIL_FROM
+
 // Origin of the artifact host; '' = artifact hosting off. It drives the worker's
 // var AND the SPA's `frame-src`, which must agree, so a tenant (`--config`)
 // deploy reads it from the very config wrangler is about to use.
@@ -91,6 +94,7 @@ const vars = [
 if (!configPath && githubUsers) vars.push(['ALLOWED_GITHUB_USERS', githubUsers])
 if (!configPath && accessPolicy) vars.push(['ACCESS_POLICY', accessPolicy])
 if (!configPath && skillPublishPolicy) vars.push(['SKILL_PUBLISH_POLICY', skillPublishPolicy])
+if (!configPath && emailFrom) vars.push(['EMAIL_FROM', emailFrom])
 if (!configPath && artifactUrl) vars.push(['ARTIFACT_PUBLIC_URL', artifactUrl])
 const varArgs = vars.flatMap(([k, v]) => ['--var', `${k}:${v}`])
 const configArgs = configPath ? ['-c', configPath] : []

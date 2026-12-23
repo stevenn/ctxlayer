@@ -1,11 +1,21 @@
 /** The caller's own inbox: read it, and mark things as read. */
 
 import { Hono } from 'hono'
-import { MarkNotificationsReadRequest } from '@ctxlayer/shared'
+import {
+  type Inbox,
+  MarkNotificationsReadRequest,
+  NotificationEmailRequest
+} from '@ctxlayer/shared'
 import { requireCsrf } from '../auth/csrf'
 import { requireUser, type AuthedVariables } from '../auth/middleware'
-import { markNotificationsRead, markShareRead } from '../db/queries/notifications'
+import {
+  getNotifyByEmail,
+  markNotificationsRead,
+  markShareRead,
+  setNotifyByEmail
+} from '../db/queries/notifications'
 import type { Env } from '../env'
+import { sendsEmail } from '../notifications/email'
 import { readInbox } from '../notifications/inbox'
 import { parseJsonBody } from './respond'
 
@@ -13,7 +23,21 @@ export const notificationsRoute = new Hono<{ Bindings: Env; Variables: AuthedVar
 notificationsRoute.use('*', requireUser)
 notificationsRoute.use('*', requireCsrf)
 
-notificationsRoute.get('/', async (c) => c.json(await readInbox(c.env, c.get('user').userId)))
+notificationsRoute.get('/', async (c) => {
+  const { userId } = c.get('user')
+  const [inbox, email] = await Promise.all([
+    readInbox(c.env, userId),
+    sendsEmail(c.env) ? getNotifyByEmail(c.env, userId) : null
+  ])
+  return c.json({ ...inbox, email } satisfies Inbox)
+})
+
+notificationsRoute.put('/email', async (c) => {
+  const parsed = await parseJsonBody(c, NotificationEmailRequest)
+  if (!parsed.ok) return parsed.res
+  await setNotifyByEmail(c.env, c.get('user').userId, parsed.data.on)
+  return c.body(null, 204)
+})
 
 // Those about comments are also marked when the comments are: see artifacts/comments.ts.
 notificationsRoute.put('/read', async (c) => {
