@@ -146,6 +146,27 @@ export async function softDeleteArtifact(env: Env, id: string): Promise<void> {
     .run()
 }
 
+/** Deleted before the given time (unix seconds), longest ago first. */
+export async function listDeletedArtifactIds(
+  env: Env,
+  before: number,
+  limit: number
+): Promise<string[]> {
+  const res = await env.DB.prepare(
+    `SELECT id FROM artifacts WHERE deleted_at < ?1 ORDER BY deleted_at LIMIT ?2`
+  )
+    .bind(before, limit)
+    .all<{ id: string }>()
+  return (res.results ?? []).map((r) => r.id)
+}
+
+/** Remove the row for good; its versions and tags cascade. Only once deleted. */
+export async function purgeArtifactRow(env: Env, id: string, before: number): Promise<void> {
+  await env.DB.prepare(`DELETE FROM artifacts WHERE id = ?1 AND deleted_at < ?2`)
+    .bind(id, before)
+    .run()
+}
+
 // ----- search index --------------------------------------------------------
 
 /** What the search index should hold for an artifact, deleted ones included. */
