@@ -18,6 +18,7 @@ import type { Env } from '../env'
 import { notify } from '../ops/alert'
 import { errMessage } from '../util/errors'
 import { escapeHtml } from '../util/html'
+import { EMAIL_LOGO } from './email-logo'
 import { visibleNotifications } from './inbox'
 
 export const EMAIL_DELAY_SECONDS = 10 * 60
@@ -73,6 +74,7 @@ export async function sendWaiting(env: Env, userId: string): Promise<{ retryIn?:
       from: { email: env.EMAIL_FROM, name: 'ctxlayer' },
       to,
       headers: { 'Auto-Submitted': 'auto-generated' },
+      attachments: [EMAIL_LOGO],
       ...composeEmail(env.PUBLIC_BASE_URL, items)
     })
     return {}
@@ -108,7 +110,7 @@ export function composeEmail(
   items: AppNotification[]
 ): { subject: string; text: string; html: string } {
   const base = appUrl.replace(/\/+$/, '')
-  const lines = items.slice(0, LISTED_MAX).map((n) => {
+  const lines: Line[] = items.slice(0, LISTED_MAX).map((n) => {
     const who = n.actor ? oneLine(mentionLabel(n.actor)) : 'A former member'
     return {
       who,
@@ -130,15 +132,46 @@ export function composeEmail(
       ...(more > 0 ? [`And ${more} more in your inbox.`] : []),
       `Your inbox, where you can also turn these emails off:\n${inbox}`
     ].join('\n\n'),
-    html: `<div style="font-family:system-ui,sans-serif;font-size:15px;line-height:1.5;color:#0f172a">
-${lines
-  .map(
-    (l) =>
-      `<p>${escapeHtml(l.who)} ${l.what}<br><a href="${escapeHtml(l.url)}">${escapeHtml(l.title)}</a></p>`
-  )
-  .join('\n')}
-${more > 0 ? `<p>And ${more} more in your inbox.</p>` : ''}
-<p style="font-size:13px;color:#64748b">You have not read this in ctxlayer yet. <a href="${escapeHtml(inbox)}" style="color:#64748b">Open your inbox, or turn these emails off</a>.</p>
-</div>`
+    html: htmlBody(lines, more, base, inbox)
   }
+}
+
+type Line = { who: string; what: string; title: string; url: string }
+
+/** Tables and inline styles, as mail apps leave out most else. Colours are the app's. */
+function htmlBody(lines: Line[], more: number, base: string, inbox: string): string {
+  const [first] = lines
+  const button =
+    first && lines.length === 1
+      ? { url: first.url, label: 'Open the page' }
+      : { url: inbox, label: 'Open your inbox' }
+  const rows = lines.map(
+    (l, i) => `<tr><td style="padding:14px 24px;${i > 0 ? 'border-top:1px solid #e2e8f0' : ''}">
+<div style="font-size:14px;color:#475569">${escapeHtml(l.who)} ${l.what}</div>
+<a href="${escapeHtml(l.url)}" style="font-size:16px;font-weight:600;color:#0f172a;text-decoration:none">${escapeHtml(l.title)}</a>
+</td></tr>`
+  )
+  return `<!doctype html>
+<html lang="en"><body style="margin:0;padding:0;background:#f1f5f9">
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#f1f5f9;font-family:system-ui,-apple-system,'Segoe UI',Arial,sans-serif;line-height:1.5"><tr><td align="center" style="padding:24px 12px">
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="max-width:520px;text-align:left">
+<tr><td style="padding:0 0 14px">
+<a href="${escapeHtml(`${base}/app`)}" style="display:inline-block;padding:5px 14px 5px 10px;background:#ffffff;border:1px solid #cbd5e1;border-radius:999px;font-size:14px;font-weight:600;color:#0f172a;text-decoration:none"><img src="cid:${EMAIL_LOGO.contentId}" width="18" height="18" alt="" style="vertical-align:-4px;border:0;margin-right:6px">ctxlayer</a>
+</td></tr>
+<tr><td style="background:#ffffff;border:1px solid #cbd5e1;border-radius:12px">
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0">
+<tr><td style="height:6px;font-size:0">&nbsp;</td></tr>
+${rows.join('\n')}
+${more > 0 ? `<tr><td style="padding:0 24px 14px;font-size:14px;color:#475569">And ${more} more in your inbox.</td></tr>` : ''}
+<tr><td style="padding:6px 24px 22px">
+<a href="${escapeHtml(button.url)}" style="display:inline-block;padding:8px 16px;background:#2563eb;border-radius:8px;font-size:14px;font-weight:600;color:#ffffff;text-decoration:none">${button.label}</a>
+</td></tr>
+</table>
+</td></tr>
+<tr><td style="padding:14px 4px 0;font-size:12px;color:#64748b">
+You have not read this in ctxlayer yet. <a href="${escapeHtml(inbox)}" style="color:#64748b">Open your inbox, or turn these emails off</a>.
+</td></tr>
+</table>
+</td></tr></table>
+</body></html>`
 }
