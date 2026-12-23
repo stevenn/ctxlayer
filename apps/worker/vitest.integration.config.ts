@@ -27,6 +27,7 @@ export default defineConfig(async () => {
   return {
     plugins: [
       cloudflareTest({
+        main: './test/integration/worker.ts',
         singleWorker: true,
         isolatedStorage: true,
         miniflare: {
@@ -43,6 +44,7 @@ export default defineConfig(async () => {
           // Real KV for the workers-oauth-provider security tests — the
           // provider keeps clients/grants/keys in OAUTH_KV.
           kvNamespaces: ['OAUTH_KV'],
+          durableObjects: { DOC_ROOM_DO: 'DocRoomDO' },
           bindings: {
             TEST_MIGRATIONS: migrations
           }
