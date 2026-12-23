@@ -211,8 +211,8 @@ CREATE INDEX idx_artifact_tags_lookup ON artifact_tags(tag_kind, tag_value);
 - Claude writes artifact files without a doctype, because claude.ai adds the
   document skeleton at publish. The view route adds doctype, charset and viewport
   when the file has no doctype.
-- Nothing is purged. A deleted artifact stops opening at once; its rows and files
-  stay in storage. An artifact whose first upload never arrives stays as an
+- A deleted artifact stops opening at once. The nightly run removes its rows, files
+  and vectors for good after 30 days (`artifacts/purge.ts`). An artifact whose first upload never arrives stays as an
   unlisted row.
 
 ## Access
@@ -489,6 +489,6 @@ Taken by the operator on 2026-12-22.
 | How pages get in | Through the publish skill only. The SPA has no upload |
 | Editable details | None in the SPA. Title, description and tags are what the last publish sent |
 | Address | Permanent, see [above](#permanent-address) |
-| Cleanup of deleted pages | None |
+| Cleanup of deleted pages | Permanently removed 30 days after deletion |
 | External scripts | Allowed from the listed CDNs. Viewers' browsers contact those hosts |
 | Built-in Artifact tool in Claude Code | Stays on. The skill guides the choice |

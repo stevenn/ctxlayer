@@ -15,6 +15,7 @@ import { pruneOrphanOAuthClients } from './oauth/prune-clients'
 import { sweepIdleGrants } from './oauth/grant-sweep'
 import { MCP_LOGIN_IDLE_DAYS } from './oauth/login-activity'
 import { listDueGitSyncs } from './git/sync'
+import { purgeDeletedArtifacts } from './artifacts/purge'
 import { audit } from './audit/log'
 import { notify } from './ops/alert'
 import { LAST_CRON_KV_KEY } from './ops/cron-heartbeat'
@@ -327,7 +328,22 @@ const worker: ExportedHandler<Env> = {
       })()
     )
 
-    // 5. Prune the job-runs ledger itself (90d) — recorded like any task.
+    // 5. Permanently remove artifacts deleted more than 30 days ago.
+    ctx.waitUntil(
+      (async () => {
+        try {
+          await recordJobRun(env, 'artifact-purge', () =>
+            purgeDeletedArtifacts(env, Math.floor(controller.scheduledTime / 1000))
+          )
+        } catch (err) {
+          const m = errMessage(err)
+          console.error(`[cron] artifact purge failed: ${m}`)
+          await notify(env, { level: 'error', event: 'cron.artifact_purge_failed', detail: m })
+        }
+      })()
+    )
+
+    // 6. Prune the job-runs ledger itself (90d) — recorded like any task.
     ctx.waitUntil(
       (async () => {
         try {
