@@ -1,13 +1,19 @@
 /**
  * D1 queries for `artifacts`, `artifact_revisions` and `artifact_tags`.
  *
- * Except for `listArtifactsVisibleTo`, nothing here gates access: callers
- * check artifacts/artifact-access.ts. An artifact is only returned once it has
+ * Nothing here gates access: callers check artifacts/artifact-access.ts, for
+ * which rows carry the caller's `grant_level`. An artifact is only returned once it has
  * a stored version, and a revision only once its R2 object is written.
  */
 
-import { suggestSlug, type ArtifactVisibility, type DocTags } from '@ctxlayer/shared'
+import {
+  suggestSlug,
+  type ArtifactGrantLevel,
+  type ArtifactVisibility,
+  type DocTags
+} from '@ctxlayer/shared'
 import type { Env } from '../../env'
+import { grantLevelSql } from './artifact-grants'
 import type { TagKind } from './doc-tags'
 import { buildPatchUpdate, isUniqueViolation, newId, randomSuffix } from './util'
 
@@ -18,12 +24,21 @@ export interface ArtifactRow {
   description: string
   visibility: ArtifactVisibility
   current_rev_id: string
+  /** The owner. Null once their account is deleted. */
   created_by: string | null
   created_by_email: string | null
   created_by_name: string | null
   created_at: number
   updated_at: number
   byte_size: number
+  /** Who published the current version: the owner, or someone who may edit. */
+  published_by: string | null
+  published_by_email: string | null
+  published_by_name: string | null
+  /** The highest grant of the user it was read for, not counting ownership. */
+  grant_level: ArtifactGrantLevel | null
+  /** People and teams it is shared with by name. */
+  grant_count: number
   /** JSON array of [kind, value] pairs. */
   tags_json: string
 }
@@ -41,17 +56,21 @@ export interface ArtifactRevisionRow {
 const nowSeconds = () => Math.floor(Date.now() / 1000)
 
 // The inner join on the current revision is what hides an artifact whose
-// first upload never completed.
+// first upload never completed. ?2 is the user it is read for.
 const SELECT_ARTIFACT = `
   SELECT a.id, a.slug, a.title, a.description, a.visibility, a.current_rev_id,
          a.created_by, a.created_at, a.updated_at,
          u.email AS created_by_email, u.name AS created_by_name,
-         r.byte_size,
+         r.byte_size, r.author_id AS published_by,
+         p.email AS published_by_email, p.name AS published_by_name,
+         ${grantLevelSql('?2')} AS grant_level,
+         (SELECT COUNT(*) FROM artifact_grants c WHERE c.artifact_id = a.id) AS grant_count,
          (SELECT json_group_array(json_array(t.tag_kind, t.tag_value))
             FROM artifact_tags t WHERE t.artifact_id = a.id) AS tags_json
   FROM artifacts a
   JOIN artifact_revisions r ON r.id = a.current_rev_id
   LEFT JOIN users u ON u.id = a.created_by
+  LEFT JOIN users p ON p.id = r.author_id
   WHERE a.deleted_at IS NULL`
 
 /** Just the row, whether or not a page has landed. For the publishing side. */
@@ -62,29 +81,44 @@ export interface ArtifactHead {
   visibility: ArtifactVisibility
   created_by: string | null
   current_rev_id: string | null
+  grant_level: ArtifactGrantLevel | null
 }
 
-export async function getArtifactHead(env: Env, idOrSlug: string): Promise<ArtifactHead | null> {
+export async function getArtifactHead(
+  env: Env,
+  idOrSlug: string,
+  userId: string
+): Promise<ArtifactHead | null> {
   return env.DB.prepare(
-    `SELECT id, title, description, visibility, created_by, current_rev_id
-     FROM artifacts WHERE (id = ?1 OR slug = ?1) AND deleted_at IS NULL`
+    `SELECT a.id, a.title, a.description, a.visibility, a.created_by, a.current_rev_id,
+            ${grantLevelSql('?2')} AS grant_level
+     FROM artifacts a WHERE (a.id = ?1 OR a.slug = ?1) AND a.deleted_at IS NULL`
   )
-    .bind(idOrSlug)
+    .bind(idOrSlug, userId)
     .first<ArtifactHead>()
 }
 
-export async function getArtifactById(env: Env, id: string): Promise<ArtifactRow | null> {
-  return env.DB.prepare(`${SELECT_ARTIFACT} AND a.id = ?1`).bind(id).first<ArtifactRow>()
+/** Without a user, `grant_level` is null: enough to see that it exists. */
+export async function getArtifactById(
+  env: Env,
+  id: string,
+  userId: string | null = null
+): Promise<ArtifactRow | null> {
+  return env.DB.prepare(`${SELECT_ARTIFACT} AND a.id = ?1`).bind(id, userId).first<ArtifactRow>()
 }
 
-/** Everything the caller may read: org-visible plus their own; all for an admin. */
-export async function listArtifactsVisibleTo(
+/**
+ * What the caller may be able to read, newest first. Narrows the rows only:
+ * artifacts/artifact-lookup.ts decides on each.
+ */
+export async function listArtifactCandidates(
   env: Env,
   userId: string,
   role: string
 ): Promise<ArtifactRow[]> {
   const res = await env.DB.prepare(
-    `${SELECT_ARTIFACT} AND (?1 = 'admin' OR a.visibility = 'org' OR a.created_by = ?2)
+    `${SELECT_ARTIFACT} AND (?1 = 'admin' OR a.visibility = 'org' OR a.created_by = ?2
+                             OR ${grantLevelSql('?2')} IS NOT NULL)
      ORDER BY a.updated_at DESC, a.id`
   )
     .bind(role, userId)
@@ -126,11 +160,11 @@ export async function deleteUnstoredArtifact(env: Env, id: string): Promise<void
 export async function patchArtifact(
   env: Env,
   id: string,
-  patch: { title?: string; description?: string; visibility?: ArtifactVisibility }
+  patch: { title?: string; description?: string }
 ): Promise<void> {
   const update = buildPatchUpdate(
     'artifacts',
-    { title: patch.title, description: patch.description, visibility: patch.visibility },
+    { title: patch.title, description: patch.description },
     id,
     { andWhere: 'deleted_at IS NULL' }
   )

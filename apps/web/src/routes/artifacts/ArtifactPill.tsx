@@ -5,11 +5,13 @@ import { BrandMark } from '../../components/brand-mark'
 import { personLabel } from '../../lib/person'
 import { relativeTime } from '../../lib/time'
 import { VersionsSubmenu } from './VersionsSubmenu'
+import { isPrivate } from './VisibilityBadge'
 
 /**
  * The one piece of ctxlayer UI over an artifact: a small corner pill. It says
- * who hosts the page, and its menu says who published it and holds the owner's
- * controls. It sits outside the iframe, so the page cannot cover or change it.
+ * who hosts the page, and its menu says who owns and published it, and holds the
+ * controls that the reader's level allows. It sits outside the iframe, so the page
+ * cannot cover or change it.
  */
 export function ArtifactPill({
   artifact,
@@ -17,7 +19,7 @@ export function ArtifactPill({
   busy,
   onPreview,
   onRestore,
-  onToggleShared,
+  onShare,
   onDelete
 }: {
   artifact: ArtifactDetail
@@ -26,10 +28,14 @@ export function ArtifactPill({
   busy: boolean
   onPreview: (revisionId: string | null) => void
   onRestore: (revisionId: string) => void
-  onToggleShared: () => void
+  onShare: () => void
   onDelete: () => void
 }) {
-  const shared = artifact.visibility === 'org'
+  const { createdBy: owner, publishedBy } = artifact
+  // Someone with edit access can publish too, so say so when it was not the owner.
+  const publisher = publishedBy && publishedBy.id !== owner?.id ? publishedBy : null
+  const isOwner = artifact.level === 'owner'
+  const canEdit = isOwner || artifact.level === 'edit'
 
   // The overlay catches the click that closes the menu: clicks inside the iframe
   // never reach this document.
@@ -47,12 +53,12 @@ export function ArtifactPill({
             {artifact.title}
           </Text>
           <Text fz="xs" c="dimmed">
-            Published by{' '}
-            {artifact.createdBy
-              ? `${personLabel(artifact.createdBy)}, a member of your organization`
+            Owned by{' '}
+            {owner
+              ? `${personLabel(owner)}, a member of your organization`
               : 'a former member of your organization'}
-            . Updated {relativeTime(artifact.updatedAt)}.{' '}
-            {shared ? 'Shared with the organization.' : 'Private.'}
+            .{publisher ? ` This version was published by ${personLabel(publisher)}.` : ''} Updated{' '}
+            {relativeTime(artifact.updatedAt)}. {sharingLine(artifact)}
           </Text>
         </div>
         <Menu.Divider />
@@ -63,20 +69,20 @@ export function ArtifactPill({
             <Menu.Divider />
           </>
         )}
-        {artifact.canWrite && (
+        {isOwner && <Menu.Item onClick={onShare}>Share…</Menu.Item>}
+        {canEdit && (
           <>
-            <Menu.Item onClick={onToggleShared}>
-              {shared ? 'Make private' : 'Share with organization…'}
-            </Menu.Item>
             <VersionsSubmenu
               artifactId={artifact.id}
               currentRevId={artifact.currentRevId}
               selected={previewRev ?? artifact.currentRevId}
               onSelect={(rev) => onPreview(rev === artifact.currentRevId ? null : rev)}
             />
-            <Menu.Item color="red" onClick={onDelete}>
-              Delete…
-            </Menu.Item>
+            {isOwner && (
+              <Menu.Item color="red" onClick={onDelete}>
+                Delete…
+              </Menu.Item>
+            )}
             <Menu.Divider />
           </>
         )}
@@ -86,4 +92,10 @@ export function ArtifactPill({
       </Menu.Dropdown>
     </Menu>
   )
+}
+
+function sharingLine(a: ArtifactDetail): string {
+  if (a.visibility === 'org') return 'Shared with the organization.'
+  if (isPrivate(a)) return 'Private.'
+  return a.level === 'owner' ? 'Shared with people or teams by name.' : 'Shared with you.'
 }
