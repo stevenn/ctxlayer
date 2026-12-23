@@ -18,6 +18,7 @@ import { readBodyCapped } from '../util/read-capped'
 import { artifactLevel, atLeast } from './artifact-access'
 import { localFilesWarning } from './local-files'
 import { artifactUrl, publishVersion, SHOW_URL_NOTE } from './publish'
+import { storageWarning } from './storage-use'
 import { verifyUploadToken } from './upload-token'
 
 export const artifactUploadRoute = new Hono<{ Bindings: Env }>()
@@ -64,6 +65,7 @@ artifactUploadRoute.put('/upload/:token', async (c) => {
       url: artifactUrl(c.env, artifact.id),
       visibility: artifact.visibility,
       ...(await localFilesWarning(bytes)),
+      ...(await storageWarning(bytes)),
       note: SHOW_URL_NOTE
     },
     201

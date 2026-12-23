@@ -215,7 +215,10 @@ CREATE INDEX idx_artifact_tags_lookup ON artifact_tags(tag_kind, tag_value);
   document skeleton at publish. The view route adds doctype, charset and viewport
   when the file has no doctype.
 - One file per version. Publishing replies list local files the page refers to
-  (`artifacts/local-files.ts`); the agent embeds them and publishes again.
+  (`artifacts/local-files.ts`); the agent embeds them and publishes again. They also
+  name storage that does not work here, such as `localStorage`
+  (`artifacts/storage-use.ts`); the agent rewrites it to shared data. ctxlayer does not
+  translate it while the page runs: that would show private settings to everyone.
 - A deleted artifact stops opening at once. The nightly run removes its rows, files
   and vectors for good after 30 days (`artifacts/purge.ts`). An artifact whose first upload never arrives stays as an
   unlisted row.

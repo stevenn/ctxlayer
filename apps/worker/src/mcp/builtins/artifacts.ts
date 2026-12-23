@@ -19,6 +19,7 @@ import {
 } from '../../artifacts/publish'
 import { queueArtifactIndexing } from '../../artifacts/search-index'
 import { changeArtifactSharing } from '../../artifacts/sharing'
+import { storageWarning } from '../../artifacts/storage-use'
 import { signUploadToken, UPLOAD_TOKEN_TTL_SECONDS } from '../../artifacts/upload-token'
 import { signViewToken, VIEW_TOKEN_TTL_SECONDS } from '../../artifacts/view-token'
 import {
@@ -125,7 +126,7 @@ export const publishArtifact = defineBuiltin({
       : { visibility: 'private', audience: audience({ visibility: 'private', grants: [] }) }
     const common = { id, url: artifactUrl(env, id), ...sharing }
     if (bytes) {
-      const warning = await localFilesWarning(bytes)
+      const warning = { ...(await localFilesWarning(bytes)), ...(await storageWarning(bytes)) }
       return jsonResult({ status: 'published', ...common, ...warning, note: SHOW_URL_NOTE })
     }
 
@@ -141,7 +142,8 @@ export const publishArtifact = defineBuiltin({
       upload_command: `curl -sS -T <file.html> '${uploadUrl}'`,
       note:
         'Not published yet. Upload the HTML file with upload_command; its reply says "published", ' +
-        'and lists `missing_files` if the page needs files that are not in it. ' +
+        'and lists `missing_files` if the page needs files that are not in it, and `unsupported_storage` ' +
+        'if it uses storage that does not work here. ' +
         'Then show the user `url` in your reply: in full, on its own line. ' +
         `The link works once, for ${UPLOAD_TOKEN_TTL_SECONDS / 60} minutes, up to ` +
         `${ARTIFACT_MAX_BYTES / 1024 / 1024} MB. Never show the upload link.`
