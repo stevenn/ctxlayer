@@ -15,13 +15,15 @@ import { useBusyAction } from '../../lib/use-busy'
 import { useLoad } from '../../lib/use-load'
 import { DocPathRedirect } from '../doc-path-redirect'
 import { ArtifactPill } from './ArtifactPill'
+import { CommentsPanel } from './CommentsPanel'
 import { explain } from './helpers'
 import { SharingDialog } from './SharingDialog'
 import { isPrivate } from './VisibilityBadge'
 
 /**
  * One artifact at its permanent address (`artifactPath`), filling the window. Mounted outside the app Shell on purpose: the page is the
- * content, and the only ctxlayer UI over it is the corner pill.
+ * content, and the only ctxlayer UI is the corner pill and, when opened, the comments
+ * beside the page.
  *
  * The page is untrusted script, so it runs in a sandboxed iframe on another
  * host, and nothing is exchanged with the frame: no postMessage in either
@@ -42,6 +44,7 @@ function Viewer({ id }: { id: string }) {
   // An earlier version being looked at; null = the published one.
   const [previewRev, setPreviewRev] = useState<string | null>(null)
   const [sharing, setSharing] = useState(false)
+  const [commenting, setCommenting] = useState(false)
   const { busy, run } = useBusyAction({ explain, setError })
   const { data: artifact, reload } = useLoad(
     async (signal) => {
@@ -99,18 +102,22 @@ function Viewer({ id }: { id: string }) {
 
   const revisionId = previewRev ?? artifact.currentRevId
   return (
-    <div className="artifact-stage">
+    <div className={`artifact-stage${commenting ? ' with-comments' : ''}`}>
       {/* Keyed: a frame that changes src would add browser history entries. */}
       <ArtifactFrame key={revisionId} id={id} title={artifact.title} revisionId={revisionId} />
       <ArtifactPill
         artifact={artifact}
         previewRev={previewRev}
         busy={busy}
+        onComments={() => setCommenting(true)}
         onPreview={setPreviewRev}
         onRestore={restore}
         onShare={() => setSharing(true)}
         onDelete={remove}
       />
+      {commenting && (
+        <CommentsPanel artifactId={id} onSeen={reload} onClose={() => setCommenting(false)} />
+      )}
       {sharing && (
         <SharingDialog artifact={artifact} onChanged={reload} onClose={() => setSharing(false)} />
       )}

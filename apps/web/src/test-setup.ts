@@ -21,3 +21,8 @@ if (!window.matchMedia) {
     dispatchEvent: vi.fn()
   }))
 }
+
+// Nor document.fonts, which Mantine's autosizing Textarea listens to.
+if (!document.fonts) {
+  Object.defineProperty(document, 'fonts', { value: new EventTarget() })
+}

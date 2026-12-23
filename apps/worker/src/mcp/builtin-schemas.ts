@@ -11,16 +11,21 @@
  * no arguments simply have no entry.
  */
 import { z } from 'zod'
-import { ArtifactVisibility, GivableArtifactLevel, SearchScope } from '@ctxlayer/shared'
+import {
+  ArtifactCommentText,
+  ArtifactGrantLevel,
+  ArtifactVisibility,
+  SearchScope
+} from '@ctxlayer/shared'
 import { SEARCH_K_MAX } from '../rag/search'
 
 /** Most page source or text that goes through a tool call, either way. */
 export const ARTIFACT_INLINE_BYTES = 256 * 1024
 
 /** "none" removes the person or team again. */
-const namedLevel = z.enum([...GivableArtifactLevel.options, 'none'])
+const namedLevel = z.enum([...ArtifactGrantLevel.options, 'none'])
 const NAMED_LEVELS =
-  '"view": open the page. "edit": also publish new versions. "none": remove their access. People and teams not listed keep what they have.'
+  '"view": open the page. "comment": also read and write comments. "edit": also publish new versions. "none": remove their access. People and teams not listed keep what they have.'
 
 const artifactRef = z.string().min(1).describe('Its address (https://…/a/<id>), id or slug.')
 
@@ -160,6 +165,22 @@ export const BUILTIN_INPUT_SHAPES = {
       .optional()
       .describe(
         '"text" (default) to read it, "html" for the source, "download_url" for a one-minute link to fetch the source with a shell before editing it.'
+      )
+  },
+  list_artifact_comments: {
+    artifact: artifactRef,
+    include_resolved: z.boolean().optional().describe('Also return resolved threads.'),
+    limit: z.number().int().min(1).max(100).optional().describe('Most threads. Default 20.')
+  },
+  comment_on_artifact: {
+    artifact: artifactRef,
+    text: ArtifactCommentText.describe('The comment, as plain text. Markdown is not rendered.'),
+    thread: z
+      .string()
+      .min(1)
+      .optional()
+      .describe(
+        'To reply: the `thread` from list_artifact_comments. A reply reopens a resolved thread. Omit to start a new thread.'
       )
   },
   save_draft_skill: {

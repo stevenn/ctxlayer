@@ -1,0 +1,167 @@
+/**
+ * Comments on an artifact, shared by the REST routes and the agent tools: who
+ * may do what with one, the threads as a caller sees them, and the audit trail.
+ * Callers have checked that the actor has the level 'comment'
+ * (docs/plan/Q-artifact-comments-and-data.md, phase 2).
+ *
+ * The text is what other people wrote. A path that returns it to an agent must
+ * run it through the gate in mcp/provenance.ts.
+ */
+
+import {
+  ARTIFACT_COMMENTS_MAX,
+  type ArtifactComment,
+  type ArtifactComments,
+  type ArtifactLevel,
+  type UserSummary
+} from '@ctxlayer/shared'
+import { audit } from '../audit/log'
+import {
+  countArtifactComments,
+  deleteArtifactComment,
+  getArtifactComment,
+  getLastReadSeq,
+  insertArtifactComment,
+  listArtifactComments,
+  setArtifactThreadResolved,
+  type ArtifactCommentRow,
+  type CommentCounts
+} from '../db/queries/artifact-comments'
+import type { Env } from '../env'
+import { artifactLevel, atLeast, type AccessFields } from './artifact-access'
+
+export interface Actor {
+  userId: string
+  level: ArtifactLevel
+}
+
+type CommentFields = Pick<ArtifactCommentRow, 'author_id' | 'parent_id' | 'deleted_at'>
+
+const isAuthor = (c: CommentFields, userId: string) => c.author_id === userId
+
+export const canChangeComment = (c: CommentFields, { userId }: Actor) =>
+  c.deleted_at === null && isAuthor(c, userId)
+
+export const canDeleteComment = (c: CommentFields, { userId, level }: Actor) =>
+  c.deleted_at === null && (isAuthor(c, userId) || level === 'owner')
+
+export const canResolveThread = (c: CommentFields, { userId, level }: Actor) =>
+  c.parent_id === null && (isAuthor(c, userId) || atLeast(level, 'edit'))
+
+/** Every thread, as this person sees it. */
+export async function readComments(
+  env: Env,
+  artifact: { id: string; current_rev_id: string | null },
+  actor: Actor
+): Promise<ArtifactComments> {
+  const [rows, lastReadSeq] = await Promise.all([
+    listArtifactComments(env, artifact.id),
+    getLastReadSeq(env, artifact.id, actor.userId)
+  ])
+  const view = (c: ArtifactCommentRow): ArtifactComment => ({
+    id: c.id,
+    seq: c.seq,
+    author: c.deleted_at === null ? person(c.author_id, c.author_email, c.author_name) : null,
+    viaAgent: c.via === 'agent',
+    text: c.body,
+    createdAt: c.created_at,
+    editedAt: c.edited_at,
+    deleted: c.deleted_at !== null,
+    onEarlierVersion: c.revision_id !== artifact.current_rev_id,
+    mine: canChangeComment(c, actor),
+    canDelete: canDeleteComment(c, actor)
+  })
+  const replies = new Map<string | null, ArtifactCommentRow[]>()
+  for (const c of rows) {
+    const siblings = replies.get(c.parent_id)
+    if (siblings) siblings.push(c)
+    else replies.set(c.parent_id, [c])
+  }
+  const threads = (replies.get(null) ?? []).reverse().map((c) => ({
+    ...view(c),
+    resolvedAt: c.resolved_at,
+    resolvedBy: person(c.resolved_by, c.resolved_by_email, c.resolved_by_name),
+    canResolve: canResolveThread(c, actor),
+    replies: (replies.get(c.id) ?? []).map(view)
+  }))
+  return { threads, lastReadSeq, lastSeq: rows.at(-1)?.seq ?? 0 }
+}
+
+type By = { actorId: string; via: 'app' | 'agent' }
+
+/** Start a thread, or reply to one. */
+export async function addComment(
+  env: Env,
+  artifactId: string,
+  input: { text: string; threadId?: string },
+  by: By
+): Promise<{ id: string; threadId: string } | { error: 'thread_not_found' | 'full' }> {
+  const id = await insertArtifactComment(env, {
+    artifactId,
+    threadId: input.threadId ?? null,
+    authorId: by.actorId,
+    via: by.via,
+    body: input.text
+  })
+  if (!id) {
+    const thread = input.threadId && (await getArtifactComment(env, artifactId, input.threadId))
+    const missing = input.threadId && (!thread || thread.parent_id !== null)
+    return { error: missing ? 'thread_not_found' : 'full' }
+  }
+  const threadId = input.threadId ?? id
+  await log(env, 'artifact.comment', artifactId, by, { commentId: id, threadId })
+  return { id, threadId }
+}
+
+export const FULL_MESSAGE = `This page has ${ARTIFACT_COMMENTS_MAX} comments, the most it can hold.`
+
+export async function removeComment(
+  env: Env,
+  artifactId: string,
+  comment: ArtifactCommentRow,
+  by: By
+): Promise<void> {
+  await deleteArtifactComment(env, comment)
+  await log(env, 'artifact.comment_delete', artifactId, by, {
+    commentId: comment.id,
+    authorId: comment.author_id
+  })
+}
+
+export async function resolveThread(
+  env: Env,
+  artifactId: string,
+  threadId: string,
+  resolved: boolean,
+  by: By
+): Promise<void> {
+  if (!(await setArtifactThreadResolved(env, threadId, resolved ? by.actorId : null))) return
+  const action = resolved ? 'artifact.comment_resolve' : 'artifact.comment_reopen'
+  await log(env, action, artifactId, by, { threadId })
+}
+
+/**
+ * Comment counts for the artifacts where the caller has 'comment' as a plain
+ * member. The others get none: a viewer may not know there are comments, and an
+ * admin would see a number on every page in the organization.
+ */
+export async function commentCounts(
+  env: Env,
+  userId: string,
+  rows: (AccessFields & { id: string })[]
+): Promise<(id: string) => CommentCounts | null> {
+  const ids = rows
+    .filter((row) => atLeast(artifactLevel(row, userId, 'user'), 'comment'))
+    .map((row) => row.id)
+  const allowed = new Set(ids)
+  const counts = await countArtifactComments(env, userId, ids)
+  return (id) => (allowed.has(id) ? (counts.get(id) ?? { open: 0, new: 0 }) : null)
+}
+
+// Never the text: the audit log outlives a deleted comment.
+const log = (env: Env, action: string, target: string, by: By, meta: Record<string, unknown>) =>
+  audit(env, { actorId: by.actorId, action, target, meta: { via: by.via, ...meta } })
+
+function person(id: string | null, email: string | null, name: string | null): UserSummary | null {
+  return id ? { id, email: email ?? '', name } : null
+}

@@ -16,7 +16,7 @@ to the deployment, without a claude.ai account.
 |---|---|
 | One self-contained HTML file per artifact, up to 10 MiB | Multi-file sites, separate assets |
 | Private or org-wide visibility; since [Q](Q-artifact-comments-and-data.md) also named people and teams | Anonymous public links |
-| Immutable versions, revert | Comments, collaborative editing |
+| Immutable versions, revert; since [Q](Q-artifact-comments-and-data.md) also comments | Collaborative editing |
 | Publish and read over MCP | Inline rendering in the Claude conversation |
 | Search through `search_docs` / `/api/search` | Live data, shared storage, `window.claude.*` |
 

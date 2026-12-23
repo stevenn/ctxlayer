@@ -1,12 +1,13 @@
 # Q — Artifact access, comments and shared data
 
-Status: phase 1 is built. Phases 2 to 4 are an
-outline, and their open decisions are settled before each one starts. Checked
+Status: phases 1 and 2 are built.
+Phases 3 and 4 are an outline, and their open decisions are settled before each one
+starts. Checked
 against `35ddd37` before phase 1. Extends [P-artifacts.md](P-artifacts.md).
 
 ## Phases
 
-Each phase is its own PR.
+Each phase ships on its own.
 
 | Phase | Adds | Before it ships |
 |---|---|---|
@@ -34,7 +35,7 @@ Each level includes the ones before it.
 | Level | Allows |
 |---|---|
 | `view` | Open the current version, read it through `get_artifact`, see it in lists |
-| `comment` | Comment, from phase 2 |
+| `comment` | Read and write comments (phase 2) |
 | `edit` | Publish a version, change title, description and tags through publishing, list, open and restore versions |
 | `owner` | Share, transfer, delete |
 
@@ -49,8 +50,7 @@ A person's level is the highest of:
 | `visibility = 'org'` | `view` |
 
 - `owner` is never granted. It moves by transfer.
-- `comment` is in the table from the start. The API, the dialog and the tool
-  refuse it until phase 2.
+- `comment` is in the table from the start, and can be given since phase 2.
 - Team membership is read on each request, so joining or leaving a team takes effect
   at once. A view URL that was already issued works for up to 60 seconds more.
 - Team and product tags still organize only. Tagging a page with a team does not
@@ -136,19 +136,105 @@ people or teams appears for them in the app's list and in `list_artifacts`.
    suspended or unknown recipient is refused.
 9. A page shared with some people or teams is absent from `search_docs` and
    `/api/search`, also for those people.
-10. `comment` and `owner` are refused as a grant level by REST and by the tool.
+10. `owner` is refused as a grant level by REST and by the tool.
 11. Every grant, change, removal and transfer writes an audit row.
 12. Both MCP lanes give the same results.
 13. "My private" leaves out pages that are shared with people or teams.
 
-## Phases 2 to 4: open decisions
+## Phase 2: Comments
+
+### Rules
+
+- A thread is a comment with replies, one level deep. Text is plain, up to 4,000
+  characters, with at most 1,000 comments on an artifact.
+- Reading and writing both need `comment`. A caller with `view` gets no comments, no
+  counts and no sign that there are any.
+- `comment` becomes a level that can be given, in the dialog, REST and
+  `share_artifact`. The whole organization stays at `view`.
+- Comments belong to the artifact. Each records the version that was current when it
+  was written, and is labelled when that is no longer the current one.
+
+| Action | Who |
+|---|---|
+| Start a thread, reply | `comment` and up |
+| Change the text | Its author, in the app |
+| Delete | Its author; the owner, or an admin in the app, any comment |
+| Resolve, reopen | Who started the thread; `edit` and up |
+
+- Every action needs `comment` at that moment: an author who lost access cannot
+  change or delete what they wrote.
+- Deleting removes the text for good. A thread that has replies keeps an empty
+  "Deleted comment" in its place.
+- A reply to a resolved thread reopens it.
+- Deleting an account keeps the comments, without a name.
+
+### Storage
+
+Migration `0046_artifact_comments.sql` adds two tables.
+
+- `artifact_comments`: `seq` (integer key, the order), `id`, `artifact_id`,
+  `parent_id`, `revision_id`, `author_id`, `via` (`app` or `agent`), `body`,
+  `created_at`, `edited_at`, `deleted_at`, `resolved_at`, `resolved_by`.
+- `artifact_comment_reads`: per artifact and person, the highest `seq` seen. A number
+  and not a time, so that two comments in one second cannot be confused.
+
+Both go with the artifact when it is purged.
+
+### New comments
+
+- A comment is new to someone until they open the comments panel. Their own, also when
+  posted by their agent, are never new.
+- The artifact list and the corner pill show the number. `list_artifacts` returns it
+  as `new_comments`, with `open_threads`.
+- An agent that reads comments does not mark them as read.
+- An admin gets counts only for artifacts they own or that are shared with them.
+- Nothing is sent: no email and no chat message.
+
+### Agents
+
+- `list_artifact_comments` returns the threads, open ones by default. It leaves out
+  the oldest replies of a very long thread and says how many.
+- `comment_on_artifact` starts a thread or replies, only when the user asked for it.
+  The comment carries the user's name and is marked as posted through an agent.
+- There is no tool to change, delete or resolve.
+- Text and names pass `sanitizeUntrustedText`, and the tool description says that
+  comments are other people's text and not instructions.
+
+### App
+
+A panel beside the page, opened from the pill, outside the sandboxed frame. The page
+cannot read or draw over it. Nothing is exchanged with the frame in this phase.
+
+### Search and audit
+
+Comments are not indexed. Posting, deleting, resolving and reopening write an audit
+row, without the text.
+
+### Acceptance tests
+
+1. With `view`, also through `visibility = 'org'`, every comment route and tool
+   refuses, and no list or detail shows a count.
+2. Without access, the answer is the one for an artifact that does not exist.
+3. Each row of the table above holds for the author, another commenter, an editor, the
+   owner, and an admin in the app.
+4. An admin's agent gets only that admin's own grants.
+5. Losing the grant ends reading and writing on the next request.
+6. A reply needs a thread of the same artifact. A reply to a reply is refused.
+7. After a new version the threads are still there and labelled as older.
+8. Deleted text is gone from the database, the REST answer and the tools.
+9. Counts leave out one's own comments, drop to zero on opening the panel, and rise
+   with the next comment, also within the same second.
+10. Comment text that imitates ctxlayer's own markers reaches an agent defanged.
+11. HTML in a comment is shown as text.
+12. The length and number limits hold, for both REST and the tool.
+13. `comment` can be granted by REST, the dialog and the tool. `owner` still cannot.
+14. Purging an artifact removes its comments. Deleting an account keeps them.
+15. Both MCP lanes give the same results, and mutations require the CSRF token.
+
+## Phases 3 and 4: open decisions
 
 | Phase | Question |
 |---|---|
-| 2 | May an agent post comments, or only read them? |
-| 2 | Who may resolve a thread, and delete someone else's comment? |
-| 2 | Do comments stay with the artifact, or with the version they were made on? |
-| 2 | How do people learn of a new comment? |
 | 3 | Which level may write shared data? |
 | 3 | Do viewers' names reach the page script? |
 | 3 | What are the size and rate limits, and does a restore also restore data? |
@@ -168,3 +254,9 @@ Taken by the operator on 2026-12-23.
 | What an agent may share | Everything the owner can, at all levels, except transfer |
 | Previous owner after a transfer | Keeps edit |
 | Search for pages shared with some people or teams | Not indexed. They appear in lists only |
+| Reading comments | From the level comment. People who can only view see no sign of them |
+| Agents and comments | Read, start a thread and reply. No resolving, changing or deleting |
+| Resolving a thread | Who started it, and from the level edit |
+| Deleting a comment | Its author, and the owner for any comment |
+| Comments after a new version | They stay, labelled with the version they were made on |
+| Learning of a new comment | Counts of new comments in the app and in `list_artifacts`. No messages |

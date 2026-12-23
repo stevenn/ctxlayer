@@ -1,12 +1,11 @@
 import {
-  artifactIdFrom,
   ARTIFACT_MAX_BYTES,
   clampTags,
-  type ArtifactLevel,
+  type ArtifactGrantLevel,
   type DocTags
 } from '@ctxlayer/shared'
-import { artifactLevel, atLeast } from '../../artifacts/artifact-access'
 import { listReadableArtifacts } from '../../artifacts/artifact-lookup'
+import { commentCounts } from '../../artifacts/comments'
 import { localFilesWarning } from '../../artifacts/local-files'
 import { pageText } from '../../artifacts/page-text'
 import {
@@ -26,11 +25,11 @@ import {
   type GrantChange
 } from '../../db/queries/artifact-grants'
 import {
-  getArtifactHead,
   parseArtifactTags,
   patchArtifact,
   replaceArtifactTags,
-  type ArtifactHead
+  type ArtifactHead,
+  type ArtifactRow
 } from '../../db/queries/artifacts'
 import { findTeamsByRef } from '../../db/queries/teams'
 import { findByEmail } from '../../db/queries/users'
@@ -41,29 +40,8 @@ import { artifactHostUrl } from '../../util/artifact-host'
 import { ARTIFACT_INLINE_BYTES, BUILTIN_INPUT_SHAPES } from '../builtin-schemas'
 import { sanitizeUntrustedStructured, sanitizeUntrustedText } from '../provenance'
 import { errText } from '../tool-result'
+import { findArtifact, hasArtifactHost } from './artifact-target'
 import { defineBuiltin, jsonResult } from './types'
-
-// An agent acts with the caller's own rights as a plain member, never as an
-// admin: only what they own or what is shared with them counts. Instructions
-// injected into an admin's agent therefore cannot open or expose somebody else's
-// private page. Admins do that in the app.
-
-/** Tools exist only where there is a host to serve pages from. */
-const enabled = (env: Env) => artifactHostUrl(env) !== null
-
-type Lookup = { row: ArtifactHead } | { error: string }
-
-const TOO_LOW: Partial<Record<ArtifactLevel, string>> = {
-  edit: 'This user can open this artifact but not change it. They can ask its owner for edit access, or publish a new one.',
-  owner: 'Only its owner can change who can open this artifact.'
-}
-
-async function find(env: Env, userId: string, ref: string, needed: ArtifactLevel): Promise<Lookup> {
-  const row = await getArtifactHead(env, artifactIdFrom(ref), userId)
-  const level = row && artifactLevel(row, userId, 'user')
-  if (!row || !level) return { error: `artifact not found: ${ref}` }
-  return atLeast(level, needed) ? { row } : { error: TOO_LOW[needed] ?? 'Not allowed.' }
-}
 
 type Sharing = { visibility: ArtifactHead['visibility']; grants: ArtifactGrantRow[] }
 
@@ -96,7 +74,7 @@ async function sharingFields(env: Env, row: ArtifactHead, userId: string) {
 /** `publish_artifact` — a new page, or a new version of an existing one. */
 export const publishArtifact = defineBuiltin({
   name: 'publish_artifact',
-  enabled,
+  enabled: hasArtifactHost,
   inputShape: BUILTIN_INPUT_SHAPES.publish_artifact,
   run: async ({ title, description, tags: tagList, artifact: ref, html }, { env, user }) => {
     const userId = user?.userId
@@ -116,7 +94,7 @@ export const publishArtifact = defineBuiltin({
 
     let row: ArtifactHead | null = null
     if (ref) {
-      const found = await find(env, userId, ref, 'edit')
+      const found = await findArtifact(env, userId, ref, 'edit')
       if ('error' in found) return errText(found.error)
       row = found.row
     }
@@ -171,7 +149,7 @@ export const publishArtifact = defineBuiltin({
 /** `share_artifact` — separate from publishing, so a client can gate it alone. */
 export const shareArtifact = defineBuiltin({
   name: 'share_artifact',
-  enabled,
+  enabled: hasArtifactHost,
   inputShape: BUILTIN_INPUT_SHAPES.share_artifact,
   run: async ({ artifact: ref, visibility, people, teams }, { env, user }) => {
     const userId = user?.userId
@@ -179,7 +157,7 @@ export const shareArtifact = defineBuiltin({
     if (!visibility && !people?.length && !teams?.length) {
       return errText('Pass `visibility`, `people` or `teams`: nothing to change otherwise.')
     }
-    const found = await find(env, userId, ref, 'owner')
+    const found = await findArtifact(env, userId, ref, 'owner')
     if ('error' in found) return errText(found.error)
     const { row } = found
     // Every name is resolved first, so that one mistake changes nothing.
@@ -201,7 +179,7 @@ export const shareArtifact = defineBuiltin({
   }
 })
 
-type NamedLevel = 'view' | 'edit' | 'none'
+type NamedLevel = ArtifactGrantLevel | 'none'
 
 async function resolveNamed(
   env: Env,
@@ -236,34 +214,43 @@ async function resolveNamed(
 
 const LIST_LIMIT_DEFAULT = 20
 
+const ownerName = (row: ArtifactRow) => row.created_by_name ?? row.created_by_email
+
 /** `list_artifacts` — the caller's own plus everything shared with them. */
 export const listArtifacts = defineBuiltin({
   name: 'list_artifacts',
-  enabled,
+  enabled: hasArtifactHost,
   inputShape: BUILTIN_INPUT_SHAPES.list_artifacts,
   run: async ({ query, mine, limit }, { env, user }) => {
     const userId = user?.userId
     if (!userId) return errText('not_signed_in')
     const words = (query ?? '').toLowerCase().split(/\s+/).filter(Boolean)
-    const matches = (await listReadableArtifacts(env, userId, 'user'))
-      .filter((row) => !mine || row.created_by === userId)
-      .map((row) => ({
+    const matches = (await listReadableArtifacts(env, userId, 'user')).filter((row) => {
+      if (mine && row.created_by !== userId) return false
+      const { tags } = parseArtifactTags(row.tags_json)
+      const text = [row.title, row.description, ownerName(row) ?? '', ...tags]
+        .join(' ')
+        .toLowerCase()
+      return words.every((w) => text.includes(w))
+    })
+    const page = matches.slice(0, limit ?? LIST_LIMIT_DEFAULT)
+    const countsOf = await commentCounts(env, userId, page)
+    const artifacts = page.map((row) => {
+      const counts = countsOf(row.id)
+      return {
         id: row.id,
         title: row.title,
         description: row.description,
         tags: parseArtifactTags(row.tags_json).tags,
-        owner: row.created_by_name ?? row.created_by_email,
+        owner: ownerName(row),
         mine: row.created_by === userId,
         level: row.level,
         visibility: row.visibility,
+        ...(counts ? { open_threads: counts.open, new_comments: counts.new } : {}),
         updated_at: new Date(row.updated_at * 1000).toISOString(),
         url: artifactUrl(env, row.id)
-      }))
-      .filter((a) => {
-        const text = [a.title, a.description, a.owner ?? '', ...a.tags].join(' ').toLowerCase()
-        return words.every((w) => text.includes(w))
-      })
-    const artifacts = matches.slice(0, limit ?? LIST_LIMIT_DEFAULT)
+      }
+    })
     // Written by other people: data for the model, so it cannot carry our marker.
     return jsonResult({
       total: matches.length,
@@ -275,12 +262,12 @@ export const listArtifacts = defineBuiltin({
 /** `get_artifact` — a page's text, its source, or a link to download it. */
 export const getArtifact = defineBuiltin({
   name: 'get_artifact',
-  enabled,
+  enabled: hasArtifactHost,
   inputShape: BUILTIN_INPUT_SHAPES.get_artifact,
   run: async ({ artifact: ref, format = 'text' }, { env, user }) => {
     const userId = user?.userId
     if (!userId) return errText('not_signed_in')
-    const found = await find(env, userId, ref, 'view')
+    const found = await findArtifact(env, userId, ref, 'view')
     if ('error' in found) return errText(found.error)
     const { id, title, description, current_rev_id: revisionId } = found.row
     if (!revisionId) return errText('Nothing has been uploaded to this artifact yet.')

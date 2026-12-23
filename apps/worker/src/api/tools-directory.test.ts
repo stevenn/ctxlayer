@@ -118,7 +118,9 @@ describe('BUILTIN_TOOL_SLUGS', () => {
       'publish_artifact',
       'share_artifact',
       'list_artifacts',
-      'get_artifact'
+      'get_artifact',
+      'list_artifact_comments',
+      'comment_on_artifact'
     ])
   })
 })

@@ -1,7 +1,9 @@
 import { createExecutionContext, env, waitOnExecutionContext } from 'cloudflare:test'
 import { beforeEach, describe, expect, it } from 'vitest'
+import { addComment } from '../../src/artifacts/comments'
 import { purgeDeletedArtifacts } from '../../src/artifacts/purge'
 import { publishNewArtifact, publishVersion } from '../../src/artifacts/publish'
+import { markArtifactCommentsRead } from '../../src/db/queries/artifact-comments'
 import type { Env } from '../../src/env'
 import worker from '../../src/index'
 import { putArtifactHtml } from '../../src/storage/artifacts-r2'
@@ -66,13 +68,29 @@ describe('purging deleted artifacts', () => {
     await publishVersion(on, { id, current_rev_id: 'x' }, { userId: 'pu-alice', bytes: html })
     await putArtifactHtml(on, id, 'never-recorded', html)
     expect(await files(id)).toBe(3)
+    const by = { actorId: 'pu-alice', via: 'app' as const }
+    await on.DB.prepare('UPDATE artifacts SET deleted_at = NULL').run()
+    const added = await addComment(on, id, { text: 'thread' }, by)
+    if ('error' in added) throw new Error(added.error)
+    await addComment(on, id, { text: 'reply', threadId: added.id }, by)
+    await markArtifactCommentsRead(on, id, 'pu-alice', 99)
+    await on.DB.prepare('UPDATE artifacts SET deleted_at = ?1')
+      .bind(NOW - 31 * DAY)
+      .run()
+    expect([await rows('artifact_comments'), await rows('artifact_comment_reads')]).toEqual([2, 1])
 
     expect(await purgeDeletedArtifacts(on, NOW)).toEqual({
       status: 'ok',
       summary: { removed: 1, failed: 0 }
     })
     expect(await files()).toBe(0)
-    for (const table of ['artifacts', 'artifact_revisions', 'artifact_tags']) {
+    for (const table of [
+      'artifacts',
+      'artifact_revisions',
+      'artifact_tags',
+      'artifact_comments',
+      'artifact_comment_reads'
+    ]) {
       expect(await rows(table)).toBe(0)
     }
     expect(deletedVectors).toEqual([`${id}:0`, `${id}:1`])
