@@ -174,6 +174,11 @@ export class DocRoomDO extends DurableObject<Env> {
         encoding.writeVarUint(encoder, MESSAGE_SYNC)
         sync.readSyncMessage(decoder, encoder, this.doc!, ws)
         if (encoding.length(encoder) > 1) ws.send(encoding.toUint8Array(encoder))
+        // A client that greets us may hold edits it made while disconnected.
+        // Ask for them; ours alone would leave its later edits undeliverable.
+        if (syncSubType === sync.messageYjsSyncStep1 && canEdit) {
+          ws.send(encodeSyncStep1(this.doc!))
+        }
         return
       }
       case MESSAGE_AWARENESS: {

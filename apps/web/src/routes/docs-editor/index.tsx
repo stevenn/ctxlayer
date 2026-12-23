@@ -53,6 +53,7 @@ import { GitPanel } from './GitPanel'
 import { explain, userColor } from './helpers'
 import { LockIndicator } from './LockIndicator'
 import { CollabBadge, MetaRow, Person } from './RailMeta'
+import { SignedOutNotice } from './SignedOutNotice'
 import { absDateTime } from '../../lib/time'
 
 type Loaded = { doc: DocDetail; content: DocContent; me: MeResponse }
@@ -208,7 +209,15 @@ export function DocsEditor() {
     const doc = new Y.Doc()
     const wsProto = window.location.protocol === 'https:' ? 'wss:' : 'ws:'
     const url = `${wsProto}//${window.location.host}/collab/${encodeURIComponent(id)}`
-    const provider = new CollabWSProvider(url, doc)
+    const provider = new CollabWSProvider(url, doc, async () => {
+      try {
+        // Somebody else signing in here must not send this person's edits.
+        return (await fetchMe()).id === userId
+      } catch (err) {
+        if (err instanceof ApiError && err.status === 401) return false
+        throw err
+      }
+    })
     const color = userColor(userId)
     provider.awareness.setLocalState({
       user: { id: userId, name: userLabel, color }
@@ -230,6 +239,13 @@ export function DocsEditor() {
       setCollab(null)
     }
   }, [id, userId, userLabel])
+
+  // A save that failed while disconnected says nothing about now: the edits
+  // have reached the room, and only the explicit Save is still open.
+  useEffect(() => {
+    if (collabStatus !== 'connected') return
+    setSaveState((prev) => (prev.kind === 'error' ? { kind: 'dirty' } : prev))
+  }, [collabStatus])
 
   // Seed migration: if the Y.Doc fragment is still empty after the
   // first 'connected' status AND we have legacy JSON content AND
@@ -638,6 +654,8 @@ export function DocsEditor() {
           )}
         </Group>
       </Group>
+
+      {collabStatus === 'signed-out' && <SignedOutNotice email={me.email} canEdit={doc.canEdit} />}
 
       {/* Title spans full width, sits right above the content. */}
       {editingTitle ? (

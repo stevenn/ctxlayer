@@ -9,6 +9,7 @@ import { GitPanel } from './GitPanel'
 import { DocLinkPicker } from './DocLinkPicker'
 import { DocAttachmentsRail } from './DocAttachmentsRail'
 import { CollabBadge, MetaRow, Person } from './RailMeta'
+import { SignedOutNotice } from './SignedOutNotice'
 
 // The full DocsEditor constructs Yjs + a CollabWSProvider (WebSocket) + a
 // BlockNote editor, which is impractical to mount headlessly. Instead we
@@ -148,5 +149,19 @@ describe('docs-editor extracted sub-components (render smoke)', () => {
     expect(screen.getByText('Created')).toBeInTheDocument()
     expect(screen.getByText('Op')).toBeInTheDocument()
     expect(screen.getByText('Live')).toBeInTheDocument()
+  })
+})
+
+describe('SignedOutNotice', () => {
+  it('opens sign-in in a new tab and says to keep this one', () => {
+    render(
+      <MantineProvider>
+        <SignedOutNotice email="op@example.com" canEdit />
+      </MantineProvider>
+    )
+    expect(screen.getByRole('link', { name: 'Sign in again' }).getAttribute('target')).toBe(
+      '_blank'
+    )
+    expect(screen.getByRole('alert').textContent).toMatch(/as op@example\.com.*Keep this tab open/)
   })
 })

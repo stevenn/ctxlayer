@@ -44,6 +44,8 @@ export function CollabBadge({ canEdit, status }: { canEdit: boolean; status: Col
       return <Badge color="blue">Connecting…</Badge>
     case 'reconnecting':
       return <Badge color="yellow">Reconnecting…</Badge>
+    case 'signed-out':
+      return <Badge color="red">Signed out</Badge>
     case 'disconnected':
       return <Badge color="red">Offline</Badge>
   }
