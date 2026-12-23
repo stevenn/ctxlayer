@@ -11,6 +11,7 @@
 
 import type { Env } from '../env'
 import { errMessage } from '../util/errors'
+import type { Chunk } from './chunker'
 
 const MODEL = '@cf/baai/bge-base-en-v1.5'
 const VECTOR_DIM = 768
@@ -36,6 +37,28 @@ export async function embedQueries(env: Env, texts: string[]): Promise<EmbedResu
     env,
     texts.map((t) => `${QUERY_INSTRUCTION} ${t}`)
   )
+}
+
+/**
+ * Embed the chunks of one doc. The title and section breadcrumb go in with each
+ * chunk's body, so the doc/section identity is part of every vector. A query
+ * that matches the title (e.g. "platform architecture" → a doc titled
+ * "Platform Architecture Analysis") then matches the doc's chunks semantically.
+ * The stored snippet stays the raw body, so result snippets read naturally.
+ */
+export async function embedChunks(env: Env, title: string, chunks: Chunk[]): Promise<number[][]> {
+  const { vectors } = await embed(
+    env,
+    chunks.map((c) => embedInput(title, c))
+  )
+  return vectors
+}
+
+/** Title + heading breadcrumb (deduped against the title) + the chunk body. */
+function embedInput(title: string, c: Chunk): string {
+  const crumb = c.headings.filter((h) => h && h !== title).join(' › ')
+  const header = [title, crumb].filter(Boolean).join('\n')
+  return header ? `${header}\n\n${c.text}` : c.text
 }
 
 export async function embed(env: Env, texts: string[]): Promise<EmbedResult> {

@@ -1,13 +1,14 @@
 import { z } from 'zod'
 import { splitFrontmatter } from '@ctxlayer/shared'
 import type { Env } from '../env'
+import { syncArtifactIndex } from '../artifacts/search-index'
 import { rebuildDocLinks } from '../docs/doc-links'
 import { getDocReindexState, setDocIndexedState } from '../db/queries/docs'
 import { listTagsForDoc } from '../db/queries/doc-tags'
 import { readRevision, readSnapshot, readSourceMarkdown } from '../storage/docs-r2'
 import { renderBlocksToMarkdown } from '../rag/markdown'
-import { chunkMarkdown, type Chunk } from '../rag/chunker'
-import { embed } from '../rag/embedder'
+import { chunkMarkdown } from '../rag/chunker'
+import { embedChunks } from '../rag/embedder'
 import { upsertChunks } from '../rag/index'
 import { notify } from '../ops/alert'
 import { errMessage } from '../util/errors'
@@ -33,7 +34,7 @@ const MAX_REINDEX_ATTEMPTS = 5
  *   - Any other thrown error (R2 / Workers AI / D1) → `retry()` for the
  *     queue's exponential-backoff redelivery.
  */
-const ReindexMessage = z.object({
+const DocMessage = z.object({
   docId: z.string().min(1),
   revisionId: z.string().min(1),
   // 'git' ⇒ the doc's canonical body is raw markdown in R2
@@ -49,6 +50,15 @@ const ReindexMessage = z.object({
   // hash hasn't moved (e.g. after a chunking/embedding change).
   force: z.boolean().optional()
 })
+
+// A hosted artifact. See artifacts/search-index.ts.
+const ArtifactMessage = z.object({ artifactId: z.string().min(1) })
+
+const ReindexMessage = z.union([DocMessage, ArtifactMessage])
+
+/** What a message is about: the dedupe key, and its name in alerts. */
+const subjectOf = (m: z.infer<typeof ReindexMessage>) =>
+  'docId' in m ? `doc=${m.docId}` : `artifact=${m.artifactId}`
 
 /**
  * Thrown by `handle()` when the message can never succeed on its own:
@@ -67,7 +77,7 @@ export async function reindexConsumer(
   env: Env,
   _ctx: ExecutionContext
 ): Promise<void> {
-  // Dedupe by docId within the batch, keeping the LAST message per doc:
+  // Dedupe by doc or artifact within the batch, keeping the LAST message:
   // every run reads the doc's CURRENT body + tags anyway, so a superseded
   // duplicate would redo identical work. Superseded messages are acked
   // outright; their `force` flag (if any) is folded into the survivor so
@@ -76,12 +86,13 @@ export async function reindexConsumer(
     msg,
     parsed: ReindexMessage.safeParse(msg.body)
   }))
-  const lastMsgForDoc = new Map<string, Message>()
-  const forcedDocs = new Set<string>()
+  const lastMsgFor = new Map<string, Message>()
+  const forced = new Set<string>()
   for (const { msg, parsed } of parsedBatch) {
     if (!parsed.success) continue
-    lastMsgForDoc.set(parsed.data.docId, msg)
-    if (parsed.data.force) forcedDocs.add(parsed.data.docId)
+    const subject = subjectOf(parsed.data)
+    lastMsgFor.set(subject, msg)
+    if ('docId' in parsed.data && parsed.data.force) forced.add(subject)
   }
 
   for (const { msg, parsed } of parsedBatch) {
@@ -93,13 +104,18 @@ export async function reindexConsumer(
       msg.ack()
       continue
     }
-    if (lastMsgForDoc.get(parsed.data.docId) !== msg) {
-      // Superseded by a later message for the same doc in this batch.
+    const subject = subjectOf(parsed.data)
+    if (lastMsgFor.get(subject) !== msg) {
+      // Superseded by a later message for the same subject in this batch.
       msg.ack()
       continue
     }
     try {
-      await handle(env, { ...parsed.data, force: forcedDocs.has(parsed.data.docId) })
+      if ('docId' in parsed.data) {
+        await handle(env, { ...parsed.data, force: forced.has(subject) })
+      } else {
+        await syncArtifactIndex(env, parsed.data.artifactId)
+      }
       msg.ack()
     } catch (err) {
       const message = errMessage(err)
@@ -136,7 +152,7 @@ export async function reindexConsumer(
         await notify(env, {
           level: 'error',
           event: 'reindex.permanent_failure',
-          detail: `doc=${parsed.data.docId}: ${message}`
+          detail: `${subject}: ${message}`
         })
         msg.ack()
         continue
@@ -154,7 +170,7 @@ export async function reindexConsumer(
         await notify(env, {
           level: 'error',
           event: 'reindex.poison',
-          detail: `doc=${parsed.data.docId} after ${msg.attempts} attempts: ${message}`
+          detail: `${subject} after ${msg.attempts} attempts: ${message}`
         })
         msg.ack()
         continue
@@ -257,17 +273,7 @@ async function handle(
   await rebuildDocLinks(env, docId, markdown)
 
   const chunks = chunkMarkdown(markdown, { title: doc.title })
-  // Embed the doc title + section breadcrumb ALONG WITH each chunk's
-  // body, so the doc/section identity is part of every vector. A query
-  // that matches the title (e.g. "platform architecture" → a doc titled
-  // "Platform Architecture Analysis") then matches the doc's chunks
-  // semantically. The stored snippet (metadata.text) stays the raw body,
-  // so result snippets read naturally — only the embedding input carries
-  // the header.
-  const { vectors } = await embed(
-    env,
-    chunks.map((c) => embedInput(doc.title, c))
-  )
+  const vectors = await embedChunks(env, doc.title, chunks)
   // Free-form tags aren't part of the search filter today; we pass only
   // team + product onto chunk metadata. Tags live in `doc_tags` for the
   // editor + (future) drill-down browse, not the scope predicate.
@@ -307,17 +313,6 @@ async function indexContentHash(
   })
   const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(payload))
   return [...new Uint8Array(digest)].map((b) => b.toString(16).padStart(2, '0')).join('')
-}
-
-/**
- * Compose the text we embed for a chunk: doc title + heading breadcrumb
- * (deduped against the title) + the chunk body. Title-only / heading-
- * only headers are dropped to nothing extra.
- */
-function embedInput(title: string, c: Chunk): string {
-  const crumb = c.headings.filter((h) => h && h !== title).join(' › ')
-  const header = [title, crumb].filter(Boolean).join('\n')
-  return header ? `${header}\n\n${c.text}` : c.text
 }
 
 function safeSample(blocks: unknown): string {
