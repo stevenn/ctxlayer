@@ -54,6 +54,11 @@ SESSION_COOKIE_SECRET=
 CI_SMOKE_OAUTH_CLIENT_ID=
 CI_SMOKE_OAUTH_CLIENT_SECRET=
 
+# People search through Cloudflare Access (optional; needs Access sign-in).
+# The account id, and an API token with only `Access: Users Read`.
+CF_ACCESS_ACCOUNT_ID=
+CF_ACCESS_API_TOKEN=
+
 # Observability (optional; leave blank to disable). Slack/Discord/generic
 # incoming webhook — cron/queue/poison failures are POSTed here.
 ALERT_WEBHOOK_URL=

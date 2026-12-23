@@ -282,7 +282,7 @@ describe('discover + tools/list', () => {
     // Sharing by name, over the wire and as the session lane runs it.
     const args = {
       artifact: published.id,
-      people: [{ email: 'nobody@example.test', level: 'edit' }]
+      people: [{ person: 'nobody@example.test', level: 'edit' }]
     }
     const shared = await client.callTool({ name: 'share_artifact', arguments: args })
     const direct = await SHARED_BUILTINS.find((t) => t.name === 'share_artifact')?.run(args, {
@@ -293,7 +293,7 @@ describe('discover + tools/list', () => {
     expect(shared.content).toEqual(direct?.content)
     const refused = await client.callTool({
       name: 'share_artifact',
-      arguments: { ...args, people: [{ email: 'nobody@example.test', level: 'owner' }] }
+      arguments: { ...args, people: [{ person: 'nobody@example.test', level: 'owner' }] }
     })
     expect(refused.isError).toBe(true)
 

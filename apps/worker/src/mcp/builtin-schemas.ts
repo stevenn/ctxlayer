@@ -141,10 +141,10 @@ export const BUILTIN_INPUT_SHAPES = {
       '"org": everyone signed in to this organization can view it. "private": ends that; people and teams it is shared with by name keep their access. Omit to leave it as it is.'
     ),
     people: z
-      .array(z.object({ email: z.string().trim().min(1), level: namedLevel }))
+      .array(z.object({ person: z.string().trim().min(1), level: namedLevel }))
       .max(50)
       .optional()
-      .describe(`Members to share with, by exact email address. ${NAMED_LEVELS}`),
+      .describe(`Colleagues to share with, by full name or email address. ${NAMED_LEVELS}`),
     teams: z
       .array(z.object({ team: z.string().trim().min(1), level: namedLevel }))
       .max(50)

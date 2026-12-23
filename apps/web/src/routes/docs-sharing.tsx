@@ -69,7 +69,7 @@ export function SharingDialog({ docId, onClose }: Props) {
         />
 
         <PersonSearch
-          label="Add by email"
+          label="Add a person"
           actionLabel="Add"
           disabled={busy}
           onPick={(u) => void grantUser(u.id)}
@@ -98,8 +98,8 @@ export function SharingDialog({ docId, onClose }: Props) {
                   style={{ borderBottom: '1px solid var(--border)' }}
                 >
                   <Text fz="sm">
+                    {u.name ? `${u.name} · ` : ''}
                     {u.email}
-                    {u.name ? ` · ${u.name}` : ''}
                   </Text>
                   <ActionIcon
                     variant="subtle"

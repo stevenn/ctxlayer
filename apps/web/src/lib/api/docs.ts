@@ -1,5 +1,7 @@
 import {
   AddEditorRequest,
+  AddPersonRequest,
+  AddPersonResponse,
   CreateDocRequest,
   DocContent,
   DocDetail,
@@ -110,10 +112,7 @@ export function fetchRevisions(id: string, signal?: AbortSignal): Promise<Revisi
   })
 }
 
-export function restoreRevision(
-  id: string,
-  body: RestoreRequest
-): Promise<{ revisionId: string }> {
+export function restoreRevision(id: string, body: RestoreRequest): Promise<{ revisionId: string }> {
   return request(`/api/docs/${encodeURIComponent(id)}/restore`, (b) => RestoreResult.parse(b), {
     method: 'POST',
     body: JSON.stringify(RestoreRequest.parse(body))
@@ -153,9 +152,7 @@ export function setDocLocked(id: string, body: SetLockedRequest): Promise<void> 
 
 // ----- folders ------------------------------------------------------------
 
-export function renameFolder(
-  body: FolderRenameRequest
-): Promise<{ moved: number; ids: string[] }> {
+export function renameFolder(body: FolderRenameRequest): Promise<{ moved: number; ids: string[] }> {
   return request(
     '/api/folders',
     (b) => z.object({ moved: z.number(), ids: z.array(z.string()) }).parse(b),
@@ -211,9 +208,21 @@ export function removeDocEditor(
 
 // ----- user directory -----------------------------------------------------
 
-export function searchUsers(emailPrefix: string, signal?: AbortSignal): Promise<UserSearchResult> {
-  const qs = new URLSearchParams({ email: emailPrefix })
+/** Colleagues by name or email address. */
+export function searchUsers(query: string, signal?: AbortSignal): Promise<UserSearchResult> {
+  const qs = new URLSearchParams({ q: query })
   return request(`/api/users?${qs}`, (b) => UserSearchResult.parse(b), { signal })
+}
+
+/** The account id of a search result, making an account if there is none yet. */
+export async function accountIdOf(person: UserSearchResult[number]): Promise<string> {
+  if (person.id !== null) return person.id
+  const body: AddPersonRequest = { email: person.email }
+  const added = await request('/api/users', (b) => AddPersonResponse.parse(b), {
+    method: 'POST',
+    body: JSON.stringify(body)
+  })
+  return added.id
 }
 
 // ----- doc tags -----------------------------------------------------------

@@ -103,8 +103,9 @@ MCP and upload callers pass the role `user`, which is how the admin rule is kept
   and adds, changes and removes people and teams. It cannot transfer.
 - `visibility: "private"` ends organization-wide access and leaves the named people
   and teams. The result states who can open the page.
-- People are given by exact email address, teams by slug or name. If one is unknown,
-  nothing changes.
+- People are given by full name or email address, teams by slug or name. If one is
+  unknown or fits several people, nothing changes. Behind Cloudflare Access this
+  includes colleagues who have not opened ctxlayer yet.
 - `publish_artifact` accepts an artifact the user can edit.
 - Each change is audited with `via: agent`.
 

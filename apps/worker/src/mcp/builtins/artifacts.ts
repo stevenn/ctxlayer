@@ -32,9 +32,10 @@ import {
   type ArtifactRow
 } from '../../db/queries/artifacts'
 import { findTeamsByRef } from '../../db/queries/teams'
-import { findByEmail } from '../../db/queries/users'
+import { findById } from '../../db/queries/users'
 import { newId } from '../../db/queries/util'
 import type { Env } from '../../env'
+import { accountFor, listPeople, matchPerson, searchPeople, type Person } from '../../people/find'
 import { readArtifactHtml } from '../../storage/artifacts-r2'
 import { artifactHostUrl } from '../../util/artifact-host'
 import { ARTIFACT_INLINE_BYTES, BUILTIN_INPUT_SHAPES } from '../builtin-schemas'
@@ -48,7 +49,7 @@ type Sharing = { visibility: ArtifactHead['visibility']; grants: ArtifactGrantRo
 /** Who can open it, in words. For its owner, who may know everyone it names. */
 function audience({ visibility, grants }: Sharing): string {
   const named = grants.map((g) => {
-    const who = g.kind === 'team' ? `team ${g.name}` : g.email
+    const who = g.kind === 'team' ? `team ${g.name}` : g.name ? `${g.name} <${g.email}>` : g.email
     return `${who} (can ${g.level})`
   })
   if (visibility === 'org') {
@@ -162,7 +163,8 @@ export const shareArtifact = defineBuiltin({
     const { row } = found
     // Every name is resolved first, so that one mistake changes nothing.
     const named = await resolveNamed(env, userId, people ?? [], teams ?? [])
-    if ('error' in named) return errText(`${named.error} Nothing was changed.`)
+    if ('error' in named)
+      return errText(sanitizeUntrustedText(`${named.error} Nothing was changed.`))
     await changeArtifactSharing(
       env,
       row,
@@ -184,7 +186,7 @@ type NamedLevel = ArtifactGrantLevel | 'none'
 async function resolveNamed(
   env: Env,
   ownerId: string,
-  people: { email: string; level: NamedLevel }[],
+  people: { person: string; level: NamedLevel }[],
   teams: { team: string; level: NamedLevel }[]
 ): Promise<{ grants: GrantChange[] } | { error: string }> {
   const grants = new Map<string, GrantChange>()
@@ -193,14 +195,29 @@ async function resolveNamed(
     grants.set(`${kind}:${id}`, { kind, id, level: level === 'none' ? null : level })
     return true
   }
-  for (const { email, level } of people) {
-    const user = await findByEmail(env, email)
-    // Access can still be taken from an account that is no longer active.
-    if (!user || (user.status !== 'active' && level !== 'none')) {
-      return { error: `No active member has the email address ${email}.` }
+  const everyone = people.length > 0 ? await listPeople(env) : []
+  // No account yet: made last, once every name has turned out right.
+  const newcomers = new Map<string, ArtifactGrantLevel>()
+  for (const { person: ref, level } of people) {
+    const matches = matchPerson(everyone, ref)
+    const [person] = matches
+    if (!person) return { error: notFoundText(everyone, ref) }
+    if (matches.length > 1) {
+      const emails = matches.map((p) => p.email).join(', ')
+      return { error: `More than one person is called "${ref}": use an email address (${emails}).` }
     }
-    if (user.id === ownerId) return { error: `${email} owns this artifact.` }
-    if (!add('user', user.id, level)) return { error: `${email} is listed twice.` }
+    if (person.id === null) {
+      if (level === 'none') return { error: `${ref} has no access.` }
+      if (newcomers.has(person.email)) return { error: `${ref} is listed twice.` }
+      newcomers.set(person.email, level)
+      continue
+    }
+    // Access can still be taken from an account that is no longer active.
+    if (level !== 'none' && (await findById(env, person.id))?.status !== 'active') {
+      return { error: `The account of ${ref} is not active.` }
+    }
+    if (person.id === ownerId) return { error: `${ref} owns this artifact.` }
+    if (!add('user', person.id, level)) return { error: `${ref} is listed twice.` }
   }
   for (const { team: ref, level } of teams) {
     const matches = await findTeamsByRef(env, ref)
@@ -209,7 +226,22 @@ async function resolveNamed(
     if (matches.length > 1) return { error: `More than one team is called "${ref}": use its slug.` }
     if (!add('team', team.id, level)) return { error: `Team "${ref}" is listed twice.` }
   }
+  for (const [email, level] of newcomers) {
+    const id = await accountFor(env, email, ownerId)
+    if (!id) return { error: `${email} could not be added.` }
+    add('user', id, level)
+  }
   return { grants: [...grants.values()] }
+}
+
+/** Says who was probably meant, so that the user can be asked. */
+function notFoundText(everyone: Person[], ref: string): string {
+  const close = searchPeople(everyone, ref, 5).map((p) =>
+    p.name ? `${p.name} <${p.email}>` : p.email
+  )
+  return close.length > 0
+    ? `Nobody is called exactly "${ref}". Ask the user whether they mean: ${close.join(', ')}.`
+    : `Nobody was found for "${ref}".`
 }
 
 const LIST_LIMIT_DEFAULT = 20

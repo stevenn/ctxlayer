@@ -295,12 +295,12 @@ describe('share_artifact with people and teams', () => {
   it('adds, changes and removes them, and says who can open the page', async () => {
     const id = await create()
     const res = await share('alice', id, {
-      people: [{ email: 'BOB@ac.test', level: 'view' }],
+      people: [{ person: 'BOB@ac.test', level: 'view' }],
       teams: [{ team: 'team one', level: 'edit' }]
     })
     expect(res.data.visibility).toBe('private')
     expect(res.data.audience).toContain('team Team One (can edit)')
-    expect(res.data.audience).toContain('bob@ac.test (can view)')
+    expect(res.data.audience).toMatch(/bob@ac\.test>? \(can view\)/)
     expect(await grants(id)).toEqual(['team:t1:edit', 'user:ac-bob:view'])
 
     // The organization's access comes and goes; people and teams stay.
@@ -309,7 +309,7 @@ describe('share_artifact with people and teams', () => {
     expect(closed.data.audience).toContain('bob@ac.test')
 
     const last = await share('alice', id, {
-      people: [{ email: 'bob@ac.test', level: 'none' }],
+      people: [{ person: 'bob@ac.test', level: 'none' }],
       teams: [{ team: 'team-one', level: 'none' }]
     })
     expect(last.data.audience).toMatch(/^Private: only the owner/)
@@ -319,11 +319,11 @@ describe('share_artifact with people and teams', () => {
   it('changes nothing when one name is wrong', async () => {
     const id = await create()
     await on.DB.prepare(`UPDATE users SET status = 'suspended' WHERE id = 'ac-carol'`).run()
-    const bob = { email: 'bob@ac.test', level: 'edit' }
+    const bob = { person: 'bob@ac.test', level: 'edit' }
     const wrong: Record<string, unknown>[] = [
-      { people: [bob, { email: 'nobody@ac.test', level: 'view' }] },
-      { people: [bob, { email: 'carol@ac.test', level: 'view' }] },
-      { people: [bob, { email: 'alice@ac.test', level: 'view' }] },
+      { people: [bob, { person: 'nobody@ac.test', level: 'view' }] },
+      { people: [bob, { person: 'carol@ac.test', level: 'view' }] },
+      { people: [bob, { person: 'alice@ac.test', level: 'view' }] },
       { people: [bob, bob] },
       { people: [bob], teams: [{ team: 'nope', level: 'view' }] },
       { people: [bob], teams: [{ team: 'Same Name', level: 'view' }] }
@@ -352,7 +352,7 @@ describe('share_artifact with people and teams', () => {
     expect(Object.keys(shape)).toEqual(['artifact', 'visibility', 'people', 'teams'])
     for (const level of ['view', 'comment', 'edit', 'none', 'owner']) {
       const ok = level !== 'owner'
-      expect(shape.people.safeParse([{ email: 'bob@ac.test', level }]).success).toBe(ok)
+      expect(shape.people.safeParse([{ person: 'bob@ac.test', level }]).success).toBe(ok)
       expect(shape.teams.safeParse([{ team: 'team-one', level }]).success).toBe(ok)
     }
   })
@@ -441,7 +441,7 @@ describe('records', () => {
     const id = await create()
     await grant(id, 'user', 'ac-bob', 'view')
     await grant(id, 'user', 'ac-bob', 'view')
-    await share('alice', id, { people: [{ email: 'bob@ac.test', level: 'edit' }] })
+    await share('alice', id, { people: [{ person: 'bob@ac.test', level: 'edit' }] })
     await rest('alice', 'DELETE', `/${id}/grants/user/ac-bob`)
     await rest('alice', 'DELETE', `/${id}/grants/user/ac-bob`)
     await rest('admin', 'POST', `/${id}/transfer`, { userId: 'ac-bob' })

@@ -1,11 +1,12 @@
 import { useEffect, useState } from 'react'
 import { Button, Group, Stack, Text, TextInput } from '@mantine/core'
 import type { UserSearchResult } from '@ctxlayer/shared'
-import { searchUsers } from '../lib/api'
+import { accountIdOf, searchUsers } from '../lib/api'
 
-type Person = UserSearchResult[number]
+type Found = UserSearchResult[number]
+export type Person = Found & { id: string }
 
-/** Find a member by the start of their email address, and pick them. */
+/** Find a colleague by name or email address, and pick them. */
 export function PersonSearch({
   label,
   actionLabel,
@@ -22,17 +23,18 @@ export function PersonSearch({
 }) {
   const [query, setQuery] = useState('')
   const [results, setResults] = useState<UserSearchResult>([])
+  const [failed, setFailed] = useState<string | null>(null)
 
   // Debounced; the server wants at least two characters.
   useEffect(() => {
-    const prefix = query.trim()
-    if (prefix.length < 2) {
+    const typed = query.trim()
+    if (typed.length < 2) {
       setResults([])
       return
     }
     const abort = new AbortController()
     const timer = setTimeout(() => {
-      searchUsers(prefix, abort.signal)
+      searchUsers(typed, abort.signal)
         .then(setResults)
         .catch(() => {
           if (!abort.signal.aborted) setResults([])
@@ -44,21 +46,37 @@ export function PersonSearch({
     }
   }, [query])
 
-  const shown = results.filter((u) => !exclude.includes(u.id))
+  const pick = async (u: Found) => {
+    setQuery('')
+    setFailed(null)
+    try {
+      onPick({ ...u, id: await accountIdOf(u) })
+    } catch {
+      setFailed(`${u.name || u.email} could not be added. Try again.`)
+    }
+  }
+
+  const shown = results.filter((u) => u.id === null || !exclude.includes(u.id))
+  // The address only where the name does not tell people apart.
+  const labelOf = (u: Found) => {
+    if (!u.name) return u.email
+    const same = results.filter((r) => r.name === u.name).length > 1
+    return same ? `${u.name} · ${u.email}` : u.name
+  }
   return (
     <Stack gap={6}>
       <TextInput
-        type="email"
         size="sm"
         label={label}
         value={query}
         onChange={(e) => setQuery(e.currentTarget.value)}
-        placeholder="Start of their email address"
+        placeholder="Name or email address"
+        error={failed}
         autoComplete="off"
       />
       {shown.map((u) => (
         <Group
-          key={u.id}
+          key={u.email}
           justify="space-between"
           wrap="nowrap"
           px="sm"
@@ -66,19 +84,16 @@ export function PersonSearch({
           style={{ border: '1px solid var(--border)', borderRadius: 'var(--radius-sm)' }}
         >
           <Text fz="sm" truncate>
-            {u.email}
-            {u.name ? ` · ${u.name}` : ''}
+            {labelOf(u)}
           </Text>
           <Button
             size="xs"
             variant="default"
             style={{ flexShrink: 0 }}
             disabled={disabled}
-            aria-label={`${actionLabel} ${u.email}`}
-            onClick={() => {
-              setQuery('')
-              onPick(u)
-            }}
+            aria-label={`${actionLabel} ${labelOf(u)}`}
+            title={u.email}
+            onClick={() => void pick(u)}
           >
             {actionLabel}
           </Button>

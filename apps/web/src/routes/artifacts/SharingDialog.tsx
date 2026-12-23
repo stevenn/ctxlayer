@@ -13,7 +13,7 @@ import {
   UnstyledButton
 } from '@mantine/core'
 import type { ArtifactDetail, ArtifactGrant, ArtifactGrantLevel } from '@ctxlayer/shared'
-import { PersonSearch } from '../../components/person-search'
+import { PersonSearch, type Person } from '../../components/person-search'
 import {
   clearArtifactData,
   fetchArtifactGrants,
@@ -55,7 +55,7 @@ export function SharingDialog({
   const { id } = artifact
   const [error, setError] = useState<string | null>(null)
   const [clearing, setClearing] = useState(false)
-  const [newOwner, setNewOwner] = useState<{ id: string; email: string } | null>(null)
+  const [newOwner, setNewOwner] = useState<Person | null>(null)
   const { busy, run } = useBusyAction({ explain, setError })
   const { data: grants, reload } = useLoad((s) => fetchArtifactGrants(id, s), [id], {
     explain,
@@ -223,7 +223,7 @@ export function SharingDialog({
         {newOwner ? (
           <Stack gap="xs">
             <Text fz="sm">
-              Make {newOwner.email} the owner?{' '}
+              Make {newOwner.name || newOwner.email} the owner?{' '}
               {owner ? `${personLabel(owner)} keeps edit access. ` : ''}
               Only the new owner or an admin can reverse this.
             </Text>

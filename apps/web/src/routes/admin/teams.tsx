@@ -22,6 +22,7 @@ import type {
   UserSearchResult
 } from '@ctxlayer/shared'
 import {
+  accountIdOf,
   addTeamMember,
   adminCreateTeam,
   adminDeleteTeam,
@@ -297,9 +298,9 @@ function TeamDrawer({
       onDeleted()
     }, 'Delete')
 
-  const addMember = (userId: string, role: TeamMemberRole) =>
+  const addMember = (person: UserSearchResult[number], role: TeamMemberRole) =>
     withBusy(async () => {
-      await addTeamMember(team.id, { userId, role })
+      await addTeamMember(team.id, { userId: await accountIdOf(person), role })
       setQuery('')
       setResults([])
       await reloadMembers()
@@ -390,8 +391,8 @@ function TeamDrawer({
           <Stack gap={6}>
             <TextInput
               size="xs"
-              aria-label="Add member by email"
-              placeholder="Add by email…"
+              aria-label="Add member"
+              placeholder="Add by name or email…"
               value={query}
               onChange={(e) => setQuery(e.currentTarget.value)}
             />
@@ -399,9 +400,9 @@ function TeamDrawer({
               <Stack gap={4}>
                 {results.map((u) => (
                   <AddCandidateRow
-                    key={u.id}
+                    key={u.email}
                     user={u}
-                    onAdd={(role) => addMember(u.id, role)}
+                    onAdd={(role) => addMember(u, role)}
                     disabled={busy}
                   />
                 ))}
@@ -501,8 +502,8 @@ function AddCandidateRow({
       style={{ border: '1px solid var(--border)', borderRadius: 'var(--radius-sm)' }}
     >
       <div style={{ minWidth: 0 }}>
-        <div style={{ fontSize: 13 }}>{user.email}</div>
-        {user.name && <div style={{ fontSize: 11, color: 'var(--text-dim)' }}>{user.name}</div>}
+        <div style={{ fontSize: 13 }}>{user.name || user.email}</div>
+        {user.name && <div style={{ fontSize: 11, color: 'var(--text-dim)' }}>{user.email}</div>}
       </div>
       <Group gap={4}>
         <Select

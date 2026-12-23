@@ -58,6 +58,6 @@ describe('usage pages', () => {
   it('AdminUsage renders with the per-user email picker', async () => {
     wrap(<AdminUsage />)
     expect(await screen.findByText('Admin · Usage')).toBeInTheDocument()
-    expect(screen.getByPlaceholderText('Filter by user (email)')).toBeInTheDocument()
+    expect(screen.getByPlaceholderText('Filter by user')).toBeInTheDocument()
   })
 })

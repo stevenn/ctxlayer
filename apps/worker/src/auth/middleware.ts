@@ -1,4 +1,5 @@
 import type { Context, MiddlewareHandler } from 'hono'
+import { accessDirectory, accessDirectoryConfigured } from '../people/access-directory'
 import type { Env } from '../env'
 import {
   readSessionCookie,
@@ -117,6 +118,11 @@ async function establishFromAccess(
     const res = c.json({ error: 'not_signed_in' }, 401)
     res.headers.append('Set-Cookie', sessionClearCookie())
     return { error: res }
+  }
+
+  // The Access token carries no name; the directory has it.
+  if (!user.name && accessDirectoryConfigured(c.env)) {
+    c.executionCtx.waitUntil(accessDirectory(c.env, { fresh: true }))
   }
 
   const session = await signSession(
