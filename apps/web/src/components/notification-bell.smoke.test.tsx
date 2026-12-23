@@ -1,0 +1,103 @@
+import { MantineProvider } from '@mantine/core'
+import type { AppNotification, Inbox } from '@ctxlayer/shared'
+import { act, fireEvent, render, screen } from '@testing-library/react'
+import { MemoryRouter } from 'react-router-dom'
+import { beforeEach, expect, it, vi } from 'vitest'
+
+const api = vi.hoisted(() => ({ fetchInbox: vi.fn(), markNotificationsRead: vi.fn() }))
+vi.mock('../lib/api', () => api)
+
+import { resetInbox } from '../lib/inbox'
+import { InboxPage } from '../routes/inbox'
+import { NotificationBell } from './notification-bell'
+
+const note = (id: number, more: Partial<AppNotification> = {}): AppNotification => ({
+  id,
+  kind: 'mention',
+  artifactId: 'a1',
+  title: `Page ${id}`,
+  threadId: 't1',
+  actor: { id: 'u2', email: 'ben@example.com', name: 'Ben' },
+  createdAt: 1,
+  read: false,
+  ...more
+})
+const has = (...items: AppNotification[]) =>
+  api.fetchInbox.mockResolvedValue({
+    unread: items.filter((n) => !n.read).length,
+    items
+  } satisfies Inbox)
+const show = (page = <NotificationBell />) =>
+  render(
+    <MantineProvider env="test">
+      <MemoryRouter>{page}</MemoryRouter>
+    </MantineProvider>
+  )
+/** What happens on returning to the tab. */
+const comeBack = () =>
+  act(async () => {
+    document.dispatchEvent(new Event('visibilitychange'))
+  })
+
+beforeEach(() => {
+  vi.clearAllMocks()
+  resetInbox()
+  api.markNotificationsRead.mockResolvedValue(undefined)
+})
+
+it('counts what is unread and links to each thread', async () => {
+  has(note(3), note(2, { kind: 'share', threadId: null }), note(1, { read: true }))
+  show()
+  fireEvent.click(await screen.findByRole('button', { name: 'Notifications, 2 unread' }))
+  const mention = await screen.findByRole('menuitem', { name: /Ben mentioned you on Page 3/ })
+  expect(mention.getAttribute('href')).toBe('/a/a1?thread=t1')
+  const share = screen.getByRole('menuitem', { name: /Ben shared a page with you: Page 2/ })
+  expect(share.getAttribute('href')).toBe('/a/a1')
+  fireEvent.click(screen.getByRole('menuitem', { name: 'Mark all as read' }))
+  expect(api.markNotificationsRead).toHaveBeenCalledWith({ upTo: 3 })
+})
+
+it('shows a pop-up for what is new, not for what was waiting', async () => {
+  has(note(1))
+  show()
+  await screen.findByRole('button', { name: 'Notifications, 1 unread' })
+  expect(screen.getByRole('status')).toBeEmptyDOMElement()
+  await comeBack()
+  expect(screen.getByRole('status')).toBeEmptyDOMElement()
+  has(note(3), note(2), note(1))
+  await comeBack()
+  expect(screen.getByRole('status')).toHaveTextContent('Ben mentioned you on Page 3')
+  expect(screen.getByRole('status')).toHaveTextContent('and 1 more')
+  fireEvent.click(screen.getByRole('button', { name: 'Dismiss' }))
+  expect(screen.getByRole('status')).toBeEmptyDOMElement()
+})
+
+it('shows one for the first notification ever', async () => {
+  has()
+  show()
+  await act(async () => {})
+  has(note(1))
+  await comeBack()
+  expect(screen.getByRole('status')).toHaveTextContent('Page 1')
+})
+
+it('keeps what it had when loading fails', async () => {
+  has(note(1))
+  show()
+  await screen.findByRole('button', { name: 'Notifications, 1 unread' })
+  api.fetchInbox.mockRejectedValue(new Error('offline'))
+  await comeBack()
+  screen.getByRole('button', { name: 'Notifications, 1 unread' })
+})
+
+it('lists everything on the inbox page', async () => {
+  has(note(2, { kind: 'reply', actor: null }), note(1, { kind: 'comment', read: true }))
+  show(<InboxPage />)
+  await screen.findByRole('link', { name: /A former member replied in a thread on Page 2/ })
+  screen.getByRole('link', { name: /Ben commented on your page Page 1/ })
+  has(note(2, { read: true }))
+  fireEvent.click(screen.getByRole('button', { name: 'Mark all as read' }))
+  await vi.waitFor(() =>
+    expect(screen.queryByRole('button', { name: 'Mark all as read' })).toBeNull()
+  )
+})

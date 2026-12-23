@@ -140,6 +140,7 @@ const CASES: GateCase[] = [
   { method: 'PUT', path: '/api/skills/s1/content' },
   { method: 'POST', path: '/api/skills/s1/lifecycle' },
   { method: 'POST', path: '/api/skills/s1/review' },
+  { method: 'PUT', path: '/api/notifications/read' },
   { method: 'PATCH', path: '/api/artifacts/a1' },
   { method: 'DELETE', path: '/api/artifacts/a1' },
   { method: 'POST', path: '/api/artifacts/a1/revert' },

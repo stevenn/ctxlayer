@@ -1,15 +1,11 @@
 import {
   ArtifactComments,
-  ArtifactMention,
   type ArtifactQuote,
   CreateArtifactCommentRequest,
   SavedArtifactComment,
   UpdateArtifactCommentRequest
 } from '@ctxlayer/shared'
-import { z } from 'zod'
 import { request } from './core'
-
-const MentionList = z.array(ArtifactMention)
 
 const path = (id: string, rest = '') => `/api/artifacts/${encodeURIComponent(id)}/comments${rest}`
 const commentPath = (id: string, commentId: string, rest = '') =>
@@ -17,11 +13,6 @@ const commentPath = (id: string, commentId: string, rest = '') =>
 
 export function fetchArtifactComments(id: string, signal?: AbortSignal): Promise<ArtifactComments> {
   return request(path(id), (b) => ArtifactComments.parse(b), { signal })
-}
-
-/** Where the caller is mentioned and has not looked yet. */
-export function fetchArtifactMentions(signal?: AbortSignal): Promise<ArtifactMention[]> {
-  return request('/api/artifacts/mentions', (b) => MentionList.parse(b), { signal })
 }
 
 /** Without a thread, this starts one: on the quote, or on the whole page. */

@@ -1,8 +1,8 @@
 import { createExecutionContext, env } from 'cloudflare:test'
 import type {
   ArtifactComments,
-  ArtifactMention,
   CreateArtifactCommentRequest,
+  Inbox,
   SavedArtifactComment
 } from '@ctxlayer/shared'
 import { beforeEach, describe, expect, it } from 'vitest'
@@ -32,10 +32,12 @@ const uid = (who: Who) => `mn-${who}`
 const roleOf = (who: Who) => (who === 'admin' ? 'admin' : 'user') as McpProps['role']
 let id = ''
 
-async function rest(as: Who, method: string, path: string, body?: unknown): Promise<Response> {
+const rest = (as: Who, method: string, path: string, body?: unknown) =>
+  send(as, method, `/artifacts${path}`, body)
+async function send(as: Who, method: string, path: string, body?: unknown): Promise<Response> {
   const cookie = await signSession({ userId: uid(as), role: roleOf(as), epoch: 0 }, SECRET)
   return app.request(
-    `${APP}/api/artifacts${path}`,
+    `${APP}/api${path}`,
     {
       method,
       headers: {
@@ -75,8 +77,10 @@ const edit = async (as: Who, comment: string, text: string, mentions?: string[])
   ).json()) as SavedArtifactComment
 const read = async (as: Who) =>
   (await (await rest(as, 'GET', `/${id}/comments`)).json()) as ArtifactComments
-const unseen = async (as: Who) =>
-  (await (await rest(as, 'GET', '/mentions')).json()) as ArtifactMention[]
+const unseen = async (as: Who) => {
+  const inbox = (await (await send(as, 'GET', '/notifications')).json()) as Inbox
+  return inbox.items.filter((n) => n.kind === 'mention' && !n.read)
+}
 const see = async (as: Who) =>
   rest(as, 'PUT', `/${id}/comments/read`, { seq: (await read(as)).lastSeq })
 const grant = (who: Who, level: string) =>
@@ -104,7 +108,7 @@ describe('mentions', () => {
     const saved = await post('olga', { text: 'Ask @carl Test', mentions: [uid('carl')] })
     expect(saved.cannotRead).toEqual([])
     expect(await unseen('carl')).toMatchObject([
-      { artifactId: id, title: 'Report', threadId: saved.id, author: { id: uid('olga') } }
+      { artifactId: id, title: 'Report', threadId: saved.id, actor: { id: uid('olga') } }
     ])
     expect(await unseen('olga')).toEqual([])
     const seenBy = async (who: Who) => (await read(who)).threads[0]

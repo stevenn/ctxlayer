@@ -11,13 +11,19 @@ import {
   listArtifactGrants,
   type GrantChange
 } from '../db/queries/artifact-grants'
+import { notifyOfShare } from '../db/queries/notifications'
 import type { Env } from '../env'
 import { queueArtifactIndexing } from './search-index'
 
 export async function changeArtifactSharing(
   env: Env,
   artifact: { id: string; visibility: ArtifactVisibility },
-  change: { visibility?: ArtifactVisibility; grants?: GrantChange[] },
+  change: {
+    visibility?: ArtifactVisibility
+    grants?: GrantChange[]
+    /** Do not tell the people: they hear of the page in another way. */
+    silent?: boolean
+  },
   by: { actorId: string; via: 'app' | 'agent' }
 ): Promise<void> {
   const { id } = artifact
@@ -34,6 +40,12 @@ export async function changeArtifactSharing(
   await applyArtifactSharing(env, id, { visibility, grants, grantedBy: by.actorId })
   // Grants are not in the index: only organization-wide pages are.
   if (visibility) await queueArtifactIndexing(env, id)
+
+  const newPeople = grants.filter((g) => g.kind === 'user' && g.level && !levelBefore(g))
+  if (newPeople.length > 0 && !change.silent) {
+    const ids = newPeople.map((g) => g.id)
+    await notifyOfShare(env, id, by.actorId, ids)
+  }
 
   const log = (action: string, meta: Record<string, unknown> = {}) =>
     audit(env, { actorId: by.actorId, action, target: id, meta: { via: by.via, ...meta } })

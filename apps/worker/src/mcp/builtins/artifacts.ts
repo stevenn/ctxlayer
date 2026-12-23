@@ -7,7 +7,6 @@ import {
 } from '@ctxlayer/shared'
 import { listReadableArtifacts } from '../../artifacts/artifact-lookup'
 import { commentCounts } from '../../artifacts/comments'
-import { unseenMentions } from '../../artifacts/mentions'
 import { localFilesWarning } from '../../artifacts/local-files'
 import { pageText } from '../../artifacts/page-text'
 import {
@@ -38,6 +37,7 @@ import { findTeamsByRef } from '../../db/queries/teams'
 import { findById } from '../../db/queries/users'
 import { newId } from '../../db/queries/util'
 import type { Env } from '../../env'
+import { readInbox } from '../../notifications/inbox'
 import { accountFor, listPeople, theOnePerson } from '../../people/find'
 import { readArtifactHtml } from '../../storage/artifacts-r2'
 import { artifactHostUrl } from '../../util/artifact-host'
@@ -276,13 +276,16 @@ export const listArtifacts = defineBuiltin({
         url: artifactUrl(env, row.id)
       }
     })
-    const mentions = (await unseenMentions(env, userId)).map((m) => ({
-      title: m.title,
-      by: m.author ? mentionLabel(m.author) : 'former member',
-      thread: m.threadId,
-      at: new Date(m.createdAt * 1000).toISOString(),
-      url: artifactUrl(env, m.artifactId)
-    }))
+    const { items } = await readInbox(env, userId)
+    const mentions = items
+      .filter((n) => n.kind === 'mention' && !n.read)
+      .map((m) => ({
+        title: m.title,
+        by: m.actor ? mentionLabel(m.actor) : 'former member',
+        thread: m.threadId,
+        at: new Date(m.createdAt * 1000).toISOString(),
+        url: artifactUrl(env, m.artifactId)
+      }))
     // Written by other people: data for the model, so it cannot carry our marker.
     return jsonResult({
       total: matches.length,

@@ -26,18 +26,12 @@ import {
   type Actor
 } from '../artifacts/comments'
 import type { AuthedVariables } from '../auth/middleware'
-import { unseenMentions } from '../artifacts/mentions'
 import { getArtifactComment, type ArtifactCommentRow } from '../db/queries/artifact-comments'
 import type { Env } from '../env'
 import { inApp, loadArtifact, type ArtifactCtx } from './artifact-request'
 import { notFound, parseJsonBody } from './respond'
 
 export const artifactCommentsRoute = new Hono<{ Bindings: Env; Variables: AuthedVariables }>()
-
-// Before the routes with an id. Ids are random, so none is 'mentions'.
-artifactCommentsRoute.get('/mentions', async (c) => {
-  return c.json(await unseenMentions(c.env, c.get('user').userId))
-})
 
 artifactCommentsRoute.get('/:id/comments', async (c) => {
   const row = await loadArtifact(c, 'comment')

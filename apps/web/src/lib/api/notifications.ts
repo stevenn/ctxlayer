@@ -1,0 +1,13 @@
+import { Inbox, type MarkNotificationsReadRequest } from '@ctxlayer/shared'
+import { request } from './core'
+
+export function fetchInbox(signal?: AbortSignal): Promise<Inbox> {
+  return request('/api/notifications', (b) => Inbox.parse(b), { signal })
+}
+
+export function markNotificationsRead(what: MarkNotificationsReadRequest): Promise<void> {
+  return request('/api/notifications/read', () => undefined, {
+    method: 'PUT',
+    body: JSON.stringify(what)
+  })
+}

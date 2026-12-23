@@ -4,7 +4,10 @@ import { fireEvent, render, screen } from '@testing-library/react'
 import { MemoryRouter } from 'react-router-dom'
 import { expect, it, vi } from 'vitest'
 
-vi.mock('../../lib/api', () => ({ fetchArtifactVersions: vi.fn().mockResolvedValue([]) }))
+vi.mock('../../lib/api', () => ({
+  fetchArtifactVersions: vi.fn().mockResolvedValue([]),
+  fetchInbox: vi.fn().mockResolvedValue({ unread: 0, items: [] })
+}))
 
 import { ArtifactBar } from './ArtifactBar'
 
