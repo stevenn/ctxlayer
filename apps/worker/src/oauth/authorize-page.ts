@@ -27,6 +27,7 @@
  * Assets bundle.
  */
 
+import { escapeHtml } from '../util/html'
 import type { Env } from '../env'
 import { randomToken } from '../util/base64url'
 import { accessTrustConfigured, verifyCfAccessJwt } from '../auth/cf-access'
@@ -434,10 +435,4 @@ function renderPage(opts: ConsentPageOpts): string {
   </div>
 </body>
 </html>`
-}
-
-function escapeHtml(s: string): string {
-  return s.replace(/[&<>"']/g, (c) =>
-    c === '&' ? '&amp;' : c === '<' ? '&lt;' : c === '>' ? '&gt;' : c === '"' ? '&quot;' : '&#39;'
-  )
 }

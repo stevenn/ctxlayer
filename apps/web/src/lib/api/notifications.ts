@@ -11,3 +11,10 @@ export function markNotificationsRead(what: MarkNotificationsReadRequest): Promi
     body: JSON.stringify(what)
   })
 }
+
+export function setNotificationEmail(on: boolean): Promise<void> {
+  return request('/api/notifications/email', () => undefined, {
+    method: 'PUT',
+    body: JSON.stringify({ on })
+  })
+}

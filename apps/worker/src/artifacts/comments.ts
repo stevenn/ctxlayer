@@ -39,6 +39,7 @@ import {
 } from '../db/queries/notifications'
 import type { Env } from '../env'
 import { artifactLevel, atLeast, type AccessFields } from './artifact-access'
+import { queueEmails } from '../notifications/email'
 import { saveMentions } from './mentions'
 
 export interface Actor {
@@ -138,7 +139,7 @@ export async function addComment(
   const comment = { id, artifactId, text: input.text }
   const saved = await saveMentions(env, comment, input.mentions ?? [], by)
   // After the mentions: being mentioned comes before the other reasons to be told.
-  await notifyOfComment(env, id, by.actorId)
+  await queueEmails(env, await notifyOfComment(env, id, by.actorId))
   return { id, threadId, ...saved }
 }
 

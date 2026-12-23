@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { Link, useLocation, useNavigate, useParams } from 'react-router-dom'
 import { Alert, Text } from '@mantine/core'
-import { ARTIFACT_SANDBOX, artifactPath, type ArtifactQuote } from '@ctxlayer/shared'
+import { ARTIFACT_SANDBOX, artifactPath, THREAD_PARAM, type ArtifactQuote } from '@ctxlayer/shared'
 import {
   ApiError,
   deleteArtifact,
@@ -10,7 +10,6 @@ import {
   fetchArtifactViewUrl,
   revertArtifact
 } from '../../lib/api'
-import { THREAD_PARAM } from '../../components/notification-text'
 import { markRead, refreshInbox, useInbox } from '../../lib/inbox'
 import { signInPath } from '../../lib/return-to'
 import { useDialogs } from '../../lib/dialogs'

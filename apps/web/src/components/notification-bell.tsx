@@ -1,9 +1,9 @@
 import { useCallback, useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { Menu, Portal, Text, UnstyledButton } from '@mantine/core'
-import type { AppNotification } from '@ctxlayer/shared'
+import { notificationPath, type AppNotification } from '@ctxlayer/shared'
 import { markRead, refreshInbox, useInbox, useInboxUpdates } from '../lib/inbox'
-import { NotificationText, notificationPath } from './notification-text'
+import { NotificationText } from './notification-text'
 
 export const INBOX_PATH = '/app/inbox'
 const SHOWN = 6

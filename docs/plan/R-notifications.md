@@ -4,7 +4,7 @@ Telling people what happened on hosted artifacts. One inbox is the source. The b
 it in the app, and email sends what is still unread. So reading something in one place is
 enough.
 
-Status: phase 1 is built. Phase 2 is not.
+Status: both phases are built.
 
 ## Who is told
 
@@ -47,13 +47,25 @@ and an agent that reads something does not mark it as read.
 
 ## Phase 2: Email
 
-- Sent 10 minutes after the event, when it is still unread and the person still has
-  access. All that waits goes in one email. A delayed message on the `jobs` queue does
-  this, not a cron.
+- What is still unread after 10 minutes goes out by email, if the person still has access.
+  All that waits goes in one email, so nobody gets more than one per 10 minutes. The email
+  does not mark anything as read.
+- Each event puts a delayed message on the `jobs` queue (`notifications/email.ts`), so
+  there is no cron. When it arrives, nothing is sent until the oldest that waits is 10
+  minutes old.
+- What is older than a day is left out, such as what came in while the emails were off.
 - Who did what, the title of the page and a link. Never the text of a comment.
-- On by default, with a switch in the inbox and a link to it in every email.
-- Cloudflare's email service, through a `send_email` binding. Without the binding there is
-  only the inbox. A failed email changes nothing in the inbox.
+- On by default. The switch is in the inbox, and every email links to it. Only active
+  accounts get email, also those of colleagues who have not signed in yet.
+- Sent with Cloudflare Email Service: the `EMAIL` binding, and the sender in `EMAIL_FROM`.
+  Without that sender there is only the inbox.
+- `notifications.emailed_at` is set before sending, so that two messages at the same time
+  send one email. A temporary failure clears it and is tried again after 5 minutes, up to
+  three times. Another failure is logged and reported to the operator, by its code only.
+
+Storage (migration `0051`): `notifications.emailed_at` and `users.notify_by_email`.
+
+REST: `PUT /api/notifications/email`; `GET /api/notifications` has the setting.
 
 ## Decisions
 

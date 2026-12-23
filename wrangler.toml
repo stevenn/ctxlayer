@@ -99,6 +99,11 @@ index_name = "ctxlayer-docs"
 binding = "DOCS_LEXICAL_INDEX"
 index_name = "ctxlayer-docs-lexical"
 
+# Cloudflare Email Service, for notification emails. Unused while EMAIL_FROM is
+# empty. `wrangler dev` does not send: it logs the email.
+[[send_email]]
+name = "EMAIL"
+
 [ai]
 binding = "AI"
 # Workers AI runs on Cloudflare's infrastructure; there is no local
@@ -215,6 +220,10 @@ GATEWAY_ALIAS = ""
 # differ from PUBLIC_BASE_URL, because the pages run untrusted script.
 # Empty ⇒ the feature is off.
 ARTIFACT_PUBLIC_URL = ""
+# Email about unread notifications: the sender, e.g.
+# "notifications@notify.example.com". Its domain has to be set up in Cloudflare
+# Email Service first (README §2g). Empty ⇒ no email.
+EMAIL_FROM = ""
 # Kill switch for the stateless MCP lane (protocol revision 2026-07-28).
 # Empty ⇒ ON: 2026-07-28 clients are served statelessly, 2025-era clients by
 # the session lane (McpSessionDO). "off" ⇒ everything on the session lane.

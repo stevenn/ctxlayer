@@ -56,6 +56,10 @@ export interface Env {
   // gateway (client-side org instructions reference the alias). Truncated to
   // MAX_GATEWAY_ALIAS chars; empty/unset ⇒ no alias clause. Not a secret.
   GATEWAY_ALIAS?: string
+  // Sender of notification emails, e.g. `notifications@notify.example.com`, on a
+  // domain set up in Cloudflare Email Service. Needs the EMAIL binding. Unset ⇒
+  // no email: notifications are only in the app. Not a secret.
+  EMAIL_FROM?: string
   // Kill switch for the stateless MCP lane (protocol revision 2026-07-28;
   // mcp/stateless/handler.ts). Unset/empty ⇒ ON. 'off' / '0' / 'false' ⇒
   // every /mcp request is served by the session lane (McpSessionDO), as
@@ -93,6 +97,8 @@ export interface Env {
   DOC_REINDEX_QUEUE: Queue
   GIT_SYNC_QUEUE: Queue
   JOBS_QUEUE: Queue
+  // Cloudflare Email Service; see EMAIL_FROM and notifications/email.ts.
+  EMAIL?: SendEmail
   MCP_SESSION_DO: DurableObjectNamespace
   DOC_ROOM_DO: DurableObjectNamespace
 

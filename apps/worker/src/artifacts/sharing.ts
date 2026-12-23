@@ -13,6 +13,7 @@ import {
 } from '../db/queries/artifact-grants'
 import { notifyOfShare } from '../db/queries/notifications'
 import type { Env } from '../env'
+import { queueEmails } from '../notifications/email'
 import { queueArtifactIndexing } from './search-index'
 
 export async function changeArtifactSharing(
@@ -44,7 +45,7 @@ export async function changeArtifactSharing(
   const newPeople = grants.filter((g) => g.kind === 'user' && g.level && !levelBefore(g))
   if (newPeople.length > 0 && !change.silent) {
     const ids = newPeople.map((g) => g.id)
-    await notifyOfShare(env, id, by.actorId, ids)
+    await queueEmails(env, await notifyOfShare(env, id, by.actorId, ids))
   }
 
   const log = (action: string, meta: Record<string, unknown> = {}) =>

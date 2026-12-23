@@ -370,6 +370,20 @@ that shell has restricted network access.
 
 Design notes: [`docs/plan/P-artifacts.md`](docs/plan/P-artifacts.md).
 
+#### 2g. Email notifications (`EMAIL_FROM`)
+
+Optional. People find mentions, replies, comments and shared pages in their inbox in the
+app. With this on, what they have not read after 10 minutes also goes out by email. Each
+person can turn it off in their inbox.
+
+1. In the Cloudflare dashboard, onboard a domain under **Email Service › Email Sending**.
+   A subdomain such as `notify.example.com` keeps it apart from other mail. Sending to
+   any address needs the Workers Paid plan.
+2. Set `EMAIL_FROM=notifications@notify.example.com` in `.prod.vars`, and deploy with
+   `bun run deploy`.
+
+Design notes: [`docs/plan/R-notifications.md`](docs/plan/R-notifications.md).
+
 ### 3. Deployment secrets
 
 Beyond the IdP credentials, the worker needs:
