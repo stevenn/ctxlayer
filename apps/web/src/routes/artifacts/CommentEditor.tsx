@@ -1,8 +1,8 @@
 import { useEffect, useRef, useState } from 'react'
-import { Button, Combobox, Group, Stack, Textarea, useCombobox } from '@mantine/core'
+import { Button, Combobox, Group, Stack, Text, Textarea, useCombobox } from '@mantine/core'
 import { ARTIFACT_COMMENT_MAX_CHARS, ARTIFACT_MENTIONS_MAX, mentionLabel } from '@ctxlayer/shared'
 import { accountIdOf } from '../../lib/api'
-import { usePeopleSearch, type FoundPerson } from '../../lib/use-people-search'
+import { searchNote, usePeopleSearch, type FoundPerson } from '../../lib/use-people-search'
 import { mentionBeing, mentionEndingAt } from './mention-text'
 import { MentionPills } from './MentionPills'
 
@@ -51,9 +51,13 @@ export function CommentEditor({
   const [typing, setTyping] = useState<{ at: number; query: string } | null>(null)
   const [failed, setFailed] = useState<string | null>(null)
   const labels = [...mentioned, ...Object.values(picked)]
-  const { people, labelOf } = usePeopleSearch(typing?.query ?? '')
+  const { people, labelOf, state } = usePeopleSearch(typing?.query ?? '')
+  const note = typing && searchNote(state)
   const offering = typing !== null && people.length > 0
-  const combobox = useCombobox({ opened: offering, onDropdownClose: () => setTyping(null) })
+  const combobox = useCombobox({
+    opened: offering || !!note,
+    onDropdownClose: () => setTyping(null)
+  })
   useEffect(() => {
     if (offering) combobox.selectFirstOption()
   }, [people, offering])
@@ -187,12 +191,20 @@ export function CommentEditor({
         </Combobox.Target>
         <Combobox.Dropdown>
           <Combobox.Options aria-label="Colleagues to mention">
+            {note && <Combobox.Empty role="status">{note}</Combobox.Empty>}
             {people.map((p) => (
               <Combobox.Option key={p.email} value={p.email} title={p.email}>
                 {labelOf(p)}
               </Combobox.Option>
             ))}
           </Combobox.Options>
+          {offering && (
+            <Combobox.Footer>
+              <Text fz="xs" c="dimmed">
+                Whoever you mention can open this page and comment on it.
+              </Text>
+            </Combobox.Footer>
+          )}
         </Combobox.Dropdown>
       </Combobox>
       {(trimmed || onCancel) && (

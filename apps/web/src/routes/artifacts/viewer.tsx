@@ -8,8 +8,7 @@ import {
   fetchArtifact,
   fetchArtifactComments,
   fetchArtifactViewUrl,
-  revertArtifact,
-  setArtifactGrant
+  revertArtifact
 } from '../../lib/api'
 import { signInPath } from '../../lib/return-to'
 import { useDialogs } from '../../lib/dialogs'
@@ -212,14 +211,6 @@ function Viewer({ id }: { id: string }) {
             if (window.matchMedia('(max-width: 720px)').matches) closeComments()
           }}
           onSeen={reload}
-          onGiveAccess={
-            artifact.level === 'owner'
-              ? async (userId) => {
-                  await setArtifactGrant(id, 'user', userId, 'comment')
-                  await reload()
-                }
-              : null
-          }
           onClose={closeComments}
         />
       )}

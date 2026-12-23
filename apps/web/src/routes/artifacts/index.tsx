@@ -19,7 +19,7 @@ import { isPrivate, VisibilityBadge } from './VisibilityBadge'
 
 /**
  * Artifacts (/app/artifacts): the HTML pages the caller may open, meaning
- * their own plus everything shared with them (an admin sees all).
+ * their own plus everything shared with them.
  */
 export function ArtifactsHome() {
   const nav = useNavigate()
@@ -48,8 +48,7 @@ export function ArtifactsHome() {
   const filtered = (items ?? []).filter(
     (a) =>
       (!mine || isMine(a)) &&
-      // By author too: an admin also sees other people's private pages.
-      (!myPrivate || (isMine(a) && isPrivate(a))) &&
+      (!myPrivate || isPrivate(a)) &&
       (!tag || tagValues(a).includes(tag)) &&
       (!q ||
         [a.title, a.description, personLabel(a.createdBy), ...a.tags.tags].some((text) =>

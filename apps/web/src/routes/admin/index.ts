@@ -13,6 +13,7 @@ export { AdminOAuthClients } from './oauth-clients'
 export { AdminUsage } from './usage'
 export { AdminErrors } from './errors'
 export { AdminJobs } from './jobs'
+export { AdminArtifacts } from './artifacts'
 export { AdminSkills } from './skills'
 // NOTE: the skill body editor (SkillEditor) is intentionally NOT
 // re-exported here. It pulls in the whole BlockNote/ProseMirror editor

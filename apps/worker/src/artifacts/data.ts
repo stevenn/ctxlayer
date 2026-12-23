@@ -3,9 +3,7 @@
  * change it, the entries as one person sees them, and the limits
  * (docs/plan/Q-artifact-comments-and-data.md, phase 4).
  *
- * The level given here is always the one the person has as a plain member. In the
- * app too: the page's own script acts here, and an admin who opens a page must not
- * lend it their rights.
+ * In the app the page's own script acts here, with the level of whoever opened it.
  *
  * Keys, values and names are what other people wrote. A path that returns them to
  * an agent must run them through the gate in mcp/provenance.ts.

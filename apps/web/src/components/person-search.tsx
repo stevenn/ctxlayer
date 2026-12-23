@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { Button, Group, Stack, Text, TextInput } from '@mantine/core'
 import { accountIdOf } from '../lib/api'
-import { usePeopleSearch, type FoundPerson } from '../lib/use-people-search'
+import { searchNote, usePeopleSearch, type FoundPerson } from '../lib/use-people-search'
 
 export type Person = FoundPerson & { id: string }
 
@@ -21,7 +21,7 @@ export function PersonSearch({
   onPick: (person: Person) => void
 }) {
   const [query, setQuery] = useState('')
-  const { people: results, labelOf } = usePeopleSearch(query)
+  const { people: results, labelOf, state } = usePeopleSearch(query)
   const [failed, setFailed] = useState<string | null>(null)
 
   const pick = async (u: FoundPerson) => {
@@ -35,6 +35,7 @@ export function PersonSearch({
   }
 
   const shown = results.filter((u) => u.id === null || !exclude.includes(u.id))
+  const note = query.trim() ? searchNote(state) : null
   return (
     <Stack gap={6}>
       <TextInput
@@ -46,6 +47,11 @@ export function PersonSearch({
         error={failed}
         autoComplete="off"
       />
+      {note && (
+        <Text fz="xs" c="dimmed" role="status">
+          {note}
+        </Text>
+      )}
       {shown.map((u) => (
         <Group
           key={u.email}

@@ -14,6 +14,7 @@ import {
   type ArtifactComments,
   type ArtifactLevel,
   type ArtifactQuote,
+  type SavedArtifactComment,
   type UserSummary
 } from '@ctxlayer/shared'
 import { audit } from '../audit/log'
@@ -111,7 +112,7 @@ export async function addComment(
   input: { text: string; threadId?: string; quote?: ArtifactQuote; mentions?: string[] },
   by: By
 ): Promise<
-  | { id: string; threadId: string; cannotRead: UserSummary[] }
+  | ({ id: string; threadId: string } & SavedArtifactComment)
   | { error: 'thread_not_found' | 'full' }
 > {
   const id = await insertArtifactComment(env, {
@@ -129,18 +130,19 @@ export async function addComment(
   }
   const threadId = input.threadId ?? id
   await log(env, 'artifact.comment', artifactId, by, { commentId: id, threadId })
-  const comment = { id, artifactId, authorId: by.actorId, text: input.text }
-  return { id, threadId, cannotRead: await saveMentions(env, comment, input.mentions ?? []) }
+  const comment = { id, artifactId, text: input.text }
+  return { id, threadId, ...(await saveMentions(env, comment, input.mentions ?? [], by)) }
 }
 
-/** Change the text of one's own comment. Returns whom it mentions without access. */
+/** Change the text of one's own comment. */
 export async function changeComment(
   env: Env,
-  comment: { id: string; artifactId: string; authorId: string },
-  input: { text: string; mentions?: string[] }
-): Promise<UserSummary[]> {
+  comment: { id: string; artifactId: string },
+  input: { text: string; mentions?: string[] },
+  by: By
+): Promise<SavedArtifactComment> {
   await updateArtifactCommentBody(env, comment.id, input.text)
-  return saveMentions(env, { ...comment, text: input.text }, input.mentions ?? [])
+  return saveMentions(env, { ...comment, text: input.text }, input.mentions ?? [], by)
 }
 
 /** The caller has seen everything up to `seq`, and where they are mentioned in it. */
@@ -182,9 +184,8 @@ export async function resolveThread(
 }
 
 /**
- * Comment counts for the artifacts where the caller has 'comment' as a plain
- * member. The others get none: a viewer may not know there are comments, and an
- * admin would see a number on every page in the organization.
+ * Comment counts for the artifacts where the caller has 'comment'. The others get
+ * none: a viewer may not know there are comments.
  */
 export async function commentCounts(
   env: Env,
@@ -192,7 +193,7 @@ export async function commentCounts(
   rows: (AccessFields & { id: string })[]
 ): Promise<(id: string) => CommentCounts | null> {
   const ids = rows
-    .filter((row) => atLeast(artifactLevel(row, userId, 'user'), 'comment'))
+    .filter((row) => atLeast(artifactLevel(row, userId), 'comment'))
     .map((row) => row.id)
   const allowed = new Set(ids)
   const counts = await countArtifactComments(env, userId, ids)

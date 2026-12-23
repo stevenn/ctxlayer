@@ -205,8 +205,8 @@ CREATE INDEX idx_artifact_tags_lookup ON artifact_tags(tag_kind, tag_value);
 
 - User references are nullable with `ON DELETE SET NULL`. `deleteUser` needs no
   new statement, and the tables do not add to the parent-rebuild constraint in
-  `G-conventions.md` §G1. A deleted user's private artifacts remain
-  visible to admins only.
+  `G-conventions.md` §G1. A deleted user's private artifacts can be
+  opened by nobody until an admin hands them over.
 - R2: `artifacts/{id}/revisions/{revId}.html` in `DOCS_BUCKET`, stored verbatim
   and immutable. There is no snapshot object; `current_rev_id` is the pointer.
   `revision-store.ts` is typed to BlockNote JSON, so this is a separate module,
@@ -229,8 +229,10 @@ CREATE INDEX idx_artifact_tags_lookup ON artifact_tags(tag_kind, tag_value);
 The levels (view, edit, owner), the grants to people and teams, and transfer are
 described in [Q](Q-artifact-comments-and-data.md), phase 1.
 
-- Read: anyone with a level: owner, admin, a grant, or `visibility = 'org'`.
-- Publish a version, revert: `edit` or higher. Share, transfer, delete: owner or admin.
+- Read: anyone with a level: owner, a grant, or `visibility = 'org'`.
+- Publish a version, revert: `edit` or higher. Share, transfer, delete: owner.
+- An admin has no level of their own. **Admin · Artifacts** (`api/admin-artifacts.ts`)
+  lists every page by title and owner, only to transfer or delete it.
 - An artifact the caller cannot read returns the same result as one that does
   not exist.
 - Team and product tags organize. They do not gate reads.
@@ -239,17 +241,15 @@ described in [Q](Q-artifact-comments-and-data.md), phase 1.
 - An agent acting on injected instructions can therefore share the caller's own
   artifacts with the organization, a team or a person. Limits on this:
   - Sharing is a separate tool, never a side effect of `publish_artifact`. Clients
-    that ask for approval per tool can ask for this one alone.
-  - It is owner-only. An admin changes another person's artifact in the SPA, so an
-    admin's agent cannot expose someone else's private page.
+    that ask for approval per tool can ask for this one alone. One exception: a
+    mention in `comment_on_artifact` gives that colleague comment access.
+  - It is owner-only, so an admin's agent cannot expose someone else's private page.
   - The tool description limits it to an explicit request from the user. This is
     guidance, not enforcement.
   - Reach is the organization. There is no public link, and no tool transfers
     ownership.
   - Each change is audited, marked `via: agent` when a tool made it, and the owner
     can reverse it.
-- The tools give an admin's agent the rights of a plain member. It cannot read or
-  change another person's artifact without a grant of its own.
 - A new version of a shared artifact is live immediately. The agent is told so in
   the tool result.
 
@@ -351,7 +351,7 @@ the connector, a skill, a plugin and, where hooks run, a hook.
 | Skill that says when to publish here | Yes | Yes | Yes |
 | Hook on the built-in Artifact tool | Yes | Hooks run in sessions on the user's computer; matching `Artifact` is untested | No, except in the unified chat and Cowork experience |
 | Upload by `curl` | Yes | Only if an admin allows the artifact host under **Organization settings > Capabilities > Additional allowed domains** | Not documented; assume no |
-| Fallback | – | Inline `html`, 256 KiB | Inline `html`, 256 KiB |
+| Fallback, also when the upload is blocked | Inline `html`, 256 KiB | Inline `html`, 256 KiB | Inline `html`, 256 KiB |
 
 ### Level 1: connector and skill
 

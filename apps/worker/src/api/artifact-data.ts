@@ -1,7 +1,7 @@
 /**
  * The shared data of an artifact, mounted under /api/artifacts/:id/data. The first
- * two routes are what a hosted page reaches through the viewer, so they use the
- * person's level as a plain member, also for an admin. The others are the owner's.
+ * two routes are what a hosted page reaches through the viewer. The others are the
+ * owner's.
  */
 
 import { Hono } from 'hono'
@@ -20,14 +20,14 @@ import {
 } from '../artifacts/data'
 import type { AuthedVariables } from '../auth/middleware'
 import type { Env } from '../env'
-import { inApp, loadArtifact, loadArtifactAsMember } from './artifact-request'
+import { inApp, loadArtifact } from './artifact-request'
 import { parseJsonBody } from './respond'
 
 export const artifactDataRoute = new Hono<{ Bindings: Env; Variables: AuthedVariables }>()
 
 // `?version=` is what the caller has. 204 when that is still right.
 artifactDataRoute.get('/:id/data', async (c) => {
-  const row = await loadArtifactAsMember(c)
+  const row = await loadArtifact(c, 'view')
   if (row instanceof Response) return row
   c.header('cache-control', 'no-store')
   if (c.req.query('version') === dataVersion(row, row.level)) return c.body(null, 204)
@@ -37,7 +37,7 @@ artifactDataRoute.get('/:id/data', async (c) => {
 const STATUS = { not_allowed: 403, too_large: 400, full: 400, rate_limited: 429 } as const
 
 artifactDataRoute.put('/:id/data', async (c) => {
-  const row = await loadArtifactAsMember(c)
+  const row = await loadArtifact(c, 'view')
   if (row instanceof Response) return row
   const parsed = await parseJsonBody(c, ChangeArtifactDataRequest)
   if (!parsed.ok) return parsed.res

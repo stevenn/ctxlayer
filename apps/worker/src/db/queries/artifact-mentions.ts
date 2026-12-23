@@ -3,7 +3,7 @@
  * artifacts/mentions.ts does.
  */
 
-import type { ArtifactGrantLevel, Role, UserStatus } from '@ctxlayer/shared'
+import type { ArtifactGrantLevel, UserStatus } from '@ctxlayer/shared'
 import type { AccessFields } from '../../artifacts/artifact-access'
 import type { Env } from '../../env'
 import { grantLevelSql } from './artifact-grants'
@@ -64,7 +64,6 @@ export interface MentionablePerson extends AccessFields {
   id: string
   email: string
   name: string | null
-  role: Role
   status: UserStatus
 }
 
@@ -76,7 +75,7 @@ export async function peopleForArtifact(
 ): Promise<MentionablePerson[]> {
   if (userIds.length === 0) return []
   const res = await env.DB.prepare(
-    `SELECT u.id, u.email, u.name, u.role, u.status, a.created_by, a.visibility,
+    `SELECT u.id, u.email, u.name, u.status, a.created_by, a.visibility,
             ${grantLevelSql('u.id')} AS grant_level
      FROM users u JOIN artifacts a ON a.id = ?1
      WHERE u.id IN (SELECT value FROM json_each(?2))`

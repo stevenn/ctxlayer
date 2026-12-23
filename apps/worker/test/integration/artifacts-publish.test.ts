@@ -149,6 +149,9 @@ describe('upload link', () => {
     expect(data.status).toBe('awaiting_upload')
     expect(data.upload_url.startsWith(`${ART}/_artifact/upload/`)).toBe(true)
     expect(data.upload_command).toContain(data.upload_url)
+    // What to do where the shell cannot reach the artifact host.
+    expect(data.note).toContain(`artifact: "${data.id}"`)
+    expect(data.note).toContain(new URL(data.upload_url).host)
     // Nothing to see before the file lands, not even for the author.
     expect((await tool('list_artifacts', ALICE, {})).data.total).toBe(0)
     expect((await tool('get_artifact', ALICE, { artifact: data.id })).error).toBe(true)

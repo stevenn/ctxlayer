@@ -1,11 +1,10 @@
 import { useEffect, useRef, useState } from 'react'
-import { Alert, Button, Group, Text, UnstyledButton } from '@mantine/core'
+import { Alert, Group, Text, UnstyledButton } from '@mantine/core'
 import type {
   ArtifactComment,
   ArtifactComments,
   ArtifactQuote,
-  SavedArtifactComment,
-  UserSummary
+  SavedArtifactComment
 } from '@ctxlayer/shared'
 import {
   deleteArtifactComment,
@@ -40,7 +39,6 @@ export function CommentsPanel({
   found,
   onShow,
   onSeen,
-  onGiveAccess,
   onClose
 }: {
   artifactId: string
@@ -59,15 +57,13 @@ export function CommentsPanel({
   /** Show the text of a thread on the page. */
   onShow: (threadId: string) => void
   onSeen: () => Promise<unknown>
-  /** Let someone read and write comments. Null when the reader may not decide that. */
-  onGiveAccess: ((userId: string) => Promise<void>) | null
   onClose: () => void
 }) {
   const dialogs = useDialogs()
   const [error, setError] = useState<string | null>(null)
   const [showResolved, setShowResolved] = useState(false)
-  // Mentioned in what was posted last, but without access to it.
-  const [cannotRead, setCannotRead] = useState<UserSummary[]>([])
+  // Who got access by what was posted last, and who is mentioned in it without.
+  const [access, setAccess] = useState<SavedArtifactComment>({ added: [], cannotRead: [] })
   // How many replies and edits are being written, by thread.
   const [drafts, setDrafts] = useState<Record<string, number>>({})
   const { busy, run } = useBusyAction({ explain, setError })
@@ -106,7 +102,12 @@ export function CommentsPanel({
   }
 
   const save = (label: string, action: () => Promise<SavedArtifactComment>) =>
-    change(label, async () => setCannotRead((await action()).cannotRead))
+    change(label, async () => {
+      const saved = await action()
+      setAccess(saved)
+      // With whom the page is shared is in the bar.
+      if (saved.added.length > 0) void onSeen()
+    })
 
   async function remove(commentId: string) {
     const ok = await dialogs.confirm({
@@ -150,41 +151,17 @@ export function CommentsPanel({
             {error}
           </Alert>
         )}
-        {cannotRead.map((person) => (
-          <Alert
-            key={person.id}
-            color="yellow"
-            variant="light"
-            radius="md"
-            mb="sm"
-            withCloseButton
-            closeButtonLabel="Dismiss"
-            onClose={() => setCannotRead(cannotRead.filter((p) => p !== person))}
-          >
-            <Text fz="sm">
-              {personLabel(person)} cannot read the comments on this page, and is not told about
-              this one.
-              {!onGiveAccess && ' The owner of the page can give access.'}
-            </Text>
-            {onGiveAccess && (
-              <Button
-                size="compact-sm"
-                radius="md"
-                variant="default"
-                mt={6}
-                disabled={busy}
-                onClick={() =>
-                  void change('Give access', async () => {
-                    await onGiveAccess(person.id)
-                    setCannotRead(cannotRead.filter((p) => p !== person))
-                  })
-                }
-              >
-                Give comment access
-              </Button>
-            )}
-          </Alert>
-        ))}
+        {access.added.length > 0 && (
+          <Notice color="blue" onClose={() => setAccess({ ...access, added: [] })}>
+            {access.added.map(personLabel).join(', ')} can now open this page and comment on it.
+          </Notice>
+        )}
+        {access.cannotRead.length > 0 && (
+          <Notice color="yellow" onClose={() => setAccess({ ...access, cannotRead: [] })}>
+            Not told about this comment, because they have no access:{' '}
+            {access.cannotRead.map(personLabel).join(', ')}. The owner can give access under Share.
+          </Notice>
+        )}
         {data && (
           <>
             {quote && (
@@ -260,5 +237,30 @@ export function CommentsPanel({
         )}
       </div>
     </aside>
+  )
+}
+
+function Notice({
+  color,
+  onClose,
+  children
+}: {
+  color: string
+  onClose: () => void
+  children: React.ReactNode
+}) {
+  return (
+    <Alert
+      role="status"
+      color={color}
+      variant="light"
+      radius="md"
+      mb="sm"
+      withCloseButton
+      closeButtonLabel="Dismiss"
+      onClose={onClose}
+    >
+      <Text fz="sm">{children}</Text>
+    </Alert>
   )
 }

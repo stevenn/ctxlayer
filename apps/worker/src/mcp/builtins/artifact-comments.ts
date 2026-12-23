@@ -89,13 +89,17 @@ export const commentOnArtifact = defineBuiltin({
       status: 'posted',
       thread: added.threadId,
       url: artifactUrl(env, row.id),
+      ...(added.added.length
+        ? {
+            given_comment_access: sanitizeUntrustedStructured(added.added.map(mentionLabel)),
+            access_note: 'They could not read the comments before. Tell the user they can now.'
+          }
+        : {}),
       ...(added.cannotRead.length
         ? {
             mentioned_without_access: sanitizeUntrustedStructured(
               added.cannotRead.map(mentionLabel)
-            ),
-            access_note:
-              'They do not see the comment until the owner gives them comment access. Tell the user.'
+            )
           }
         : {}),
       note: "Posted in the user's name, marked as posted through an agent. They can change or delete it on the page."

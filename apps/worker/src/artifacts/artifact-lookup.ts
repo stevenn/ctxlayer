@@ -13,11 +13,10 @@ export type ReadableArtifact = ArtifactRow & { level: ArtifactLevel }
 /** Everything the caller can open, newest first. */
 export async function listReadableArtifacts(
   env: Env,
-  userId: string,
-  role: string
+  userId: string
 ): Promise<ReadableArtifact[]> {
-  return (await listArtifactCandidates(env, userId, role)).flatMap((row) => {
-    const level = artifactLevel(row, userId, role)
+  return (await listArtifactCandidates(env, userId)).flatMap((row) => {
+    const level = artifactLevel(row, userId)
     return level ? [{ ...row, level }] : []
   })
 }

@@ -19,8 +19,7 @@ Each phase ships on its own.
 - ctxlayer has its own small, versioned page contract. It does not imitate
   `window.claude.*`.
 - An agent or a page script never gets more than its user's own level on that
-  artifact. An admin's agent, and a page an admin opens, get the level that person
-  would have as a plain member.
+  artifact. An admin has the level of a plain member, in the app too.
 - An artifact the caller cannot open gives the same answer as one that does not
   exist.
 
@@ -42,7 +41,6 @@ A person's level is the highest of:
 | Source | Level |
 |---|---|
 | Owner (`created_by`) | `owner` |
-| Admin, in the app only | `owner` |
 | Grant to the person | As granted |
 | Grant to a team the person is in | As granted |
 | `visibility = 'org'` | `view` |
@@ -88,12 +86,13 @@ the MCP tools, the upload route and the artifact list all use it. The list query
 narrows the candidates; the function then decides on each row and labels it
 (`artifacts/artifact-lookup.ts`).
 
-MCP and upload callers pass the role `user`, which is how the admin rule is kept.
+An admin's role gives no level. It opens a list of all pages by title and owner, from
+which they can transfer or delete one (`api/admin-artifacts.ts`).
 
 ### Transfer
 
-- In the app only. The owner can transfer, and an admin can for any artifact,
-  including one whose owner's account was deleted.
+- In the app only. The owner can transfer, and an admin can for any artifact from
+  their list, including one whose owner's account was deleted.
 - The new owner is an active member. The transfer takes effect at once.
 - The previous owner, if any, gets `edit`. The new owner's own grant is removed.
 - The author of each version does not change.
@@ -125,8 +124,8 @@ people or teams appears for them in the app's list and in `list_artifacts`.
    `edit` can do the first four of these, and not the rest.
 4. Leaving a team, losing a grant, and deletion of the team or person each end access
    on the next request.
-5. An admin's agent gets only that admin's own grants. It cannot read, publish to or
-   share another person's private artifact.
+5. An admin and their agent get only that admin's own grants. Another person's private
+   artifact is absent for them, except from the admin list.
 6. An upload link stops working when its user loses `edit`.
 7. `share_artifact` is refused to editors and to admins who are not the owner. An
    unknown person or team leaves all grants unchanged. It has no way to transfer.
@@ -157,7 +156,7 @@ people or teams appears for them in the app's list and in `list_artifacts`.
 |---|---|
 | Start a thread, reply | `comment` and up |
 | Change the text | Its author, in the app |
-| Delete | Its author; the owner, or an admin in the app, any comment |
+| Delete | Its author; the owner, any comment |
 | Resolve, reopen | Who started the thread; `edit` and up |
 
 - Every action needs `comment` at that moment: an author who lost access cannot
@@ -186,7 +185,6 @@ Both go with the artifact when it is purged.
 - The artifact list and the bar above the page show the number. `list_artifacts` returns it
   as `new_comments`, with `open_threads`.
 - An agent that reads comments does not mark them as read.
-- An admin gets counts only for artifacts they own or that are shared with them.
 - Nothing is sent: no email and no chat message.
 
 ### Agents
@@ -214,9 +212,9 @@ row, without the text.
 1. With `view`, also through `visibility = 'org'`, every comment route and tool
    refuses, and no list or detail shows a count.
 2. Without access, the answer is the one for an artifact that does not exist.
-3. Each row of the table above holds for the author, another commenter, an editor, the
-   owner, and an admin in the app.
-4. An admin's agent gets only that admin's own grants.
+3. Each row of the table above holds for the author, another commenter, an editor and
+   the owner.
+4. An admin and their agent get only that admin's own grants.
 5. Losing the grant ends reading and writing on the next request.
 6. A reply needs a thread of the same artifact. A reply to a reply is refused.
 7. After a new version the threads are still there and labelled as older.
@@ -309,8 +307,6 @@ list.
   can clear all of it. It goes when the artifact is purged.
 - The last change to an entry wins. A page that keeps one entry for each item avoids
   most conflicts.
-- An admin gets the access of a plain member, in the app too. The exceptions are the
-  owner's setting and clearing.
 - Deleting an account keeps its entries, without a name.
 
 | Limit | Value |
@@ -401,9 +397,12 @@ message is sent: the person sees it in ctxlayer.
   stored beside it, by user id. A name that is only typed is not a mention.
 - A mention counts as long as its name is in the text. Changing the comment adds and
   removes mentions. Someone who is renamed stays mentioned under the old name.
-- A mention gives no access. Whoever cannot read the comments is not told about it, and
-  the author sees that at once. The owner can give comment access from there. The
-  person then sees the mention.
+- Whoever cannot read the comments yet gets comment access by being mentioned, also when
+  the author is not the owner, and also through an agent. The author is told whom this
+  concerned, and it is audited like any grant.
+- Only a new mention does that. If the owner takes the access away, changing the comment
+  does not give it back; a new comment that mentions the person does.
+- Someone whose account is not active gets nothing, and the author is told so.
 - Mentioning someone who never signed in creates their account, as sharing does.
 - At most 20 people per comment.
 

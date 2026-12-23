@@ -32,10 +32,10 @@ type Who = 'alice' | 'bob' | 'carol' | 'admin'
 const uid = (who: Who) => `ac-${who}`
 const roleOf = (who: Who) => (who === 'admin' ? 'admin' : 'user') as McpProps['role']
 
-async function rest(as: Who, method: string, path: string, body?: unknown): Promise<Response> {
+async function send(as: Who, method: string, path: string, body?: unknown): Promise<Response> {
   const cookie = await signSession({ userId: uid(as), role: roleOf(as), epoch: 0 }, SECRET)
   return app.request(
-    `${APP}/api/artifacts${path}`,
+    `${APP}/api${path}`,
     {
       method,
       headers: {
@@ -50,6 +50,11 @@ async function rest(as: Who, method: string, path: string, body?: unknown): Prom
     createExecutionContext()
   )
 }
+
+const rest = (as: Who, method: string, path: string, body?: unknown) =>
+  send(as, method, `/artifacts${path}`, body)
+const adminRest = (as: Who, method: string, path: string, body?: unknown) =>
+  send(as, method, `/admin/artifacts${path}`, body)
 
 async function tool(name: string, as: Who, args: unknown) {
   const def = SHARED_BUILTINS.find((t) => t.name === name)
@@ -149,7 +154,7 @@ describe('level', () => {
     await rest('alice', 'PATCH', `/${id}`, { visibility: 'private' })
     expect(await levelOf('bob', id)).toEqual(both('edit'))
     expect(await levelOf('carol', id)).toEqual(both(null))
-    expect(await levelOf('admin', id)).toEqual({ app: 'owner', agent: null })
+    expect(await levelOf('admin', id)).toEqual(both(null))
   })
 
   it('looks like a missing artifact to everyone without one', async () => {
@@ -260,12 +265,12 @@ describe('level', () => {
     expect(await grants(id)).toEqual([])
   })
 
-  it("gives an admin's agent that admin's own grants only", async () => {
+  it("gives an admin and their agent that admin's own grants only", async () => {
     const id = await create()
     expect((await publish('admin', { artifact: id })).text).toContain('not found')
     expect((await share('admin', id, { visibility: 'org' })).text).toContain('not found')
     await grant(id, 'user', 'ac-admin', 'view')
-    expect(await levelOf('admin', id)).toEqual({ app: 'owner', agent: 'view' })
+    expect(await levelOf('admin', id)).toEqual(both('view'))
     expect((await publish('admin', { artifact: id })).error).toBe(true)
     await grant(id, 'user', 'ac-admin', 'edit')
     expect((await publish('admin', { artifact: id })).error).toBe(false)
@@ -412,7 +417,8 @@ describe('transfer', () => {
     const id = await create()
     await deleteUser(on, 'ac-alice', 'ac-admin')
     expect((await transfer('bob', id, 'ac-bob')).status).toBe(404)
-    expect((await transfer('admin', id, 'ac-bob')).status).toBe(204)
+    const placed = await adminRest('admin', 'POST', `/${id}/transfer`, { userId: 'ac-bob' })
+    expect(placed.status).toBe(204)
     expect(await levelOf('bob', id)).toEqual(both('owner'))
     expect(await grants(id, 'bob')).toEqual([])
   })
@@ -436,6 +442,46 @@ describe('transfer', () => {
   })
 })
 
+describe('the admin list', () => {
+  it('names every page and its owner, and nothing else about it', async () => {
+    const id = await create()
+    const list = (await (await adminRest('admin', 'GET', '')).json()) as object[]
+    expect(list).toEqual([
+      {
+        id,
+        title: expect.any(String),
+        updatedAt: expect.any(Number),
+        owner: { id: 'ac-alice', email: 'alice@ac.test', name: 'Alice' }
+      }
+    ])
+  })
+
+  it('hands over and deletes what the admin cannot open', async () => {
+    const id = await create()
+    expect((await rest('admin', 'GET', `/${id}`)).status).toBe(404)
+    expect((await rest('admin', 'DELETE', `/${id}`)).status).toBe(404)
+    const to = (userId: string) => adminRest('admin', 'POST', `/${id}/transfer`, { userId })
+    expect((await to('ac-alice')).status).toBe(400)
+    expect((await to('nobody')).status).toBe(400)
+    expect((await to('ac-admin')).status).toBe(204)
+    expect(await levelOf('admin', id)).toEqual(both('owner'))
+    expect(await levelOf('alice', id)).toEqual(both('edit'))
+    await to('ac-alice')
+    expect((await adminRest('admin', 'DELETE', `/${id}`)).status).toBe(204)
+    expect(await levelOf('alice', id)).toEqual(both(null))
+    expect((await adminRest('admin', 'DELETE', `/${id}`)).status).toBe(404)
+  })
+
+  it('is for admins only', async () => {
+    const id = await create()
+    expect((await adminRest('alice', 'GET', '')).status).toBe(403)
+    expect((await adminRest('alice', 'DELETE', `/${id}`)).status).toBe(403)
+    const move = await adminRest('bob', 'POST', `/${id}/transfer`, { userId: 'ac-bob' })
+    expect(move.status).toBe(403)
+    expect(await levelOf('alice', id)).toEqual(both('owner'))
+  })
+})
+
 describe('records', () => {
   it('audits every change once, with who made it and how', async () => {
     const id = await create()
@@ -444,7 +490,7 @@ describe('records', () => {
     await share('alice', id, { people: [{ person: 'bob@ac.test', level: 'edit' }] })
     await rest('alice', 'DELETE', `/${id}/grants/user/ac-bob`)
     await rest('alice', 'DELETE', `/${id}/grants/user/ac-bob`)
-    await rest('admin', 'POST', `/${id}/transfer`, { userId: 'ac-bob' })
+    await adminRest('admin', 'POST', `/${id}/transfer`, { userId: 'ac-bob' })
     const { results } = await on.DB.prepare(
       `SELECT action, actor_id, meta FROM audit_log WHERE target = ?1 ORDER BY rowid`
     )

@@ -7,7 +7,7 @@ import { beforeEach, expect, it, vi } from 'vitest'
 
 const api = vi.hoisted(() => ({
   accountIdOf: vi.fn(),
-  searchUsers: vi.fn(),
+  fetchPeople: vi.fn(),
   deleteArtifactComment: vi.fn(),
   editArtifactComment: vi.fn(),
   fetchArtifactComments: vi.fn(),
@@ -19,6 +19,7 @@ vi.mock('../../lib/api', () => api)
 const confirm = vi.hoisted(() => vi.fn())
 vi.mock('../../lib/dialogs', () => ({ useDialogs: () => ({ confirm }) }))
 
+import { resetPeople } from '../../lib/use-people-search'
 import { CommentsPanel } from './CommentsPanel'
 
 const thread = (over: Partial<ArtifactCommentThread>): ArtifactCommentThread => ({
@@ -46,7 +47,6 @@ const onSeen = vi.fn().mockResolvedValue(undefined)
 const quote = { text: 'the total', prefix: 'is ', suffix: ' now' }
 const onShow = vi.fn()
 const onDraft = vi.fn()
-const onGiveAccess: { current: ((userId: string) => Promise<void>) | null } = { current: null }
 
 /** The panel with what the viewer gives it. */
 function Panel({ found, selected }: { found: string[] | null; selected: ArtifactQuote | null }) {
@@ -70,7 +70,6 @@ function Panel({ found, selected }: { found: string[] | null; selected: Artifact
         found={found}
         onShow={onShow}
         onSeen={onSeen}
-        onGiveAccess={onGiveAccess.current}
         onClose={() => setOpen(false)}
       />
     </>
@@ -95,9 +94,10 @@ beforeEach(() => {
   Element.prototype.scrollIntoView = vi.fn()
   vi.clearAllMocks()
   for (const f of Object.values(api)) f.mockResolvedValue(undefined)
-  api.postArtifactComment.mockResolvedValue({ cannotRead: [] })
-  api.editArtifactComment.mockResolvedValue({ cannotRead: [] })
-  onGiveAccess.current = null
+  api.postArtifactComment.mockResolvedValue({ added: [], cannotRead: [] })
+  api.editArtifactComment.mockResolvedValue({ added: [], cannotRead: [] })
+  api.fetchPeople.mockResolvedValue([])
+  resetPeople()
 })
 
 it('shows text as text, with where it came from, and only the allowed buttons', async () => {
@@ -214,12 +214,11 @@ it('leads to the text on the page, or says that it is gone', async () => {
 const type = (box: HTMLElement, value: string) =>
   fireEvent.change(box, { target: { value, selectionStart: value.length } })
 
-it('mentions a picked colleague, and says when they cannot read it', async () => {
+it('mentions a picked colleague, and says that this gave them access', async () => {
   const jose = { id: 'u7', email: 'jose@example.com', name: 'José Maes' }
-  api.searchUsers.mockResolvedValue([{ ...jose, id: null }])
+  api.fetchPeople.mockResolvedValue([{ ...jose, id: null }])
   api.accountIdOf.mockResolvedValue('u7')
-  api.postArtifactComment.mockResolvedValue({ cannotRead: [jose] })
-  onGiveAccess.current = vi.fn().mockResolvedValue(undefined)
+  api.postArtifactComment.mockResolvedValue({ added: [jose], cannotRead: [] })
   show([])
   const box = (await screen.findByLabelText('New comment')) as HTMLTextAreaElement
   type(box, 'Look @jos')
@@ -230,13 +229,44 @@ it('mentions a picked colleague, and says when they cannot read it', async () =>
   type(box, 'Look ')
   type(box, 'Look @José Maes please')
   fireEvent.click(screen.getByRole('button', { name: 'Comment' }))
-  await screen.findByText(/José Maes cannot read the comments/)
+  await screen.findByText(/José Maes can now open this page/)
+  expect(onSeen).toHaveBeenCalled()
   expect(api.postArtifactComment).toHaveBeenCalledWith('a1', 'Look @José Maes please', {
     mentions: ['u7']
   })
-  fireEvent.click(screen.getByRole('button', { name: 'Give comment access' }))
-  await waitFor(() => expect(screen.queryByText(/cannot read the comments/)).toBeNull())
-  expect(onGiveAccess.current).toHaveBeenCalledWith('u7')
+  fireEvent.click(screen.getByRole('button', { name: 'Dismiss' }))
+  expect(screen.queryByText(/can now open this page/)).toBeNull()
+})
+
+it('has names from the first letter, without a request while typing', async () => {
+  let load = (_: object[]) => {}
+  api.fetchPeople.mockReturnValueOnce(new Promise((r) => (load = r)))
+  show([])
+  const box = await screen.findByLabelText('New comment')
+  type(box, '@j')
+  await screen.findByText('Loading names…')
+  load([
+    { id: 'a', email: 'jo@example.com', name: 'Jo' },
+    { id: 'b', email: 'al@example.com', name: 'Al' }
+  ])
+  await screen.findByText('Jo')
+  expect(screen.queryByText('Al')).toBeNull()
+  type(box, '@a')
+  expect(screen.getByText('Al')).toBeInTheDocument()
+  expect(screen.queryByText('Jo')).toBeNull()
+  expect(api.fetchPeople).toHaveBeenCalledTimes(1)
+})
+
+it('says when the names could not be loaded, and tries again', async () => {
+  api.fetchPeople.mockRejectedValue(new Error('offline'))
+  show([])
+  const box = await screen.findByLabelText('New comment')
+  type(box, '@j')
+  await screen.findByText(/could not be loaded/)
+  api.fetchPeople.mockResolvedValue([{ id: 'a', email: 'jo@example.com', name: 'Jo' }])
+  type(box, '')
+  type(box, '@j')
+  await screen.findByText('Jo')
 })
 
 it('mentions only who is still in the text, and offers a removed name again', async () => {
@@ -245,7 +275,7 @@ it('mentions only who is still in the text, and offers a removed name again', as
     email: `jan.${n}@example.com`,
     name: 'Jan Claes'
   }))
-  api.searchUsers.mockResolvedValue(jans)
+  api.fetchPeople.mockResolvedValue(jans)
   api.accountIdOf.mockImplementation(async (p: { id: string }) => p.id)
   show([])
   const box = (await screen.findByLabelText('New comment')) as HTMLTextAreaElement
@@ -315,7 +345,7 @@ it('takes no text while a comment is being saved', async () => {
   type(box, 'hello')
   fireEvent.click(screen.getByRole('button', { name: 'Comment' }))
   await waitFor(() => expect(box).toHaveAttribute('readonly'))
-  finish({ cannotRead: [] })
+  finish({ added: [], cannotRead: [] })
   await waitFor(() => expect(box).toHaveValue(''))
   expect(box).not.toHaveAttribute('readonly')
 })

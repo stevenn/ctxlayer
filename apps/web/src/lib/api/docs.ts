@@ -214,6 +214,11 @@ export function searchUsers(query: string, signal?: AbortSignal): Promise<UserSe
   return request(`/api/users?${qs}`, (b) => UserSearchResult.parse(b), { signal })
 }
 
+/** Every colleague. */
+export function fetchPeople(): Promise<UserSearchResult> {
+  return request('/api/users', (b) => UserSearchResult.parse(b))
+}
+
 /** The account id of a search result, making an account if there is none yet. */
 export async function accountIdOf(person: UserSearchResult[number]): Promise<string> {
   if (person.id !== null) return person.id

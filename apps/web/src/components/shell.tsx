@@ -29,6 +29,7 @@ interface NavSpec {
 }
 
 const ARTIFACTS_PATH = '/app/artifacts'
+const ADMIN_ARTIFACTS_PATH = '/app/admin/artifacts'
 
 const PRIMARY_NAV: NavSpec[] = [
   {
@@ -55,6 +56,8 @@ const ADMIN_NAV: NavSpec[] = [
   { to: '/app/admin/upstreams', label: 'Upstreams' },
   { to: '/app/admin/git-sources', label: 'Git repos' },
   { to: '/app/admin/skills', label: 'Skills', matches: (p) => p.startsWith('/app/admin/skills') },
+  // Only on deployments with an artifact host, as above.
+  { to: ADMIN_ARTIFACTS_PATH, label: 'Artifacts' },
   { to: '/app/admin/users', label: 'Users' },
   { to: '/app/admin/invites', label: 'Invites' },
   { to: '/app/admin/join-codes', label: 'Join codes' },
@@ -81,6 +84,7 @@ const TITLES: Record<string, string> = {
   '/app/admin/upstreams': 'Admin · Upstreams',
   '/app/admin/git-sources': 'Admin · Git repos',
   '/app/admin/skills': 'Admin · Skills',
+  '/app/admin/artifacts': 'Admin · Artifacts',
   '/app/admin/users': 'Admin · Users',
   '/app/admin/invites': 'Admin · Invites',
   '/app/admin/join-codes': 'Admin · Join codes',
@@ -188,9 +192,11 @@ export function Shell() {
         {me.role === 'admin' && (
           <>
             <div className="sidebar-group-label">Admin</div>
-            {ADMIN_NAV.map((item) => (
-              <NavItem key={item.to} item={item} pathname={location.pathname} />
-            ))}
+            {ADMIN_NAV.filter((i) => i.to !== ADMIN_ARTIFACTS_PATH || config?.artifacts).map(
+              (item) => (
+                <NavItem key={item.to} item={item} pathname={location.pathname} />
+              )
+            )}
           </>
         )}
 

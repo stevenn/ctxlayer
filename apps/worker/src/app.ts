@@ -28,6 +28,7 @@ import { teamsRoute, productsRoute, rolesRoute } from './api/teams'
 import { adminTeamsRoute } from './api/admin-teams'
 import { adminRolesRoute } from './api/admin-roles'
 import { adminProductsRoute, adminTeamProductsRoute } from './api/admin-products'
+import { adminArtifactsRoute } from './api/admin-artifacts'
 import { adminAuditRoute } from './api/admin-audit'
 import { adminOAuthClientsRoute } from './api/admin-oauth-clients'
 import { adminUpstreamsRoute } from './api/admin-upstreams'
@@ -112,6 +113,7 @@ app.route('/api/admin/audit', adminAuditRoute)
 app.route('/api/admin/oauth-clients', adminOAuthClientsRoute)
 app.route('/api/admin/usage', adminUsageRoute)
 app.route('/api/admin/jobs', adminJobsRoute)
+app.route('/api/admin/artifacts', adminArtifactsRoute)
 
 // User-facing usage dashboard read endpoint.
 app.route('/api/usage', usageRoute)
