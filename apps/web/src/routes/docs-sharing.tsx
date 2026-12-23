@@ -1,17 +1,7 @@
-import { useEffect, useRef, useState } from 'react'
-import {
-  ActionIcon,
-  Alert,
-  Button,
-  Checkbox,
-  Group,
-  Modal,
-  Stack,
-  Text,
-  TextInput
-} from '@mantine/core'
-import type { UserSearchResult } from '@ctxlayer/shared'
-import { addDocEditor, fetchDocEditors, removeDocEditor, searchUsers } from '../lib/api'
+import { useState } from 'react'
+import { ActionIcon, Alert, Checkbox, Group, Modal, Stack, Text } from '@mantine/core'
+import { PersonSearch } from '../components/person-search'
+import { addDocEditor, fetchDocEditors, removeDocEditor } from '../lib/api'
 import { useBusyAction } from '../lib/use-busy'
 import { useLoad } from '../lib/use-load'
 
@@ -32,29 +22,6 @@ export function SharingDialog({ docId, onClose }: Props) {
     explain: (err) => `Could not load sharing: ${rawMessage(err)}`,
     onError: setError
   })
-  const [query, setQuery] = useState('')
-  const [results, setResults] = useState<UserSearchResult>([])
-
-  // Debounced search. Server returns [] for prefixes < 2 chars; we
-  // still call so cleared queries reset the dropdown.
-  const debouncer = useRef<ReturnType<typeof setTimeout> | null>(null)
-  useEffect(() => {
-    if (debouncer.current) clearTimeout(debouncer.current)
-    debouncer.current = setTimeout(async () => {
-      if (query.trim().length < 2) {
-        setResults([])
-        return
-      }
-      try {
-        setResults(await searchUsers(query.trim()))
-      } catch {
-        setResults([])
-      }
-    }, 180)
-    return () => {
-      if (debouncer.current) clearTimeout(debouncer.current)
-    }
-  }, [query])
 
   // Surface failures so the user sees why the checkbox or list didn't
   // move. Without this the UI silently reverts and looks broken.
@@ -63,8 +30,6 @@ export function SharingDialog({ docId, onClose }: Props) {
   async function grantUser(userId: string) {
     await withBusy(async () => {
       await addDocEditor(docId, { kind: 'user', userId })
-      setQuery('')
-      setResults([])
       await reload()
     }, 'Grant')
   }
@@ -103,48 +68,12 @@ export function SharingDialog({ docId, onClose }: Props) {
           onChange={(e) => toggleEveryone(e.currentTarget.checked)}
         />
 
-        <Stack gap={6}>
-          <Text fz="sm" c="dimmed">
-            Add by email
-          </Text>
-          <TextInput
-            type="email"
-            value={query}
-            onChange={(e) => setQuery(e.currentTarget.value)}
-            aria-label="Add editor by email"
-            placeholder="user@…"
-            autoComplete="off"
-          />
-          {results.length > 0 && (
-            <Stack gap={4}>
-              {results.map((u) => (
-                <Group
-                  key={u.id}
-                  justify="space-between"
-                  px="sm"
-                  py={6}
-                  style={{
-                    border: '1px solid var(--border)',
-                    borderRadius: 'var(--radius-sm)'
-                  }}
-                >
-                  <Text fz="sm">
-                    {u.email}
-                    {u.name ? ` · ${u.name}` : ''}
-                  </Text>
-                  <Button
-                    size="xs"
-                    variant="default"
-                    disabled={busy}
-                    onClick={() => grantUser(u.id)}
-                  >
-                    Add
-                  </Button>
-                </Group>
-              ))}
-            </Stack>
-          )}
-        </Stack>
+        <PersonSearch
+          label="Add by email"
+          actionLabel="Add"
+          disabled={busy}
+          onPick={(u) => void grantUser(u.id)}
+        />
 
         <Stack gap={6}>
           <Text fz="sm" c="dimmed">

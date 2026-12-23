@@ -11,11 +11,16 @@
  * no arguments simply have no entry.
  */
 import { z } from 'zod'
-import { ArtifactVisibility, SearchScope } from '@ctxlayer/shared'
+import { ArtifactVisibility, GivableArtifactLevel, SearchScope } from '@ctxlayer/shared'
 import { SEARCH_K_MAX } from '../rag/search'
 
 /** Most page source or text that goes through a tool call, either way. */
 export const ARTIFACT_INLINE_BYTES = 256 * 1024
+
+/** "none" removes the person or team again. */
+const namedLevel = z.enum([...GivableArtifactLevel.options, 'none'])
+const NAMED_LEVELS =
+  '"view": open the page. "edit": also publish new versions. "none": remove their access. People and teams not listed keep what they have.'
 
 const artifactRef = z.string().min(1).describe('Its address (https://…/a/<id>), id or slug.')
 
@@ -82,21 +87,20 @@ export const BUILTIN_INPUT_SHAPES = {
     upstreams: z
       .array(z.string())
       .min(1)
-      .describe('Upstream slugs to draft against (e.g. ["up-ado","up-driver"]), from list_upstreams.'),
+      .describe(
+        'Upstream slugs to draft against (e.g. ["up-ado","up-driver"]), from list_upstreams.'
+      ),
     intent: z
       .string()
       .optional()
       .describe('What the skill should help with. Omit to let the model propose one.'),
-    tool: z
-      .string()
-      .optional()
-      .describe('Optional native tool name to focus the skill on.')
+    tool: z.string().optional().describe('Optional native tool name to focus the skill on.')
   },
   publish_artifact: {
     artifact: artifactRef
       .optional()
       .describe(
-        'Pass to publish a NEW VERSION of an artifact the user authored: its address (https://…/a/<id>), id or slug. The address stays the same. Omit for a new artifact.'
+        'Pass to publish a NEW VERSION of an artifact the user owns or can edit: its address (https://…/a/<id>), id or slug. The address stays the same. Omit for a new artifact.'
       ),
     title: z
       .string()
@@ -127,16 +131,26 @@ export const BUILTIN_INPUT_SHAPES = {
   },
   share_artifact: {
     artifact: artifactRef,
-    visibility: ArtifactVisibility.describe(
-      '"org": everyone signed in to this organization. "private": only the author.'
-    )
+    visibility: ArtifactVisibility.optional().describe(
+      '"org": everyone signed in to this organization can view it. "private": ends that; people and teams it is shared with by name keep their access. Omit to leave it as it is.'
+    ),
+    people: z
+      .array(z.object({ email: z.string().trim().min(1), level: namedLevel }))
+      .max(50)
+      .optional()
+      .describe(`Members to share with, by exact email address. ${NAMED_LEVELS}`),
+    teams: z
+      .array(z.object({ team: z.string().trim().min(1), level: namedLevel }))
+      .max(50)
+      .optional()
+      .describe(`Teams to share with, by slug or name. ${NAMED_LEVELS}`)
   },
   list_artifacts: {
     query: z
       .string()
       .optional()
-      .describe('Words that must all appear in the title, description, author or tags.'),
-    mine: z.boolean().optional().describe('Only the artifacts this user authored.'),
+      .describe('Words that must all appear in the title, description, owner or tags.'),
+    mine: z.boolean().optional().describe('Only the artifacts this user owns.'),
     limit: z.number().int().min(1).max(100).optional().describe('Default 20.')
   },
   get_artifact: {

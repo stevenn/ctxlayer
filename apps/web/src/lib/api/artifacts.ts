@@ -1,14 +1,19 @@
 import {
   ArtifactDetail,
+  ArtifactGrant,
   ArtifactRevisionSummary,
   ArtifactSummary,
   ArtifactViewUrl,
-  UpdateArtifactRequest
+  SetArtifactGrantRequest,
+  TransferArtifactRequest,
+  UpdateArtifactRequest,
+  type GivableArtifactLevel
 } from '@ctxlayer/shared'
 import { z } from 'zod'
 import { request } from './core'
 
 const ArtifactList = z.array(ArtifactSummary)
+const GrantList = z.array(ArtifactGrant)
 const RevisionList = z.array(ArtifactRevisionSummary)
 const RevisionResult = z.object({ revisionId: z.string() })
 
@@ -31,6 +36,41 @@ export function patchArtifact(id: string, patch: UpdateArtifactRequest): Promise
 
 export function deleteArtifact(id: string): Promise<void> {
   return request(path(id), () => undefined, { method: 'DELETE' })
+}
+
+export function fetchArtifactGrants(id: string, signal?: AbortSignal): Promise<ArtifactGrant[]> {
+  return request(path(id, '/grants'), (b) => GrantList.parse(b), { signal })
+}
+
+const grantPath = (id: string, kind: ArtifactGrant['kind'], granteeId: string) =>
+  path(id, `/grants/${kind}/${encodeURIComponent(granteeId)}`)
+
+export function setArtifactGrant(
+  id: string,
+  kind: ArtifactGrant['kind'],
+  granteeId: string,
+  level: GivableArtifactLevel
+): Promise<void> {
+  return request(grantPath(id, kind, granteeId), () => undefined, {
+    method: 'PUT',
+    body: JSON.stringify(SetArtifactGrantRequest.parse({ level }))
+  })
+}
+
+export function removeArtifactGrant(
+  id: string,
+  kind: ArtifactGrant['kind'],
+  granteeId: string
+): Promise<void> {
+  return request(grantPath(id, kind, granteeId), () => undefined, { method: 'DELETE' })
+}
+
+/** The previous owner keeps edit access. */
+export function transferArtifact(id: string, userId: string): Promise<void> {
+  return request(path(id, '/transfer'), () => undefined, {
+    method: 'POST',
+    body: JSON.stringify(TransferArtifactRequest.parse({ userId }))
+  })
 }
 
 /** A signed URL for the iframe, valid for about a minute. Load it at once. */
