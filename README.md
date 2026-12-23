@@ -385,12 +385,17 @@ person can turn it off in their inbox.
 Email goes to the address people sign in with. Behind Cloudflare Access that can be a login
 name without a mailbox. Then change the identity provider in the Zero Trust dashboard:
 
-1. Set **Email claim** to the claim with the login name, such as `preferred_username` for
-   Entra ID. Otherwise a mail address that differs from it can become the identity, and the
-   person gets a new account. This is for every app behind that provider, so first check
-   with a guest account that this claim has the address they sign in with now.
-2. Add `email` under **OIDC Claims**. ctxlayer sends email there, and uses it for nothing
-   else.
+1. Find the claim with the login name. Add candidates under **OIDC Claims**, each as its own
+   entry, sign in again, and open `/cdn-cgi/access/get-identity` on the app: they are in
+   `oidc_fields`. For Entra ID it is `unique_name`; Access signs in at its v1.0 endpoint,
+   which has no `preferred_username`. Check a guest account too. The claim must have the
+   address that is in `email` there now, or people get a new account.
+2. Set **Email claim** to that claim. This is for every app behind that provider. Without
+   it, a mail address that differs from the login name becomes the identity.
+3. Add `email` under **OIDC Claims**. Entra ID sends it for members only with the optional
+   ID token claim `email` on the app registration. Add that after step 2, not before.
+
+ctxlayer sends email to that address, and uses it for nothing else.
 
 Design notes: [`docs/plan/R-notifications.md`](docs/plan/R-notifications.md).
 
