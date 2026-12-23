@@ -1,6 +1,6 @@
 # Q — Artifact access, comments and shared data
 
-Status: phases 1 to 4 are built. Checked against `35ddd37` before phase 1. Extends [P-artifacts.md](P-artifacts.md).
+Status: phases 1 to 5 are built. Checked against `35ddd37` before phase 1. Extends [P-artifacts.md](P-artifacts.md).
 
 ## Phases
 
@@ -12,6 +12,7 @@ Each phase ships on its own.
 | 2. Comments | Comment threads on an artifact | – |
 | 3. Inline comments | Comments attached to a text on the page | Security review of the page link |
 | 4. Shared data | Data that a page reads and writes through ctxlayer | Security review of what it adds to that link |
+| 5. Mentions | Naming a colleague in a comment, who then sees it in ctxlayer | – |
 
 ## Rules for all phases
 
@@ -389,6 +390,52 @@ clicked can carry the data to another site (P, residual risks).
 Comment text and shared data are written by other people. Every path that returns
 them to an agent uses the sanitizers in `mcp/provenance.ts`.
 
+## Phase 5: Mentions
+
+Typing `@` and a name in a comment offers colleagues from the people search. No
+message is sent: the person sees it in ctxlayer.
+
+### Rules
+
+- The comment stays plain text, with `@` and the person's name in it. Who is meant is
+  stored beside it, by user id. A name that is only typed is not a mention.
+- A mention counts as long as its name is in the text. Changing the comment adds and
+  removes mentions. Someone who is renamed stays mentioned under the old name.
+- A mention gives no access. Whoever cannot read the comments is not told about it, and
+  the author sees that at once. The owner can give comment access from there. The
+  person then sees the mention.
+- Mentioning someone who never signed in creates their account, as sharing does.
+- At most 20 people per comment.
+
+### Where the person sees it
+
+- An `@` count next to Artifacts in the menu, a list with links above the artifacts,
+  and `@` on the Comments button of the page. A link opens the thread, also a resolved
+  one.
+- Opening the comments marks them as seen. This is kept per mention, because one that
+  is added to an old comment is new. Mentioning yourself is not new.
+
+### Agents
+
+- `comment_on_artifact` takes `mentions`: full names or addresses, each also in the text.
+  A name that is unclear or missing posts nothing and says who may be meant.
+- `list_artifacts` has `user_is_mentioned`, and `list_artifact_comments` marks those
+  comments. Reading them through an agent does not mark them as seen.
+
+### Storage
+
+Migration `0049_artifact_mentions.sql`: `artifact_comment_mentions`, one row per comment
+and person. It goes with the comment, the artifact and the account.
+
+### Acceptance tests
+
+1. The person sees a mention until they open the comments, and it leads to the thread.
+2. Without comment access nobody learns of a mention. Its author does, and the person
+   once they get access.
+3. An edit adds, keeps and removes mentions as the text does.
+4. Deleting the comment, the page or the account leaves no mention.
+5. An agent posts nothing when a name is unclear or not in the text.
+
 ## Decisions
 
 Taken by the operator on 2026-12-23.
@@ -406,6 +453,7 @@ Taken by the operator on 2026-12-23.
 | Deleting a comment | Its author, and the owner for any comment |
 | Comments after a new version | They stay, labelled with the version they were made on |
 | Learning of a new comment | Counts of new comments in the app and in `list_artifacts`. No messages |
+| Mentioning someone without access | They get no access and see nothing. The author is told, and the owner can give access |
 | Comments on a text of the page | Before shared data. A text that is gone keeps its comment |
 | Changing shared data | From the level comment. The owner can open it to everyone who can view the page |
 | Names and the page script | Only the name on a saved entry, added by ctxlayer. Never who is looking |

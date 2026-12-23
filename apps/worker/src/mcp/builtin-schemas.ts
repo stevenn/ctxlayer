@@ -12,6 +12,7 @@
  */
 import { z } from 'zod'
 import {
+  ARTIFACT_MENTIONS_MAX,
   ArtifactCommentText,
   ArtifactDataKey,
   ArtifactGrantLevel,
@@ -176,6 +177,13 @@ export const BUILTIN_INPUT_SHAPES = {
   comment_on_artifact: {
     artifact: artifactRef,
     text: ArtifactCommentText.describe('The comment, as plain text. Markdown is not rendered.'),
+    mentions: z
+      .array(z.string().trim().min(1))
+      .max(ARTIFACT_MENTIONS_MAX)
+      .optional()
+      .describe(
+        'Colleagues to mention, by full name or email address. Only people the user asked to mention. The text must have "@" and the full name of each, e.g. "@Ann Peeters".'
+      ),
     thread: z
       .string()
       .min(1)

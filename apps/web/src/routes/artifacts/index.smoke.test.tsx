@@ -35,6 +35,15 @@ const { items } = vi.hoisted(() => {
 })
 
 vi.mock('../../lib/api', () => ({
+  fetchArtifactMentions: vi.fn().mockResolvedValue([
+    {
+      artifactId: 'a9',
+      title: 'Plans',
+      threadId: 't9',
+      author: { id: 'u2', email: 'ben@example.com', name: 'Ben' },
+      createdAt: 1
+    }
+  ]),
   fetchArtifacts: vi.fn().mockResolvedValue(items),
   fetchMe: vi.fn().mockResolvedValue({ id: 'u1', role: 'admin' }),
   fetchTeams: vi.fn().mockResolvedValue([]),
@@ -52,6 +61,8 @@ it('"My private" leaves only the caller\'s own private pages, for an admin too',
     </MantineProvider>
   )
   await screen.findByText('Their draft')
+  // Where the reader is mentioned, with a link to that thread.
+  expect((await screen.findByText('Plans')).getAttribute('href')).toBe('/a/a9?thread=t9')
   fireEvent.click(screen.getByLabelText('My private'))
   expect(screen.getByText('My draft')).toBeInTheDocument()
   expect(screen.queryByText('My report')).toBeNull()

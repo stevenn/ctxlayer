@@ -6,6 +6,8 @@ import { useLoad } from '../../lib/use-load'
 import { beforeEach, expect, it, vi } from 'vitest'
 
 const api = vi.hoisted(() => ({
+  accountIdOf: vi.fn(),
+  searchUsers: vi.fn(),
   deleteArtifactComment: vi.fn(),
   editArtifactComment: vi.fn(),
   fetchArtifactComments: vi.fn(),
@@ -29,6 +31,8 @@ const thread = (over: Partial<ArtifactCommentThread>): ArtifactCommentThread => 
   editedAt: null,
   deleted: false,
   onEarlierVersion: false,
+  mentions: [],
+  mentionsMe: false,
   mine: false,
   canDelete: false,
   canResolve: false,
@@ -42,6 +46,7 @@ const onSeen = vi.fn().mockResolvedValue(undefined)
 const quote = { text: 'the total', prefix: 'is ', suffix: ' now' }
 const onShow = vi.fn()
 const onDraft = vi.fn()
+const onGiveAccess: { current: ((userId: string) => Promise<void>) | null } = { current: null }
 
 /** The panel with what the viewer gives it. */
 function Panel({ found, selected }: { found: string[] | null; selected: ArtifactQuote | null }) {
@@ -59,6 +64,7 @@ function Panel({ found, selected }: { found: string[] | null; selected: Artifact
       found={found}
       onShow={onShow}
       onSeen={onSeen}
+      onGiveAccess={onGiveAccess.current}
       onClose={() => {}}
     />
   )
@@ -70,7 +76,7 @@ function show(
   lastSeq = 9,
   page: { found?: string[]; selected?: ArtifactQuote } = {}
 ) {
-  api.fetchArtifactComments.mockResolvedValue({ threads, lastReadSeq, lastSeq })
+  api.fetchArtifactComments.mockResolvedValue({ threads, lastReadSeq, lastSeq, newMentions: 0 })
   render(
     <MantineProvider env="test">
       <Panel found={page.found ?? null} selected={page.selected ?? null} />
@@ -82,6 +88,9 @@ beforeEach(() => {
   Element.prototype.scrollIntoView = vi.fn()
   vi.clearAllMocks()
   for (const f of Object.values(api)) f.mockResolvedValue(undefined)
+  api.postArtifactComment.mockResolvedValue({ cannotRead: [] })
+  api.editArtifactComment.mockResolvedValue({ cannotRead: [] })
+  onGiveAccess.current = null
 })
 
 it('shows text as text, with where it came from, and only the allowed buttons', async () => {
@@ -103,6 +112,7 @@ it('marks what it showed as seen, and keeps "New" while open', async () => {
   api.fetchArtifactComments.mockResolvedValue({
     threads: [thread({ id: 't2', seq: 5, text: 'fresh, changed' })],
     lastReadSeq: 9,
+    newMentions: 0,
     lastSeq: 9
   })
   fireEvent.focus(window)
@@ -121,7 +131,7 @@ it('keeps the text when posting fails, and clears it when it works', async () =>
   expect(box.value).toBe(' hello ')
   fireEvent.click(screen.getByRole('button', { name: 'Comment' }))
   await waitFor(() => expect(box.value).toBe(''))
-  expect(api.postArtifactComment).toHaveBeenLastCalledWith('a1', 'hello', {})
+  expect(api.postArtifactComment).toHaveBeenLastCalledWith('a1', 'hello', { mentions: [] })
 })
 
 it('replies, edits, resolves, and deletes only after a confirmation', async () => {
@@ -136,13 +146,18 @@ it('replies, edits, resolves, and deletes only after a confirmation', async () =
   fireEvent.change(screen.getByLabelText('Your reply'), { target: { value: 'yes' } })
   fireEvent.click(screen.getByRole('button', { name: 'Reply' }))
   await waitFor(() =>
-    expect(api.postArtifactComment).toHaveBeenCalledWith('a1', 'yes', { threadId: 't1' })
+    expect(api.postArtifactComment).toHaveBeenCalledWith('a1', 'yes', {
+      threadId: 't1',
+      mentions: []
+    })
   )
 
   await pick('Edit')
   fireEvent.change(screen.getByLabelText('Change comment'), { target: { value: 'better' } })
   fireEvent.click(screen.getByRole('button', { name: 'Save' }))
-  await waitFor(() => expect(api.editArtifactComment).toHaveBeenCalledWith('a1', 't1', 'better'))
+  await waitFor(() =>
+    expect(api.editArtifactComment).toHaveBeenCalledWith('a1', 't1', 'better', [])
+  )
 
   await waitFor(() => expect(screen.getByRole('button', { name: 'Resolve' })).toBeEnabled())
   fireEvent.click(screen.getByRole('button', { name: 'Resolve' }))
@@ -173,7 +188,9 @@ it('posts a comment on selected text once, then on the whole page again', async 
   fireEvent.change(box, { target: { value: 'why?' } })
   expect(onDraft).toHaveBeenLastCalledWith(true)
   fireEvent.click(screen.getByRole('button', { name: 'Comment' }))
-  await waitFor(() => expect(api.postArtifactComment).toHaveBeenCalledWith('a1', 'why?', { quote }))
+  await waitFor(() =>
+    expect(api.postArtifactComment).toHaveBeenCalledWith('a1', 'why?', { mentions: [], quote })
+  )
   await waitFor(() => expect(screen.queryByText('the total')).toBeNull())
   expect(onDraft).toHaveBeenLastCalledWith(false)
 })
@@ -185,4 +202,69 @@ it('leads to the text on the page, or says that it is gone', async () => {
   expect(onShow).toHaveBeenCalledWith('t1')
   expect(screen.getByRole('button', { name: '<b>old</b>' })).toBeDisabled()
   expect(screen.getAllByText(/^This text is not in the version/)).toHaveLength(1)
+})
+
+const type = (box: HTMLElement, value: string) =>
+  fireEvent.change(box, { target: { value, selectionStart: value.length } })
+
+it('mentions a picked colleague, and says when they cannot read it', async () => {
+  const jose = { id: 'u7', email: 'jose@example.com', name: 'José Maes' }
+  api.searchUsers.mockResolvedValue([{ ...jose, id: null }])
+  api.accountIdOf.mockResolvedValue('u7')
+  api.postArtifactComment.mockResolvedValue({ cannotRead: [jose] })
+  onGiveAccess.current = vi.fn().mockResolvedValue(undefined)
+  show([])
+  const box = (await screen.findByLabelText('New comment')) as HTMLTextAreaElement
+  type(box, 'Look @jos')
+  fireEvent.click(await screen.findByText('José Maes'))
+  await waitFor(() => expect(box.value).toBe('Look @José Maes '))
+  type(box, 'Look @José Maes please')
+  fireEvent.click(screen.getByRole('button', { name: 'Comment' }))
+  await screen.findByText(/José Maes cannot read the comments/)
+  expect(api.postArtifactComment).toHaveBeenCalledWith('a1', 'Look @José Maes please', {
+    mentions: ['u7']
+  })
+  fireEvent.click(screen.getByRole('button', { name: 'Give comment access' }))
+  await waitFor(() => expect(screen.queryByText(/cannot read the comments/)).toBeNull())
+  expect(onGiveAccess.current).toHaveBeenCalledWith('u7')
+})
+
+it('mentions only who is still in the text, and offers a removed name again', async () => {
+  const jans = ['one', 'two'].map((n) => ({
+    id: n,
+    email: `jan.${n}@example.com`,
+    name: 'Jan Claes'
+  }))
+  api.searchUsers.mockResolvedValue(jans)
+  api.accountIdOf.mockImplementation(async (p: { id: string }) => p.id)
+  show([])
+  const box = (await screen.findByLabelText('New comment')) as HTMLTextAreaElement
+  for (const n of ['one', 'two']) {
+    type(box, '@jan')
+    fireEvent.click(await screen.findByText(`Jan Claes · jan.${n}@example.com`))
+    await waitFor(() => expect(box.value).toBe('@Jan Claes '))
+  }
+  fireEvent.click(screen.getByRole('button', { name: 'Comment' }))
+  await waitFor(() =>
+    expect(api.postArtifactComment).toHaveBeenCalledWith('a1', '@Jan Claes', { mentions: ['two'] })
+  )
+})
+
+it('shows mentions in the text, and marks one in an older comment as seen', async () => {
+  const text = 'Ask @Ann Peeters or @Ann'
+  api.fetchArtifactComments.mockResolvedValue({
+    threads: [thread({ text, mentions: ['Ann', 'Ann Peeters'], mentionsMe: true })],
+    lastReadSeq: 9,
+    newMentions: 1,
+    lastSeq: 9
+  })
+  render(
+    <MantineProvider env="test">
+      <Panel found={null} selected={null} />
+    </MantineProvider>
+  )
+  await screen.findByText('@you')
+  const marked = [...document.querySelectorAll('.artifact-mention')].map((m) => m.textContent)
+  expect(marked).toEqual(['@Ann Peeters', '@Ann'])
+  await waitFor(() => expect(api.markArtifactCommentsRead).toHaveBeenCalledWith('a1', 9))
 })

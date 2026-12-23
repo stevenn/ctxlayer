@@ -1,6 +1,12 @@
 import { useEffect, useRef, useState } from 'react'
-import { Alert, Group, Text, UnstyledButton } from '@mantine/core'
-import type { ArtifactComment, ArtifactComments, ArtifactQuote } from '@ctxlayer/shared'
+import { Alert, Button, Group, Text, UnstyledButton } from '@mantine/core'
+import type {
+  ArtifactComment,
+  ArtifactComments,
+  ArtifactQuote,
+  SavedArtifactComment,
+  UserSummary
+} from '@ctxlayer/shared'
 import {
   deleteArtifactComment,
   editArtifactComment,
@@ -9,6 +15,7 @@ import {
   resolveArtifactThread
 } from '../../lib/api'
 import { useDialogs } from '../../lib/dialogs'
+import { personLabel } from '../../lib/person'
 import { useBusyAction } from '../../lib/use-busy'
 import { CommentEditor } from './CommentEditor'
 import { CommentThread } from './CommentThread'
@@ -31,6 +38,7 @@ export function CommentsPanel({
   found,
   onShow,
   onSeen,
+  onGiveAccess,
   onClose
 }: {
   artifactId: string
@@ -48,16 +56,21 @@ export function CommentsPanel({
   /** Show the text of a thread on the page. */
   onShow: (threadId: string) => void
   onSeen: () => Promise<unknown>
+  /** Let someone read and write comments. Null when the reader may not decide that. */
+  onGiveAccess: ((userId: string) => Promise<void>) | null
   onClose: () => void
 }) {
   const dialogs = useDialogs()
   const [error, setError] = useState<string | null>(null)
   const [showResolved, setShowResolved] = useState(false)
+  // Mentioned in what was posted last, but without access to it.
+  const [cannotRead, setCannotRead] = useState<UserSummary[]>([])
   const { busy, run } = useBusyAction({ explain, setError })
   // What had been seen when the panel opened: "New" stays put while it is open.
   const seenBefore = useRef<number | null>(null)
   if (data) seenBefore.current ??= data.lastReadSeq
-  const unseen = data && data.lastSeq > data.lastReadSeq ? data.lastSeq : 0
+  const unseen =
+    data && (data.lastSeq > data.lastReadSeq || data.newMentions > 0) ? data.lastSeq : 0
   useEffect(() => {
     if (!unseen) return
     // Best effort: at worst they still count as new.
@@ -85,6 +98,9 @@ export function CommentsPanel({
     return done
   }
 
+  const save = (label: string, action: () => Promise<SavedArtifactComment>) =>
+    change(label, async () => setCannotRead((await action()).cannotRead))
+
   async function remove(commentId: string) {
     const ok = await dialogs.confirm({
       title: 'Delete this comment?',
@@ -97,7 +113,7 @@ export function CommentsPanel({
 
   const threads = data?.threads ?? []
   const resolvedCount = threads.filter((t) => t.resolvedAt).length
-  const shown = threads.filter((t) => showResolved || !t.resolvedAt)
+  const shown = threads.filter((t) => showResolved || !t.resolvedAt || t.id === active?.id)
 
   const isNew = (c: ArtifactComment) => !c.mine && !c.deleted && c.seq > (seenBefore.current ?? 0)
 
@@ -124,6 +140,41 @@ export function CommentsPanel({
             {error}
           </Alert>
         )}
+        {cannotRead.map((person) => (
+          <Alert
+            key={person.id}
+            color="yellow"
+            variant="light"
+            radius="md"
+            mb="sm"
+            withCloseButton
+            closeButtonLabel="Dismiss"
+            onClose={() => setCannotRead(cannotRead.filter((p) => p !== person))}
+          >
+            <Text fz="sm">
+              {personLabel(person)} cannot read the comments on this page, and is not told about
+              this one.
+              {!onGiveAccess && ' The owner of the page can give access.'}
+            </Text>
+            {onGiveAccess && (
+              <Button
+                size="compact-sm"
+                radius="md"
+                variant="default"
+                mt={6}
+                disabled={busy}
+                onClick={() =>
+                  void change('Give access', async () => {
+                    await onGiveAccess(person.id)
+                    setCannotRead(cannotRead.filter((p) => p !== person))
+                  })
+                }
+              >
+                Give comment access
+              </Button>
+            )}
+          </Alert>
+        ))}
         {data && (
           <>
             {quote && (
@@ -141,14 +192,16 @@ export function CommentsPanel({
             )}
             <CommentEditor
               label="New comment"
-              placeholder={quote ? 'Comment on this text…' : 'Add a comment…'}
+              placeholder={
+                quote ? 'Comment on this text…' : 'Add a comment. Type @ to mention someone…'
+              }
               submitLabel="Comment"
               busy={busy}
               showFor={quote}
               onDraft={onDraft}
-              onSubmit={async (text) => {
-                const saved = await change('Comment', () =>
-                  postArtifactComment(artifactId, text, quote ? { quote } : {})
+              onSubmit={async (text, mentions) => {
+                const saved = await save('Comment', () =>
+                  postArtifactComment(artifactId, text, { mentions, ...(quote ? { quote } : {}) })
                 )
                 if (saved) onQuote(null)
                 return saved
@@ -170,13 +223,13 @@ export function CommentsPanel({
                   onPage={found && found.includes(thread.id)}
                   onShow={() => onShow(thread.id)}
                   busy={busy}
-                  onReply={(text) =>
-                    change('Reply', () =>
-                      postArtifactComment(artifactId, text, { threadId: thread.id })
+                  onReply={(text, mentions) =>
+                    save('Reply', () =>
+                      postArtifactComment(artifactId, text, { threadId: thread.id, mentions })
                     )
                   }
-                  onEdit={(commentId, text) =>
-                    change('Save', () => editArtifactComment(artifactId, commentId, text))
+                  onEdit={(commentId, text, mentions) =>
+                    save('Save', () => editArtifactComment(artifactId, commentId, text, mentions))
                   }
                   onDelete={(commentId) => void remove(commentId)}
                   onResolve={(resolved) =>

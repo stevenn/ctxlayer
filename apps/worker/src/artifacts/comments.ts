@@ -24,12 +24,16 @@ import {
   getLastReadSeq,
   insertArtifactComment,
   listArtifactComments,
+  markArtifactCommentsRead,
   setArtifactThreadResolved,
+  updateArtifactCommentBody,
   type ArtifactCommentRow,
   type CommentCounts
 } from '../db/queries/artifact-comments'
+import { listMentions, markMentionsSeen } from '../db/queries/artifact-mentions'
 import type { Env } from '../env'
 import { artifactLevel, atLeast, type AccessFields } from './artifact-access'
+import { saveMentions } from './mentions'
 
 export interface Actor {
   userId: string
@@ -55,10 +59,12 @@ export async function readComments(
   artifact: { id: string; current_rev_id: string | null },
   actor: Actor
 ): Promise<ArtifactComments> {
-  const [rows, lastReadSeq] = await Promise.all([
+  const [rows, lastReadSeq, mentions] = await Promise.all([
     listArtifactComments(env, artifact.id),
-    getLastReadSeq(env, artifact.id, actor.userId)
+    getLastReadSeq(env, artifact.id, actor.userId),
+    listMentions(env, artifact.id)
   ])
+  const ofActor = mentions.filter((m) => m.user_id === actor.userId)
   const view = (c: ArtifactCommentRow): ArtifactComment => ({
     id: c.id,
     seq: c.seq,
@@ -69,6 +75,8 @@ export async function readComments(
     editedAt: c.edited_at,
     deleted: c.deleted_at !== null,
     onEarlierVersion: c.revision_id !== artifact.current_rev_id,
+    mentions: [...new Set(mentions.filter((m) => m.comment_id === c.id).map((m) => m.label))],
+    mentionsMe: ofActor.some((m) => m.comment_id === c.id),
     mine: canChangeComment(c, actor),
     canDelete: canDeleteComment(c, actor)
   })
@@ -86,7 +94,12 @@ export async function readComments(
     canResolve: canResolveThread(c, actor),
     replies: (replies.get(c.id) ?? []).map(view)
   }))
-  return { threads, lastReadSeq, lastSeq: rows.at(-1)?.seq ?? 0 }
+  return {
+    threads,
+    lastReadSeq,
+    newMentions: ofActor.filter((m) => m.seen_at === null).length,
+    lastSeq: rows.at(-1)?.seq ?? 0
+  }
 }
 
 type By = { actorId: string; via: 'app' | 'agent' }
@@ -95,9 +108,12 @@ type By = { actorId: string; via: 'app' | 'agent' }
 export async function addComment(
   env: Env,
   artifactId: string,
-  input: { text: string; threadId?: string; quote?: ArtifactQuote },
+  input: { text: string; threadId?: string; quote?: ArtifactQuote; mentions?: string[] },
   by: By
-): Promise<{ id: string; threadId: string } | { error: 'thread_not_found' | 'full' }> {
+): Promise<
+  | { id: string; threadId: string; cannotRead: UserSummary[] }
+  | { error: 'thread_not_found' | 'full' }
+> {
   const id = await insertArtifactComment(env, {
     artifactId,
     threadId: input.threadId ?? null,
@@ -113,7 +129,29 @@ export async function addComment(
   }
   const threadId = input.threadId ?? id
   await log(env, 'artifact.comment', artifactId, by, { commentId: id, threadId })
-  return { id, threadId }
+  const comment = { id, artifactId, authorId: by.actorId, text: input.text }
+  return { id, threadId, cannotRead: await saveMentions(env, comment, input.mentions ?? []) }
+}
+
+/** Change the text of one's own comment. Returns whom it mentions without access. */
+export async function changeComment(
+  env: Env,
+  comment: { id: string; artifactId: string; authorId: string },
+  input: { text: string; mentions?: string[] }
+): Promise<UserSummary[]> {
+  await updateArtifactCommentBody(env, comment.id, input.text)
+  return saveMentions(env, { ...comment, text: input.text }, input.mentions ?? [])
+}
+
+/** The caller has seen everything up to `seq`, and where they are mentioned in it. */
+export async function markCommentsRead(
+  env: Env,
+  artifactId: string,
+  userId: string,
+  seq: number
+): Promise<void> {
+  await markArtifactCommentsRead(env, artifactId, userId, seq)
+  await markMentionsSeen(env, artifactId, userId, seq)
 }
 
 export const FULL_MESSAGE = `This page has ${ARTIFACT_COMMENTS_MAX} comments, the most it can hold.`

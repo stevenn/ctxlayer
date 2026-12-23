@@ -8,7 +8,8 @@ import {
   fetchArtifact,
   fetchArtifactComments,
   fetchArtifactViewUrl,
-  revertArtifact
+  revertArtifact,
+  setArtifactGrant
 } from '../../lib/api'
 import { signInPath } from '../../lib/return-to'
 import { useDialogs } from '../../lib/dialogs'
@@ -17,7 +18,7 @@ import { useLoad } from '../../lib/use-load'
 import { DocPathRedirect } from '../doc-path-redirect'
 import { ArtifactBar } from './ArtifactBar'
 import { CommentsPanel } from './CommentsPanel'
-import { explain } from './helpers'
+import { explain, THREAD_PARAM } from './helpers'
 import { SharingDialog } from './SharingDialog'
 import { usePageData } from './use-page-data'
 import { usePageLink } from './use-page-link'
@@ -48,12 +49,14 @@ function Viewer({ id }: { id: string }) {
   // An earlier version being looked at; null = the published one.
   const [previewRev, setPreviewRev] = useState<string | null>(null)
   const [sharing, setSharing] = useState(false)
-  const [commenting, setCommenting] = useState(false)
+  // A link to where someone is mentioned opens that thread.
+  const [linked] = useState(() => new URLSearchParams(window.location.search).get(THREAD_PARAM))
+  const [commenting, setCommenting] = useState(linked !== null)
   // The text a new comment is about, and the thread that was last pointed at.
   const [quote, setQuote] = useState<ArtifactQuote | null>(null)
   // Whether a new comment is being written. The page must not change what it is about.
   const drafting = useRef(false)
-  const [active, setActive] = useState<{ id: string } | null>(null)
+  const [active, setActive] = useState<{ id: string } | null>(linked ? { id: linked } : null)
   const { busy, run } = useBusyAction({ explain, setError })
   const { data: artifact, reload } = useLoad(
     async (signal) => {
@@ -161,6 +164,7 @@ function Viewer({ id }: { id: string }) {
         previewRev={previewRev}
         busy={busy}
         commentsOpen={commenting}
+        mentioned={(comments.data?.newMentions ?? 0) > 0}
         savesData={!!pageData.used?.canWrite}
         onComments={() => (commenting ? closeComments() : setCommenting(true))}
         onPreview={setPreviewRev}
@@ -185,7 +189,7 @@ function Viewer({ id }: { id: string }) {
           }}
         />
       </div>
-      {commenting && (
+      {commenting && canComment && (
         <CommentsPanel
           artifactId={id}
           data={comments.data}
@@ -204,6 +208,14 @@ function Viewer({ id }: { id: string }) {
             if (window.matchMedia('(max-width: 720px)').matches) closeComments()
           }}
           onSeen={reload}
+          onGiveAccess={
+            artifact.level === 'owner'
+              ? async (userId) => {
+                  await setArtifactGrant(id, 'user', userId, 'comment')
+                  await reload()
+                }
+              : null
+          }
           onClose={closeComments}
         />
       )}

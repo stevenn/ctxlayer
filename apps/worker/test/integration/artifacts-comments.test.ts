@@ -181,7 +181,7 @@ describe('who can read and write', () => {
     for (const who of ['cleo', 'ed', 'olga', 'admin'] as const) {
       expect(await patch(who, thread), who).toBe(403)
     }
-    expect(await patch('carl', thread)).toBe(204)
+    expect(await patch('carl', thread)).toBe(200)
 
     // Resolving: who started it, and from edit.
     expect(await resolve('cleo', thread)).toBe(403)
@@ -451,7 +451,7 @@ describe('agents', () => {
     const names = SHARED_BUILTINS.map((t) => t.name).filter((n) => n.includes('comment'))
     expect(names).toEqual(['list_artifact_comments', 'comment_on_artifact'])
     const shape = SHARED_BUILTINS.find((t) => t.name === 'comment_on_artifact')?.inputShape
-    expect(Object.keys(shape ?? {})).toEqual(['artifact', 'text', 'thread'])
+    expect(Object.keys(shape ?? {})).toEqual(['artifact', 'text', 'mentions', 'thread'])
   })
 
   it('gets text and names without the gateway marker', async () => {
