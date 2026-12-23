@@ -447,8 +447,32 @@ button.artifact-quote:disabled {
 }
 /* The same as the accent of links, so also readable in the dark theme. */
 .artifact-mention {
+  padding: 1px 4px;
+  border-radius: 4px;
+  background: color-mix(in srgb, var(--accent) 14%, transparent);
   color: var(--accent);
   font-weight: 500;
+  -webkit-box-decoration-break: clone;
+  box-decoration-break: clone;
+}
+/* See MentionPills: over the text box, so nothing here may change the layout of the text. */
+.mention-pills {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  border: solid transparent;
+  color: transparent;
+  white-space: pre-wrap;
+  overflow-wrap: break-word;
+  pointer-events: none;
+}
+.mention-pills mark {
+  border-radius: 3px;
+  background: color-mix(in srgb, var(--accent) 22%, transparent);
+  box-shadow: 0 0 0 1px color-mix(in srgb, var(--accent) 22%, transparent);
+  color: transparent;
+  -webkit-box-decoration-break: clone;
+  box-decoration-break: clone;
 }
 .nav-count {
   margin-left: auto;

@@ -3,7 +3,8 @@ import { Button, Combobox, Group, Stack, Textarea, useCombobox } from '@mantine/
 import { ARTIFACT_COMMENT_MAX_CHARS, ARTIFACT_MENTIONS_MAX, mentionLabel } from '@ctxlayer/shared'
 import { accountIdOf } from '../../lib/api'
 import { usePeopleSearch, type FoundPerson } from '../../lib/use-people-search'
-import { mentionBeing } from './mention-text'
+import { mentionBeing, mentionEndingAt } from './mention-text'
+import { MentionPills } from './MentionPills'
 
 /**
  * A text box for a comment. It empties only once `onSubmit` says it was saved.
@@ -48,6 +49,7 @@ export function CommentEditor({
   const [picked, setPicked] = useState<Record<string, string>>({})
   const [typing, setTyping] = useState<{ at: number; query: string } | null>(null)
   const [failed, setFailed] = useState<string | null>(null)
+  const labels = [...mentioned, ...Object.values(picked)]
   const { people, labelOf } = usePeopleSearch(typing?.query ?? '')
   const offering = typing !== null && people.length > 0
   const combobox = useCombobox({ opened: offering, onDropdownClose: () => setTyping(null) })
@@ -56,11 +58,8 @@ export function CommentEditor({
   }, [people, offering])
 
   function follow(value: string, caret: number) {
-    // Whoever is no longer in the text can be picked again, or someone of the same name.
-    const kept = Object.entries(picked).filter(([, label]) => value.includes(`@${label}`))
-    if (kept.length < Object.keys(picked).length) setPicked(Object.fromEntries(kept))
     const done = mentioned.filter((label) => initial.includes(`@${label}`))
-    setTyping(mentionBeing(value, caret, [...done, ...kept.map(([, label]) => label)]))
+    setTyping(mentionBeing(value, caret, [...done, ...Object.values(picked)]))
   }
 
   async function mention(person: FoundPerson) {
@@ -77,7 +76,14 @@ export function CommentEditor({
     }
     const label = mentionLabel(person)
     const typed = `@${query}`
-    setPicked((now) => ({ ...now, [id]: label }))
+    // Someone picked before stays known, so that undo brings them back. Except when their
+    // name is gone and now means someone else.
+    setPicked((now) => {
+      const others = Object.entries(now).filter(
+        ([, known]) => known !== label || text.includes(`@${known}`)
+      )
+      return { ...Object.fromEntries(others), [id]: label }
+    })
     // Unless it was changed while the account was being looked up.
     setText((now) =>
       now.startsWith(typed, at)
@@ -138,6 +144,12 @@ export function CommentEditor({
             maxLength={ARTIFACT_COMMENT_MAX_CHARS}
             value={text}
             error={failed}
+            inputContainer={(input) => (
+              <div style={{ position: 'relative' }}>
+                {input}
+                <MentionPills box={box} text={text} labels={labels} />
+              </div>
+            )}
             onChange={(e) => {
               setText(e.currentTarget.value)
               follow(e.currentTarget.value, e.currentTarget.selectionStart)
@@ -147,6 +159,12 @@ export function CommentEditor({
               if (offering && e.key === 'Tab') {
                 e.preventDefault()
                 combobox.clickSelectedOption()
+              }
+              const { selectionStart: caret, selectionEnd } = e.currentTarget
+              if (e.key === 'Backspace' && caret === selectionEnd) {
+                // Selected first, so that the key removes the whole name, and undo restores it.
+                const start = mentionEndingAt(text, caret, labels)
+                if (start !== null) e.currentTarget.setSelectionRange(start, caret)
               }
               if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) {
                 e.preventDefault()
