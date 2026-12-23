@@ -405,6 +405,42 @@ a:hover {
   padding-left: 14px;
   border-left: 2px solid var(--border);
 }
+.artifact-thread.is-active {
+  margin: 0 -10px;
+  padding-right: 10px;
+  padding-left: 10px;
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--brand) 10%, transparent);
+}
+/* The page's own words, so it must not look like something ctxlayer says. */
+.artifact-quote {
+  display: -webkit-box;
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+  padding: 1px 0 1px 10px;
+  overflow: hidden;
+  border-left: 3px solid var(--brand);
+  color: var(--text-muted);
+  font-size: 13px;
+  font-style: italic;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+}
+/* All of it, where someone is about to post it. */
+.artifact-quote.is-whole {
+  display: block;
+  max-height: 160px;
+  overflow-y: auto;
+}
+button.artifact-quote:hover:enabled {
+  color: var(--text);
+}
+button.artifact-quote:disabled {
+  cursor: default;
+}
 .artifact-comment-text {
   white-space: pre-wrap;
   overflow-wrap: anywhere;

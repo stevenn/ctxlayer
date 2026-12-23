@@ -18,6 +18,8 @@ export interface ArtifactCommentRow {
   author_name: string | null
   via: 'app' | 'agent'
   body: string
+  /** JSON `ArtifactQuote`. Only on a comment that starts a thread. */
+  quote: string | null
   created_at: number
   edited_at: number | null
   deleted_at: number | null
@@ -30,7 +32,7 @@ export interface ArtifactCommentRow {
 const nowSeconds = () => Math.floor(Date.now() / 1000)
 
 const SELECT_COMMENT = `
-  SELECT c.seq, c.id, c.parent_id, c.revision_id, c.author_id, c.via, c.body,
+  SELECT c.seq, c.id, c.parent_id, c.revision_id, c.author_id, c.via, c.body, c.quote,
          c.created_at, c.edited_at, c.deleted_at, c.resolved_at, c.resolved_by,
          u.email AS author_email, u.name AS author_name,
          r.email AS resolved_by_email, r.name AS resolved_by_name
@@ -73,6 +75,7 @@ export async function insertArtifactComment(
     authorId: string
     via: 'app' | 'agent'
     body: string
+    quote: string | null
   }
 ): Promise<string | null> {
   const id = newId()
@@ -80,8 +83,8 @@ export async function insertArtifactComment(
   const [inserted] = await env.DB.batch([
     env.DB.prepare(
       `INSERT INTO artifact_comments
-         (id, artifact_id, parent_id, revision_id, author_id, via, body, created_at)
-       SELECT ?1, a.id, ?3, a.current_rev_id, ?4, ?5, ?6, ?7
+         (id, artifact_id, parent_id, revision_id, author_id, via, body, created_at, quote)
+       SELECT ?1, a.id, ?3, a.current_rev_id, ?4, ?5, ?6, ?7, ?9
        FROM artifacts a
        WHERE a.id = ?2 AND a.deleted_at IS NULL AND a.current_rev_id IS NOT NULL
          AND (SELECT COUNT(*) FROM artifact_comments n WHERE n.artifact_id = ?2) < ?8
@@ -95,7 +98,8 @@ export async function insertArtifactComment(
       input.via,
       input.body,
       nowSeconds(),
-      ARTIFACT_COMMENTS_MAX
+      ARTIFACT_COMMENTS_MAX,
+      input.quote
     ),
     env.DB.prepare(
       `UPDATE artifact_comments SET resolved_at = NULL, resolved_by = NULL
@@ -126,7 +130,8 @@ export async function deleteArtifactComment(
   await env.DB.batch([
     env.DB.prepare(`DELETE FROM artifact_comments WHERE id = ?1 AND ${unanswered}`).bind(id),
     env.DB.prepare(
-      `UPDATE artifact_comments SET body = '', edited_at = NULL, deleted_at = ?2 WHERE id = ?1`
+      `UPDATE artifact_comments SET body = '', quote = NULL, edited_at = NULL, deleted_at = ?2
+       WHERE id = ?1`
     ).bind(id, nowSeconds()),
     env.DB.prepare(
       `DELETE FROM artifact_comments WHERE id = ?1 AND deleted_at IS NOT NULL AND ${unanswered}`

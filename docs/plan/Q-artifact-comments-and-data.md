@@ -1,8 +1,7 @@
 # Q — Artifact access, comments and shared data
 
-Status: phases 1 and 2 are built.
-Phases 3 and 4 are an outline, and their open decisions are settled before each one
-starts. Checked
+Status: phases 1 to 3 are built.
+Phase 4 is an outline, and its open decisions are settled before it starts. Checked
 against `35ddd37` before phase 1. Extends [P-artifacts.md](P-artifacts.md).
 
 ## Phases
@@ -13,8 +12,8 @@ Each phase ships on its own.
 |---|---|---|
 | 1. Access | Sharing with people and teams, levels, ownership transfer | – |
 | 2. Comments | Comment threads on an artifact | – |
-| 3. Shared data | Data that a page reads and writes through ctxlayer | Security review of the page bridge |
-| 4. Pinned comments | Comments attached to a place in the page | – |
+| 3. Inline comments | Comments attached to a text on the page | Security review of the page link |
+| 4. Shared data | Data that a page reads and writes through ctxlayer | Security review of what it adds to that link |
 
 ## Rules for all phases
 
@@ -203,7 +202,7 @@ Both go with the artifact when it is purged.
 ### App
 
 A card over the page, opened from the bar above it, outside the sandboxed frame. The page
-cannot read or draw over it. Nothing is exchanged with the frame in this phase.
+cannot read or draw over it.
 
 ### Search and audit
 
@@ -231,14 +230,70 @@ row, without the text.
 14. Purging an artifact removes its comments. Deleting an account keeps them.
 15. Both MCP lanes give the same results, and mutations require the CSRF token.
 
-## Phases 3 and 4: open decisions
+## Phase 3: Inline comments
+
+A comment that starts a thread can be about a text on the page. Phase 2 holds for it
+unchanged: levels, counts, deleting, audit.
+
+### Finding the text
+
+- Stored as `quote` on the comment (migration `0047`): the text, up to 1,000
+  characters, and up to 32 on each side of it. It goes when the comment is deleted.
+- In every version the text is looked for again. Of equal texts, the one with the same
+  surroundings is taken. A text under 32 characters is only accepted when part of its
+  surroundings still matches.
+- When it is gone, the comment stays with its quote and says so.
+- Text only: no images, canvas, form fields or frames inside the page, and nothing past
+  the first 500,000 characters.
+
+### The page link
+
+The viewer cannot see into the frame, so `view-route.ts` adds a script to the page it
+serves (`page-script.js`). The stored file stays as published. The contract is
+`artifact-page-link.ts` in shared, version 1, over a `MessageChannel`.
+
+| Direction | Message | Meaning |
+|---|---|---|
+| To the page | `marks` | The texts to mark, and whether to offer commenting |
+| To the page | `focus` | Scroll to one |
+| From the page | `found` | Which marks are there |
+| From the page | `select` | The person pressed "Comment" on a text |
+| From the page | `open` | The person clicked a mark |
+
+The page's own script runs beside ours and can read and send all of this. Therefore:
+
+- The page gets no comment, name, level or count of whole-page comments. It does learn
+  which of its texts have an open thread, and that this reader may comment.
+- It can propose a quote. Only the person posts, in the card outside the frame.
+- `select` and `open` count only right after the person did something, and only while
+  the page has the focus. Typing or clicking in ctxlayer itself does not count.
+- `select` never changes what a comment that is being written is about, and never moves
+  the focus: the next keys would be typed, and posted, by the page's choice.
+- The first message that breaks the contract ends the link. So do a flood of messages,
+  a frame that loads something else, and losing the level `comment`.
+- For someone with `view` the viewer never connects, so the script does nothing.
+- A quote is what its author's browser sent. It is shown as a quotation, as plain text,
+  and passes the sanitizers on its way to an agent.
+
+A page can still fake a selection right after a click, or put a mark in the wrong place.
+
+### Acceptance tests
+
+1. A quote comes back with its thread, for people and for agents, and not on a reply.
+2. A text is found again after the page changed around it, and reported when it is gone.
+3. A page that acts without the person opens nothing. One that breaks the contract is
+   disconnected.
+4. With `view` the page is never connected.
+5. The script leaves the content of the page as it is.
+6. An earlier version shows its marks, but offers no new comment.
+
+## Phase 4: open decisions
 
 | Phase | Question |
 |---|---|
-| 3 | Which level may write shared data? |
-| 3 | Do viewers' names reach the page script? |
-| 3 | What are the size and rate limits, and does a restore also restore data? |
-| 4 | What happens to a pin when a new version removes its place? |
+| 4 | Which level may write shared data? |
+| 4 | Do viewers' names reach the page script? |
+| 4 | What are the size and rate limits, and does a restore also restore data? |
 
 Comment text and shared data are written by other people. Every path that returns
 them to an agent uses the sanitizers in `mcp/provenance.ts`.
@@ -260,3 +315,4 @@ Taken by the operator on 2026-12-23.
 | Deleting a comment | Its author, and the owner for any comment |
 | Comments after a new version | They stay, labelled with the version they were made on |
 | Learning of a new comment | Counts of new comments in the app and in `list_artifacts`. No messages |
+| Comments on a text of the page | Before shared data. A text that is gone keeps its comment |

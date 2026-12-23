@@ -13,6 +13,7 @@ import {
   type ArtifactComment,
   type ArtifactComments,
   type ArtifactLevel,
+  type ArtifactQuote,
   type UserSummary
 } from '@ctxlayer/shared'
 import { audit } from '../audit/log'
@@ -79,6 +80,7 @@ export async function readComments(
   }
   const threads = (replies.get(null) ?? []).reverse().map((c) => ({
     ...view(c),
+    quote: c.quote ? (JSON.parse(c.quote) as ArtifactQuote) : null,
     resolvedAt: c.resolved_at,
     resolvedBy: person(c.resolved_by, c.resolved_by_email, c.resolved_by_name),
     canResolve: canResolveThread(c, actor),
@@ -93,7 +95,7 @@ type By = { actorId: string; via: 'app' | 'agent' }
 export async function addComment(
   env: Env,
   artifactId: string,
-  input: { text: string; threadId?: string },
+  input: { text: string; threadId?: string; quote?: ArtifactQuote },
   by: By
 ): Promise<{ id: string; threadId: string } | { error: 'thread_not_found' | 'full' }> {
   const id = await insertArtifactComment(env, {
@@ -101,7 +103,8 @@ export async function addComment(
     threadId: input.threadId ?? null,
     authorId: by.actorId,
     via: by.via,
-    body: input.text
+    body: input.text,
+    quote: input.quote ? JSON.stringify(input.quote) : null
   })
   if (!id) {
     const thread = input.threadId && (await getArtifactComment(env, artifactId, input.threadId))
