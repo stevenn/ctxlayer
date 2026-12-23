@@ -114,7 +114,10 @@ export function usePageData({
   return {
     used,
     handle,
-    refresh: () => inTurn(() => refresh()).catch(() => {}),
+    /** After a change in the app. Only for a page that uses data: this must not make it one. */
+    refresh: async () => {
+      if (inUse) await inTurn(() => refresh()).catch(() => {})
+    },
     /** Another page is loaded. It may not use data. */
     reset: () => {
       sent.current = false

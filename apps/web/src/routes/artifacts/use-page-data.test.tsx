@@ -37,6 +37,8 @@ afterEach(() => vi.useRealTimers())
 it('asks for nothing until the page does, then keeps it up to date', async () => {
   const { result, unmount } = open()
   await pass(30_000)
+  // A change in the Share window does not make it a page with data.
+  await act(() => result.current.refresh())
   expect(api.fetchArtifactData).not.toHaveBeenCalled()
   expect(result.current.used).toBeNull()
 
