@@ -176,7 +176,7 @@ max_batch_timeout = 5
 max_retries = 3
 
 [triggers]
-# Nightly (03:00): prune usage_events + orphan oauth clients.
+# Nightly (03:00): prune usage_events + orphan oauth clients, purge deleted artifacts.
 # Hourly: git-sync due-check — enqueues shared_bearer sources whose
 # sync_interval has elapsed (see the scheduled handler in index.ts).
 crons = ["0 3 * * *", "0 * * * *"]
