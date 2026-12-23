@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest'
-import { mentionBeing, mentionPieces } from './mention-text'
+import { mentionBeing, mentionEndingAt, mentionPieces } from './mention-text'
 
 it('knows when a name is being typed', () => {
   const being = (text: string, picked: string[] = []) => mentionBeing(text, text.length, picked)
@@ -19,4 +19,13 @@ it('splits a text at its mentions, and loses nothing', () => {
   expect(pieces.map((p) => p.text).join('')).toBe(text)
   expect(pieces.filter((p) => p.mention).map((p) => p.text)).toEqual(['@Ann', '@Ann Peeters'])
   expect(mentionPieces(text, [])).toEqual([{ text, mention: false }])
+})
+
+it('finds the mention right before the caret', () => {
+  const text = 'Hi @Ann Peeters, @Ann'
+  const labels = ['Ann', 'Ann Peeters']
+  expect(mentionEndingAt(text, 15, labels)).toBe(3)
+  expect(mentionEndingAt(text, text.length, labels)).toBe(17)
+  expect(mentionEndingAt(text, 7, labels)).toBeNull()
+  expect(mentionEndingAt(text, 16, labels)).toBeNull()
 })

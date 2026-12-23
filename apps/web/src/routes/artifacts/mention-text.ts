@@ -18,6 +18,16 @@ export function mentionBeing(
   return picked.some((label) => query.startsWith(label)) ? null : { at, query }
 }
 
+/** Where the mention that ends at the caret starts. Null when there is none. */
+export function mentionEndingAt(text: string, caret: number, labels: string[]): number | null {
+  let end = 0
+  for (const piece of mentionPieces(text, labels)) {
+    end += piece.text.length
+    if (end === caret && piece.mention) return end - piece.text.length
+  }
+  return null
+}
+
 /** The text in pieces, with the `@name` of each mention as a piece of its own. */
 export function mentionPieces(
   text: string,

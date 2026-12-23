@@ -218,6 +218,9 @@ it('mentions a picked colleague, and says when they cannot read it', async () =>
   type(box, 'Look @jos')
   fireEvent.click(await screen.findByText('José Maes'))
   await waitFor(() => expect(box.value).toBe('Look @José Maes '))
+  expect(document.querySelector('.mention-pills mark')?.textContent).toBe('@José Maes')
+  // Removed and brought back, as undo does.
+  type(box, 'Look ')
   type(box, 'Look @José Maes please')
   fireEvent.click(screen.getByRole('button', { name: 'Comment' }))
   await screen.findByText(/José Maes cannot read the comments/)
