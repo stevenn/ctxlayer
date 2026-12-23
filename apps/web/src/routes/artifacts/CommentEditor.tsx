@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from 'react'
+import { useState } from 'react'
 import { Button, Group, Stack, Textarea } from '@mantine/core'
 import { ARTIFACT_COMMENT_MAX_CHARS } from '@ctxlayer/shared'
 
@@ -11,7 +11,7 @@ export function CommentEditor({
   busy,
   onSubmit,
   onCancel,
-  extra
+  autoFocus
 }: {
   label: string
   placeholder?: string
@@ -20,7 +20,7 @@ export function CommentEditor({
   busy: boolean
   onSubmit: (text: string) => Promise<boolean>
   onCancel?: () => void
-  extra?: ReactNode
+  autoFocus?: boolean
 }) {
   const [text, setText] = useState(initial)
   const trimmed = text.trim()
@@ -35,9 +35,11 @@ export function CommentEditor({
       <Textarea
         size="sm"
         autosize
+        radius="md"
         minRows={1}
         maxRows={10}
         aria-label={label}
+        autoFocus={autoFocus}
         placeholder={placeholder}
         maxLength={ARTIFACT_COMMENT_MAX_CHARS}
         value={text}
@@ -49,19 +51,21 @@ export function CommentEditor({
           }
         }}
       />
-      {(trimmed || onCancel || extra) && (
+      {(trimmed || onCancel) && (
         <Group gap="xs" justify="flex-end">
-          {extra}
           {onCancel && (
-            <Button size="compact-xs" variant="default" onClick={onCancel}>
+            <Button size="compact-sm" radius="md" variant="default" onClick={onCancel}>
               Cancel
             </Button>
           )}
-          {(trimmed || onCancel) && (
-            <Button size="compact-xs" disabled={busy || !trimmed} onClick={() => void submit()}>
-              {submitLabel}
-            </Button>
-          )}
+          <Button
+            size="compact-sm"
+            radius="md"
+            disabled={busy || !trimmed}
+            onClick={() => void submit()}
+          >
+            {submitLabel}
+          </Button>
         </Group>
       )}
     </Stack>

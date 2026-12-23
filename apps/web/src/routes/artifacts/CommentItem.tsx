@@ -1,65 +1,95 @@
-import { useState } from 'react'
-import { Badge, Button, Group, Text } from '@mantine/core'
+import { useState, type ReactNode } from 'react'
+import { Avatar, Badge, Group, Menu, Text, UnstyledButton } from '@mantine/core'
 import type { ArtifactComment } from '@ctxlayer/shared'
 import { personLabel } from '../../lib/person'
 import { absDateTime, relativeTime } from '../../lib/time'
 import { CommentEditor } from './CommentEditor'
+import { MoreIcon } from './icons'
 
 /** One comment. The text is other people's: always shown as plain text. */
 export function CommentItem({
   comment,
   isNew,
-  isReply,
   busy,
+  action,
   onEdit,
   onDelete
 }: {
   comment: ArtifactComment
   isNew: boolean
-  isReply: boolean
   busy: boolean
+  /** Shown before the comment's own menu. */
+  action?: ReactNode
   onEdit: (text: string) => Promise<boolean>
   onDelete: () => void
 }) {
   const [editing, setEditing] = useState(false)
-  if (comment.deleted) {
-    return (
-      <Text fz="sm" c="dimmed" fs="italic">
-        Deleted comment
-      </Text>
-    )
-  }
+  const name = comment.author ? personLabel(comment.author) : 'Former member'
   const notes = [
     comment.viaAgent && 'posted through an agent',
     comment.onEarlierVersion && 'on an earlier version',
     comment.editedAt && 'edited'
   ].filter(Boolean)
   return (
-    <div className={isReply ? 'artifact-reply' : undefined}>
-      <Group gap={6} wrap="wrap">
-        <Text fz="sm" fw={600}>
-          {comment.author ? personLabel(comment.author) : 'Former member'}
-        </Text>
-        <Text fz="xs" c="dimmed" title={absDateTime(comment.createdAt)}>
-          {relativeTime(comment.createdAt)}
-        </Text>
-        {isNew && (
-          <Badge size="xs" variant="light">
-            New
-          </Badge>
+    <div>
+      <Group gap={8} wrap="nowrap" mih={28}>
+        {comment.deleted ? (
+          <Text fz="sm" c="dimmed" fs="italic">
+            Deleted comment
+          </Text>
+        ) : (
+          <>
+            <Avatar name={name} color="initials" size={24} radius="50%" aria-hidden />
+            <Text fz="sm" fw={500} truncate>
+              {name}
+            </Text>
+            <Text
+              fz="xs"
+              c="dimmed"
+              title={absDateTime(comment.createdAt)}
+              style={{ flexShrink: 0 }}
+            >
+              {relativeTime(comment.createdAt)}
+            </Text>
+            {isNew && (
+              <Badge size="xs" variant="light" style={{ flexShrink: 0 }}>
+                New
+              </Badge>
+            )}
+          </>
         )}
+        <Group gap={0} ml="auto" wrap="nowrap">
+          {action}
+          {(comment.mine || comment.canDelete) && (
+            <Menu position="bottom-end" radius="lg" shadow="md">
+              <Menu.Target>
+                <UnstyledButton
+                  className="artifact-button"
+                  aria-label={`Options for the comment by ${name}`}
+                  disabled={busy}
+                >
+                  <MoreIcon />
+                </UnstyledButton>
+              </Menu.Target>
+              <Menu.Dropdown>
+                {comment.mine && <Menu.Item onClick={() => setEditing(true)}>Edit</Menu.Item>}
+                {comment.canDelete && (
+                  <Menu.Item color="red" onClick={onDelete}>
+                    Delete…
+                  </Menu.Item>
+                )}
+              </Menu.Dropdown>
+            </Menu>
+          )}
+        </Group>
       </Group>
-      {notes.length > 0 && (
-        <Text fz="xs" c="dimmed">
-          {notes.join(', ')}
-        </Text>
-      )}
       {editing ? (
         <CommentEditor
           label="Change comment"
           submitLabel="Save"
           initial={comment.text}
           busy={busy}
+          autoFocus
           onSubmit={async (text) => {
             const saved = await onEdit(text)
             if (saved) setEditing(false)
@@ -68,36 +98,16 @@ export function CommentItem({
           onCancel={() => setEditing(false)}
         />
       ) : (
-        <>
+        !comment.deleted && (
           <Text fz="sm" className="artifact-comment-text">
             {comment.text}
           </Text>
-          {/* The buttons' own padding, so that their text lines up. */}
-          <Group gap={4} ml={-7}>
-            {comment.mine && (
-              <Button
-                size="compact-xs"
-                variant="subtle"
-                color="gray"
-                disabled={busy}
-                onClick={() => setEditing(true)}
-              >
-                Edit
-              </Button>
-            )}
-            {comment.canDelete && (
-              <Button
-                size="compact-xs"
-                variant="subtle"
-                color="gray"
-                disabled={busy}
-                onClick={onDelete}
-              >
-                Delete
-              </Button>
-            )}
-          </Group>
-        </>
+        )
+      )}
+      {notes.length > 0 && (
+        <Text fz="xs" c="dimmed" mt={2}>
+          {notes.join(', ')}
+        </Text>
       )}
     </div>
   )

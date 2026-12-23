@@ -14,20 +14,20 @@ import { useDialogs } from '../../lib/dialogs'
 import { useBusyAction } from '../../lib/use-busy'
 import { useLoad } from '../../lib/use-load'
 import { DocPathRedirect } from '../doc-path-redirect'
-import { ArtifactPill } from './ArtifactPill'
+import { ArtifactBar } from './ArtifactBar'
 import { CommentsPanel } from './CommentsPanel'
 import { explain } from './helpers'
 import { SharingDialog } from './SharingDialog'
 import { isPrivate } from './VisibilityBadge'
 
 /**
- * One artifact at its permanent address (`artifactPath`), filling the window. Mounted outside the app Shell on purpose: the page is the
- * content, and the only ctxlayer UI is the corner pill and, when opened, the comments
- * beside the page.
+ * One artifact at its permanent address (`artifactPath`), below a slim bar.
+ * Mounted outside the app Shell on purpose: the page is the content, and the only
+ * ctxlayer UI is the bar and, when opened, the comments.
  *
  * The page is untrusted script, so it runs in a sandboxed iframe on another
  * host, and nothing is exchanged with the frame: no postMessage in either
- * direction. Who published it is stated in the pill's menu, outside the frame.
+ * direction. Who published it is stated in the bar's menu, outside the frame.
  */
 export function ArtifactViewer() {
   const { id = '' } = useParams()
@@ -102,19 +102,22 @@ function Viewer({ id }: { id: string }) {
 
   const revisionId = previewRev ?? artifact.currentRevId
   return (
-    <div className={`artifact-stage${commenting ? ' with-comments' : ''}`}>
-      {/* Keyed: a frame that changes src would add browser history entries. */}
-      <ArtifactFrame key={revisionId} id={id} title={artifact.title} revisionId={revisionId} />
-      <ArtifactPill
+    <div className="artifact-stage">
+      <ArtifactBar
         artifact={artifact}
         previewRev={previewRev}
         busy={busy}
-        onComments={() => setCommenting(true)}
+        commentsOpen={commenting}
+        onComments={() => setCommenting(!commenting)}
         onPreview={setPreviewRev}
         onRestore={restore}
         onShare={() => setSharing(true)}
         onDelete={remove}
       />
+      <div className="artifact-page">
+        {/* Keyed: a frame that changes src would add browser history entries. */}
+        <ArtifactFrame key={revisionId} id={id} title={artifact.title} revisionId={revisionId} />
+      </div>
       {commenting && (
         <CommentsPanel artifactId={id} onSeen={reload} onClose={() => setCommenting(false)} />
       )}

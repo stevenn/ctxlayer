@@ -184,7 +184,7 @@ Both go with the artifact when it is purged.
 
 - A comment is new to someone until they open the comments panel. Their own, also when
   posted by their agent, are never new.
-- The artifact list and the corner pill show the number. `list_artifacts` returns it
+- The artifact list and the bar above the page show the number. `list_artifacts` returns it
   as `new_comments`, with `open_threads`.
 - An agent that reads comments does not mark them as read.
 - An admin gets counts only for artifacts they own or that are shared with them.
@@ -202,7 +202,7 @@ Both go with the artifact when it is purged.
 
 ### App
 
-A panel beside the page, opened from the pill, outside the sandboxed frame. The page
+A card over the page, opened from the bar above it, outside the sandboxed frame. The page
 cannot read or draw over it. Nothing is exchanged with the frame in this phase.
 
 ### Search and audit

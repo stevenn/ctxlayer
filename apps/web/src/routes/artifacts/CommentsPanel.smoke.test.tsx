@@ -40,7 +40,7 @@ const onSeen = vi.fn().mockResolvedValue(undefined)
 function show(threads: ArtifactCommentThread[], lastReadSeq = 0, lastSeq = 9) {
   api.fetchArtifactComments.mockResolvedValue({ threads, lastReadSeq, lastSeq })
   render(
-    <MantineProvider>
+    <MantineProvider env="test">
       <CommentsPanel artifactId="a1" onSeen={onSeen} onClose={() => {}} />
     </MantineProvider>
   )
@@ -56,9 +56,8 @@ it('shows text as text, with where it came from, and only the allowed buttons', 
   await screen.findByText('<img src=x onerror=alert(1)>')
   expect(document.querySelector('img')).toBeNull()
   screen.getByText('posted through an agent, on an earlier version')
-  for (const name of ['Edit', 'Delete', 'Resolve']) {
-    expect(screen.queryByRole('button', { name })).toBeNull()
-  }
+  expect(screen.queryByRole('button', { name: /^Options for/ })).toBeNull()
+  expect(screen.queryByRole('button', { name: 'Resolve' })).toBeNull()
 })
 
 it('marks what it showed as seen, and keeps "New" while open', async () => {
@@ -94,12 +93,18 @@ it('keeps the text when posting fails, and clears it when it works', async () =>
 
 it('replies, edits, resolves, and deletes only after a confirmation', async () => {
   show([thread({ mine: true, canDelete: true, canResolve: true })])
-  fireEvent.change(await screen.findByLabelText('Reply'), { target: { value: 'yes' } })
+  const pick = async (item: string) => {
+    const options = screen.getByRole('button', { name: 'Options for the comment by Ben' })
+    await waitFor(() => expect(options).toBeEnabled())
+    fireEvent.click(options)
+    fireEvent.click(await screen.findByRole('menuitem', { name: item }))
+  }
+  fireEvent.click(await screen.findByRole('button', { name: 'Reply' }))
+  fireEvent.change(screen.getByLabelText('Your reply'), { target: { value: 'yes' } })
   fireEvent.click(screen.getByRole('button', { name: 'Reply' }))
   await waitFor(() => expect(api.postArtifactComment).toHaveBeenCalledWith('a1', 'yes', 't1'))
 
-  await waitFor(() => expect(screen.getByRole('button', { name: 'Edit' })).toBeEnabled())
-  fireEvent.click(screen.getByRole('button', { name: 'Edit' }))
+  await pick('Edit')
   fireEvent.change(screen.getByLabelText('Change comment'), { target: { value: 'better' } })
   fireEvent.click(screen.getByRole('button', { name: 'Save' }))
   await waitFor(() => expect(api.editArtifactComment).toHaveBeenCalledWith('a1', 't1', 'better'))
@@ -108,12 +113,11 @@ it('replies, edits, resolves, and deletes only after a confirmation', async () =
   fireEvent.click(screen.getByRole('button', { name: 'Resolve' }))
   await waitFor(() => expect(api.resolveArtifactThread).toHaveBeenCalledWith('a1', 't1', true))
 
-  await waitFor(() => expect(screen.getByRole('button', { name: 'Delete' })).toBeEnabled())
   confirm.mockResolvedValueOnce(false).mockResolvedValueOnce(true)
-  fireEvent.click(screen.getByRole('button', { name: 'Delete' }))
+  await pick('Delete…')
   await waitFor(() => expect(confirm).toHaveBeenCalledTimes(1))
   expect(api.deleteArtifactComment).not.toHaveBeenCalled()
-  fireEvent.click(screen.getByRole('button', { name: 'Delete' }))
+  await pick('Delete…')
   await waitFor(() => expect(api.deleteArtifactComment).toHaveBeenCalledWith('a1', 't1'))
 })
 
@@ -121,6 +125,6 @@ it('hides resolved threads until asked', async () => {
   show([thread({ text: 'done', resolvedAt: 5 })])
   await screen.findByText('No open comments.')
   expect(screen.queryByText('done')).toBeNull()
-  fireEvent.click(screen.getByLabelText('Show resolved (1)'))
+  fireEvent.click(screen.getByRole('button', { name: 'Show resolved (1)' }))
   screen.getByText('done')
 })

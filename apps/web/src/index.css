@@ -247,58 +247,133 @@ a:hover {
 .artifact-stage {
   position: fixed;
   inset: 0;
+  display: flex;
+  flex-direction: column;
+}
+.artifact-page {
+  flex: 1;
+  min-height: 0;
   /* Pages assume a white canvas; the frame itself is transparent. */
   background: white;
 }
-.artifact-stage > iframe {
+.artifact-page > iframe {
   display: block;
   width: 100%;
   height: 100%;
   border: 0;
 }
-.artifact-pill {
-  position: fixed;
-  right: 12px;
-  bottom: 12px;
+.artifact-bar {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  height: 44px;
+  padding: 0 10px;
+  border-bottom: 1px solid var(--border);
+  background: var(--bg-surface);
+  color: var(--text);
+  font-size: 14px;
+}
+.artifact-home {
   display: inline-flex;
+  flex: none;
   align-items: center;
   gap: 6px;
+  padding: 5px 12px 5px 6px;
+  color: var(--text);
+  font-weight: 600;
+  text-decoration: none;
+}
+.artifact-title {
+  min-width: 0;
+  margin: 0;
+  padding-left: 12px;
+  overflow: hidden;
+  border-left: 1px solid var(--border);
+  font-size: 14px;
+  font-weight: 400;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.artifact-actions {
+  display: flex;
+  flex: none;
+  gap: 4px;
+  margin-left: auto;
+}
+.artifact-button {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 6px;
+  min-width: 28px;
+  min-height: 28px;
+  padding: 4px 6px;
+  border-radius: 8px;
+  color: var(--text);
+  font-size: 13px;
+}
+.artifact-button:hover,
+.artifact-button[aria-expanded="true"],
+.artifact-button.is-filled {
+  background: color-mix(in srgb, var(--text) 8%, transparent);
+}
+.artifact-button.is-filled {
   padding: 4px 10px;
-  border: 1px solid var(--border);
-  border-radius: 999px;
-  background: var(--bg-surface);
-  color: var(--text-muted);
-  font-size: 11px;
-  opacity: 0.75;
-  transition: opacity 0.12s ease;
 }
-.artifact-pill:hover,
-.artifact-pill:focus-visible,
-.artifact-pill[aria-expanded="true"] {
-  opacity: 1;
+.artifact-button.is-filled:hover {
+  background: color-mix(in srgb, var(--text) 13%, transparent);
 }
-.artifact-pill-new {
-  padding: 0 6px;
+.artifact-button:disabled {
+  opacity: 0.5;
+}
+.artifact-count {
+  min-width: 18px;
+  padding: 0 5px;
   border-radius: 999px;
   background: var(--accent);
   color: white;
+  font-size: 11px;
+  line-height: 18px;
+  text-align: center;
+}
+.artifact-preview {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 2px;
+  padding-left: 10px;
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--brand) 16%, transparent);
+  font-size: 13px;
 }
 .artifact-comments {
-  --width: 360px;
   position: fixed;
-  inset: 0 0 0 auto;
-  width: var(--width);
+  top: 54px;
+  right: 14px;
   display: flex;
   flex-direction: column;
-  border-left: 1px solid var(--border);
+  width: 320px;
+  max-height: calc(100% - 68px);
+  border: 1px solid var(--border);
+  border-radius: 12px;
   background: var(--bg-surface);
   color: var(--text);
+  box-shadow: 0 8px 28px rgb(0 0 0 / 0.16);
 }
 .artifact-comments-head {
-  border-bottom: 1px solid var(--border);
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 10px 10px 6px 16px;
+}
+.artifact-comments-head > h2 {
+  flex: 1;
+  margin: 0;
+  font-size: 14px;
+  font-weight: 500;
 }
 .artifact-comments-body {
-  flex: 1;
+  padding: 4px 16px 14px;
   overflow-y: auto;
 }
 .artifact-threads {
@@ -307,37 +382,62 @@ a:hover {
   list-style: none;
 }
 .artifact-thread {
-  padding: 12px 0;
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 8px;
+  padding: 14px 0;
+}
+.artifact-thread + .artifact-thread {
   border-top: 1px solid var(--border);
 }
-.artifact-reply {
-  padding-left: 12px;
+.artifact-thread:last-child {
+  padding-bottom: 0;
+}
+.artifact-thread > .artifact-button {
+  align-self: flex-start;
+}
+.artifact-replies {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin-left: 11px;
+  padding-left: 14px;
   border-left: 2px solid var(--border);
 }
 .artifact-comment-text {
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
-.artifact-stage.with-comments > iframe {
-  width: calc(100% - 360px);
-}
-.artifact-stage.with-comments > .artifact-pill {
-  right: 372px;
-}
 @media (max-width: 720px) {
-  .artifact-comments {
-    --width: 100%;
+  .artifact-button-label {
+    display: none;
   }
-  .artifact-stage.with-comments > iframe {
+  .artifact-bar {
+    flex-wrap: wrap;
+    height: auto;
+    padding: 5px 10px;
+  }
+  .artifact-title {
+    flex: 1 1 0;
+  }
+  /* A row of its own: beside the title it would push Share off the screen. */
+  .artifact-preview {
+    order: 1;
     width: 100%;
   }
-  .artifact-stage.with-comments > .artifact-pill {
-    display: none;
+  .artifact-preview > span {
+    flex: 1;
+  }
+  .artifact-comments {
+    right: 8px;
+    left: 8px;
+    width: auto;
   }
 }
 .artifact-error {
   position: fixed;
-  top: 12px;
+  top: 54px;
   left: 50%;
   transform: translateX(-50%);
   max-width: min(480px, calc(100vw - 24px));
