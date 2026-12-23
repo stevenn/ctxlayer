@@ -20,6 +20,7 @@ export function ArtifactsHome() {
   const [query, setQuery] = useState('')
   const [tag, setTag] = useState<string | null>(null)
   const [mine, setMine] = useState(false)
+  const [myPrivate, setMyPrivate] = useState(false)
 
   const { data: items, error } = useLoad((s) => fetchArtifacts(s), [], { explain })
   const quiet = { onError: () => {} }
@@ -36,9 +37,12 @@ export function ArtifactsHome() {
   }, [items, teams, products])
 
   const q = query.trim().toLowerCase()
+  const isMine = (a: ArtifactSummary) => !!me && a.createdBy?.id === me.id
   const filtered = (items ?? []).filter(
     (a) =>
-      (!mine || a.createdBy?.id === me?.id) &&
+      (!mine || isMine(a)) &&
+      // By author too: an admin also sees other people's private pages.
+      (!myPrivate || (isMine(a) && a.visibility === 'private')) &&
       (!tag || tagValues(a).includes(tag)) &&
       (!q ||
         [a.title, a.description, personLabel(a.createdBy), ...a.tags.tags].some((text) =>
@@ -56,6 +60,12 @@ export function ArtifactsHome() {
             label="Mine"
             checked={mine}
             onChange={(e) => setMine(e.currentTarget.checked)}
+          />
+          <Checkbox
+            size="xs"
+            label="My private"
+            checked={myPrivate}
+            onChange={(e) => setMyPrivate(e.currentTarget.checked)}
           />
           <Select
             size="xs"
