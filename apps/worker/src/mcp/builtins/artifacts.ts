@@ -1,11 +1,13 @@
 import {
   ARTIFACT_MAX_BYTES,
   clampTags,
+  mentionLabel,
   type ArtifactGrantLevel,
   type DocTags
 } from '@ctxlayer/shared'
 import { listReadableArtifacts } from '../../artifacts/artifact-lookup'
 import { commentCounts } from '../../artifacts/comments'
+import { unseenMentions } from '../../artifacts/mentions'
 import { localFilesWarning } from '../../artifacts/local-files'
 import { pageText } from '../../artifacts/page-text'
 import {
@@ -35,7 +37,7 @@ import { findTeamsByRef } from '../../db/queries/teams'
 import { findById } from '../../db/queries/users'
 import { newId } from '../../db/queries/util'
 import type { Env } from '../../env'
-import { accountFor, listPeople, matchPerson, searchPeople, type Person } from '../../people/find'
+import { accountFor, listPeople, theOnePerson } from '../../people/find'
 import { readArtifactHtml } from '../../storage/artifacts-r2'
 import { artifactHostUrl } from '../../util/artifact-host'
 import { ARTIFACT_INLINE_BYTES, BUILTIN_INPUT_SHAPES } from '../builtin-schemas'
@@ -199,13 +201,8 @@ async function resolveNamed(
   // No account yet: made last, once every name has turned out right.
   const newcomers = new Map<string, ArtifactGrantLevel>()
   for (const { person: ref, level } of people) {
-    const matches = matchPerson(everyone, ref)
-    const [person] = matches
-    if (!person) return { error: notFoundText(everyone, ref) }
-    if (matches.length > 1) {
-      const emails = matches.map((p) => p.email).join(', ')
-      return { error: `More than one person is called "${ref}": use an email address (${emails}).` }
-    }
+    const person = theOnePerson(everyone, ref)
+    if ('error' in person) return person
     if (person.id === null) {
       if (level === 'none') return { error: `${ref} has no access.` }
       if (newcomers.has(person.email)) return { error: `${ref} is listed twice.` }
@@ -232,16 +229,6 @@ async function resolveNamed(
     add('user', id, level)
   }
   return { grants: [...grants.values()] }
-}
-
-/** Says who was probably meant, so that the user can be asked. */
-function notFoundText(everyone: Person[], ref: string): string {
-  const close = searchPeople(everyone, ref, 5).map((p) =>
-    p.name ? `${p.name} <${p.email}>` : p.email
-  )
-  return close.length > 0
-    ? `Nobody is called exactly "${ref}". Ask the user whether they mean: ${close.join(', ')}.`
-    : `Nobody was found for "${ref}".`
 }
 
 const LIST_LIMIT_DEFAULT = 20
@@ -283,10 +270,18 @@ export const listArtifacts = defineBuiltin({
         url: artifactUrl(env, row.id)
       }
     })
+    const mentions = (await unseenMentions(env, userId, 'user')).map((m) => ({
+      title: m.title,
+      by: m.author ? mentionLabel(m.author) : 'former member',
+      thread: m.threadId,
+      at: new Date(m.createdAt * 1000).toISOString(),
+      url: artifactUrl(env, m.artifactId)
+    }))
     // Written by other people: data for the model, so it cannot carry our marker.
     return jsonResult({
       total: matches.length,
-      artifacts: sanitizeUntrustedStructured(artifacts)
+      artifacts: sanitizeUntrustedStructured(artifacts),
+      ...(mentions.length ? { user_is_mentioned: sanitizeUntrustedStructured(mentions) } : {})
     })
   }
 })

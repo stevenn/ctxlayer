@@ -445,6 +445,14 @@ button.artifact-quote:disabled {
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
+/* The same as the accent of links, so also readable in the dark theme. */
+.artifact-mention {
+  color: var(--accent);
+  font-weight: 500;
+}
+.nav-count {
+  margin-left: auto;
+}
 .artifact-saves {
   align-self: center;
   padding: 0 6px;

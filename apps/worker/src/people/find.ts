@@ -64,6 +64,30 @@ export function matchPerson(people: Person[], ref: string): Person[] {
 }
 
 /**
+ * The one person meant by a full name or address, for an agent. Never a guess:
+ * otherwise a text that says who it could be, so that the user can be asked. That
+ * text has other people's names in it: sanitise it before it goes to a model.
+ */
+export function theOnePerson(people: Person[], ref: string): Person | { error: string } {
+  const matches = matchPerson(people, ref)
+  const [person] = matches
+  if (person && matches.length === 1) return person
+  if (person) {
+    const emails = matches.map((p) => p.email).join(', ')
+    return { error: `More than one person is called "${ref}": use an email address (${emails}).` }
+  }
+  const close = searchPeople(people, ref, 5).map((p) =>
+    p.name ? `${p.name} <${p.email}>` : p.email
+  )
+  return {
+    error:
+      close.length > 0
+        ? `Nobody is called exactly "${ref}". Ask the user whether they mean: ${close.join(', ')}.`
+        : `Nobody was found for "${ref}".`
+  }
+}
+
+/**
  * The account of someone in the directory, made if they have none yet, so that
  * they can be given access before their first sign-in. That sign-in takes the
  * account over (`upsertUser`). Null when neither ctxlayer nor Access knows them.

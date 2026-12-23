@@ -1,10 +1,9 @@
-import { useEffect, useState } from 'react'
+import { useState } from 'react'
 import { Button, Group, Stack, Text, TextInput } from '@mantine/core'
-import type { UserSearchResult } from '@ctxlayer/shared'
-import { accountIdOf, searchUsers } from '../lib/api'
+import { accountIdOf } from '../lib/api'
+import { usePeopleSearch, type FoundPerson } from '../lib/use-people-search'
 
-type Found = UserSearchResult[number]
-export type Person = Found & { id: string }
+export type Person = FoundPerson & { id: string }
 
 /** Find a colleague by name or email address, and pick them. */
 export function PersonSearch({
@@ -22,31 +21,10 @@ export function PersonSearch({
   onPick: (person: Person) => void
 }) {
   const [query, setQuery] = useState('')
-  const [results, setResults] = useState<UserSearchResult>([])
+  const { people: results, labelOf } = usePeopleSearch(query)
   const [failed, setFailed] = useState<string | null>(null)
 
-  // Debounced; the server wants at least two characters.
-  useEffect(() => {
-    const typed = query.trim()
-    if (typed.length < 2) {
-      setResults([])
-      return
-    }
-    const abort = new AbortController()
-    const timer = setTimeout(() => {
-      searchUsers(typed, abort.signal)
-        .then(setResults)
-        .catch(() => {
-          if (!abort.signal.aborted) setResults([])
-        })
-    }, 180)
-    return () => {
-      clearTimeout(timer)
-      abort.abort()
-    }
-  }, [query])
-
-  const pick = async (u: Found) => {
+  const pick = async (u: FoundPerson) => {
     setQuery('')
     setFailed(null)
     try {
@@ -57,12 +35,6 @@ export function PersonSearch({
   }
 
   const shown = results.filter((u) => u.id === null || !exclude.includes(u.id))
-  // The address only where the name does not tell people apart.
-  const labelOf = (u: Found) => {
-    if (!u.name) return u.email
-    const same = results.filter((r) => r.name === u.name).length > 1
-    return same ? `${u.name} · ${u.email}` : u.name
-  }
   return (
     <Stack gap={6}>
       <TextInput

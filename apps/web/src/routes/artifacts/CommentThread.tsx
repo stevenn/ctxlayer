@@ -28,8 +28,8 @@ export function CommentThread({
   onPage: boolean | null
   onShow: () => void
   busy: boolean
-  onReply: (text: string) => Promise<boolean>
-  onEdit: (commentId: string, text: string) => Promise<boolean>
+  onReply: (text: string, mentions: string[]) => Promise<boolean>
+  onEdit: (commentId: string, text: string, mentions: string[]) => Promise<boolean>
   onDelete: (commentId: string) => void
   onResolve: (resolved: boolean) => void
 }) {
@@ -46,7 +46,7 @@ export function CommentThread({
       isNew={isNew(comment)}
       busy={busy}
       action={action}
-      onEdit={(text) => onEdit(comment.id, text)}
+      onEdit={(text, mentions) => onEdit(comment.id, text, mentions)}
       onDelete={() => onDelete(comment.id)}
     />
   )
@@ -98,8 +98,8 @@ export function CommentThread({
           submitLabel="Reply"
           busy={busy}
           autoFocus
-          onSubmit={async (text) => {
-            const saved = await onReply(text)
+          onSubmit={async (text, mentions) => {
+            const saved = await onReply(text, mentions)
             if (saved) setReplying(false)
             return saved
           }}

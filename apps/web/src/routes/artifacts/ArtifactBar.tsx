@@ -19,6 +19,7 @@ export function ArtifactBar({
   previewRev,
   busy,
   commentsOpen,
+  mentioned,
   savesData,
   onComments,
   onPreview,
@@ -31,6 +32,8 @@ export function ArtifactBar({
   previewRev: string | null
   busy: boolean
   commentsOpen: boolean
+  /** The reader is mentioned in a comment they have not seen. */
+  mentioned: boolean
   /** The page keeps shared data, and this reader may change it. */
   savesData: boolean
   onComments: () => void
@@ -116,12 +119,15 @@ export function ArtifactBar({
           <UnstyledButton
             className="artifact-button"
             aria-expanded={commentsOpen}
-            aria-label={`Comments${fresh > 0 ? `, ${fresh} new` : ''}`}
+            aria-label={`Comments${fresh > 0 ? `, ${fresh} new` : ''}${mentioned ? ', you are mentioned' : ''}`}
+            title={mentioned ? 'You are mentioned in a comment' : undefined}
             onClick={onComments}
           >
             <CommentIcon />
             <span className="artifact-button-label">Comments</span>
-            {fresh > 0 && <span className="artifact-count">{fresh}</span>}
+            {(mentioned || fresh > 0) && (
+              <span className="artifact-count">{mentioned ? '@' : fresh}</span>
+            )}
           </UnstyledButton>
         )}
         {isOwner && (

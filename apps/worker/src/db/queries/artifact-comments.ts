@@ -133,6 +133,7 @@ export async function deleteArtifactComment(
       `UPDATE artifact_comments SET body = '', quote = NULL, edited_at = NULL, deleted_at = ?2
        WHERE id = ?1`
     ).bind(id, nowSeconds()),
+    env.DB.prepare(`DELETE FROM artifact_comment_mentions WHERE comment_id = ?1`).bind(id),
     env.DB.prepare(
       `DELETE FROM artifact_comments WHERE id = ?1 AND deleted_at IS NOT NULL AND ${unanswered}`
     ).bind(threadId)

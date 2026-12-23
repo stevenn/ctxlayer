@@ -1,14 +1,20 @@
 import { useMemo, useState } from 'react'
-import { useNavigate } from 'react-router-dom'
-import { Badge, Checkbox, Group, Select, Text, TextInput } from '@mantine/core'
+import { Link, useNavigate } from 'react-router-dom'
+import { Alert, Badge, Checkbox, Group, Select, Stack, Text, TextInput } from '@mantine/core'
 import { artifactPath, type ArtifactSummary } from '@ctxlayer/shared'
 import { ListPageShell } from '../../components/list-page-shell'
 import { clickableRow } from '../../lib/a11y'
-import { fetchArtifacts, fetchMe, fetchProducts, fetchTeams } from '../../lib/api'
+import {
+  fetchArtifactMentions,
+  fetchArtifacts,
+  fetchMe,
+  fetchProducts,
+  fetchTeams
+} from '../../lib/api'
 import { personLabel } from '../../lib/person'
 import { relativeTime } from '../../lib/time'
 import { useLoad } from '../../lib/use-load'
-import { explain } from './helpers'
+import { explain, THREAD_PARAM } from './helpers'
 import { isPrivate, VisibilityBadge } from './VisibilityBadge'
 
 /**
@@ -24,6 +30,7 @@ export function ArtifactsHome() {
 
   const { data: items, error } = useLoad((s) => fetchArtifacts(s), [], { explain })
   const quiet = { onError: () => {} }
+  const { data: mentions } = useLoad((s) => fetchArtifactMentions(s), [], quiet)
   const { data: me } = useLoad((s) => fetchMe(s), [], quiet)
   const { data: teams } = useLoad((s) => fetchTeams(s), [], quiet)
   const { data: products } = useLoad((s) => fetchProducts(s), [], quiet)
@@ -101,6 +108,21 @@ export function ArtifactsHome() {
         ) : null
       }
     >
+      {!!mentions?.length && (
+        <Alert title="You are mentioned" variant="light" radius="md" mb="md">
+          <Stack gap={4} role="list">
+            {mentions.map((m) => (
+              <Text fz="sm" role="listitem" key={`${m.artifactId}:${m.threadId}:${m.createdAt}`}>
+                {m.author ? personLabel(m.author) : 'A former member'} in a comment on{' '}
+                <Link to={`${artifactPath(m.artifactId)}?${THREAD_PARAM}=${m.threadId}`}>
+                  {m.title}
+                </Link>
+                , {relativeTime(m.createdAt)}
+              </Text>
+            ))}
+          </Stack>
+        </Alert>
+      )}
       {items && filtered.length === 0 && <Text c="dimmed">No artifacts match these filters.</Text>}
       {filtered.length > 0 && (
         <table className="data-table">

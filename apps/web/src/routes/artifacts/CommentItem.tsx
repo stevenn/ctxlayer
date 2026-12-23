@@ -5,6 +5,7 @@ import { personLabel } from '../../lib/person'
 import { absDateTime, relativeTime } from '../../lib/time'
 import { CommentEditor } from './CommentEditor'
 import { MoreIcon } from './icons'
+import { mentionPieces } from './mention-text'
 
 /** One comment. The text is other people's: always shown as plain text. */
 export function CommentItem({
@@ -20,7 +21,7 @@ export function CommentItem({
   busy: boolean
   /** Shown before the comment's own menu. */
   action?: ReactNode
-  onEdit: (text: string) => Promise<boolean>
+  onEdit: (text: string, mentions: string[]) => Promise<boolean>
   onDelete: () => void
 }) {
   const [editing, setEditing] = useState(false)
@@ -51,6 +52,11 @@ export function CommentItem({
             >
               {relativeTime(comment.createdAt)}
             </Text>
+            {comment.mentionsMe && (
+              <Badge size="xs" style={{ flexShrink: 0 }} title="Mentions you">
+                @you
+              </Badge>
+            )}
             {isNew && (
               <Badge size="xs" variant="light" style={{ flexShrink: 0 }}>
                 New
@@ -90,8 +96,9 @@ export function CommentItem({
           initial={comment.text}
           busy={busy}
           autoFocus
-          onSubmit={async (text) => {
-            const saved = await onEdit(text)
+          mentioned={comment.mentions}
+          onSubmit={async (text, mentions) => {
+            const saved = await onEdit(text, mentions)
             if (saved) setEditing(false)
             return saved
           }}
@@ -100,7 +107,15 @@ export function CommentItem({
       ) : (
         !comment.deleted && (
           <Text fz="sm" className="artifact-comment-text">
-            {comment.text}
+            {mentionPieces(comment.text, comment.mentions).map((piece, i) =>
+              piece.mention ? (
+                <span key={i} className="artifact-mention">
+                  {piece.text}
+                </span>
+              ) : (
+                piece.text
+              )
+            )}
           </Text>
         )
       )}

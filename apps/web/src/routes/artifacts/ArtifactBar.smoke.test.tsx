@@ -35,6 +35,7 @@ function show(level: ArtifactLevel, previewRev: string | null = null, savesData 
           previewRev={previewRev}
           busy={false}
           commentsOpen={false}
+          mentioned={false}
           savesData={savesData}
           {...act}
         />

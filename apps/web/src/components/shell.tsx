@@ -1,7 +1,15 @@
 import { Link, NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom'
 import { useEffect, useState } from 'react'
 import { Button, Group, Stack, Text } from '@mantine/core'
-import { ApiError, ApiSchemaError, fetchConfig, fetchMe, fetchVersion, signOut } from '../lib/api'
+import {
+  ApiError,
+  ApiSchemaError,
+  fetchArtifactMentions,
+  fetchConfig,
+  fetchMe,
+  fetchVersion,
+  signOut
+} from '../lib/api'
 import type { MeResponse, VersionResponse } from '@ctxlayer/shared'
 import { ThemeToggle } from './theme-toggle'
 import { BrandMark } from './brand-mark'
@@ -93,6 +101,13 @@ export function Shell() {
   // Best-effort: if the config read fails the menu entry just stays hidden.
   const { data: config } = useLoad((signal) => fetchConfig(signal), [], { onError: () => {} })
 
+  // Again on every page change, so that it drops once they have been seen.
+  const { data: mentions } = useLoad(
+    async (signal) => (config?.artifacts ? await fetchArtifactMentions(signal) : []),
+    [config?.artifacts, location.pathname],
+    { onError: () => {} }
+  )
+
   useEffect(() => {
     const ctrl = new AbortController()
     fetchMe(ctrl.signal).then(
@@ -162,7 +177,12 @@ export function Shell() {
         </Link>
 
         {PRIMARY_NAV.filter((i) => i.to !== ARTIFACTS_PATH || config?.artifacts).map((item) => (
-          <NavItem key={item.to} item={item} pathname={location.pathname} />
+          <NavItem
+            key={item.to}
+            item={item}
+            pathname={location.pathname}
+            mentions={item.to === ARTIFACTS_PATH ? mentions?.length : 0}
+          />
         ))}
 
         {me.role === 'admin' && (
@@ -230,11 +250,25 @@ function AppVersion() {
   )
 }
 
-function NavItem({ item, pathname }: { item: NavSpec; pathname: string }) {
+function NavItem({
+  item,
+  pathname,
+  mentions = 0
+}: {
+  item: NavSpec
+  pathname: string
+  /** How often the user is mentioned there without having looked. */
+  mentions?: number
+}) {
   const active = item.matches ? item.matches(pathname) : pathname === item.to
   return (
     <NavLink to={item.to} className={`nav-item${active ? ' active' : ''}`}>
       {item.label}
+      {mentions > 0 && (
+        <span className="artifact-count nav-count" title="You are mentioned">
+          @{mentions}
+        </span>
+      )}
     </NavLink>
   )
 }
