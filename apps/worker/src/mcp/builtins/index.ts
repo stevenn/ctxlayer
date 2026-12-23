@@ -1,6 +1,7 @@
 import type { Env } from '../../env'
 import { activeUsersTool } from './admin'
 import { commentOnArtifact, listArtifactCommentsTool } from './artifact-comments'
+import { readArtifactData, writeArtifactData } from './artifact-data'
 import { getArtifact, listArtifacts, publishArtifact, shareArtifact } from './artifacts'
 import { getDoc, searchDocsTool } from './docs'
 import { listMyContext, whoami } from './identity'
@@ -36,7 +37,9 @@ export const SHARED_BUILTINS: readonly BuiltinTool[] = [
   listArtifacts,
   getArtifact,
   listArtifactCommentsTool,
-  commentOnArtifact
+  commentOnArtifact,
+  readArtifactData,
+  writeArtifactData
 ]
 
 /** Built-ins this deployment does not offer (no artifact host, for example). */

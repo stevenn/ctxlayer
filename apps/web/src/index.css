@@ -445,7 +445,15 @@ button.artifact-quote:disabled {
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
+.artifact-saves {
+  align-self: center;
+  padding: 0 6px;
+  color: var(--text-muted);
+  font-size: 12px;
+  white-space: nowrap;
+}
 @media (max-width: 720px) {
+  .artifact-saves,
   .artifact-button-label {
     display: none;
   }

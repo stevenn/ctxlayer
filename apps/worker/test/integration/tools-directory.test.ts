@@ -94,7 +94,7 @@ describe('buildToolsDirectory (real D1)', () => {
     // No artifact host in the test env, so the four artifact tools are absent.
     expect(dir.builtins).toHaveLength(14)
     const withHost = { ...testEnv, ARTIFACT_PUBLIC_URL: 'https://artifacts.example.test' }
-    expect((await buildToolsDirectory(withHost, 'u-1')).builtins).toHaveLength(20)
+    expect((await buildToolsDirectory(withHost, 'u-1')).builtins).toHaveLength(22)
     // Built-ins carry their input JSON Schema (for the SPA's schema viewer)
     // only when they take arguments — derived from the registered zod shape.
     expect(dir.builtins.find((b) => b.name === 'poll_task')?.inputSchema).toBeDefined()

@@ -26,6 +26,17 @@ export async function loadArtifact(
   return atLeast(level, needed) ? { ...row, level } : c.json({ error: 'forbidden' }, 403)
 }
 
+/**
+ * The artifact, with the level the caller has as a plain member. For what a hosted
+ * page can reach: an admin who opens a page must not lend its script their rights.
+ */
+export async function loadArtifactAsMember(c: ArtifactCtx): Promise<ReadableArtifact | Response> {
+  const { userId } = c.get('user')
+  const row = await getArtifactById(c.env, c.req.param('id') ?? '', userId)
+  const level = row && artifactLevel(row, userId, 'user')
+  return row && level ? { ...row, level } : notFound(c)
+}
+
 export const inApp = (c: ArtifactCtx) => ({
   actorId: c.get('user').userId,
   via: 'app' as const

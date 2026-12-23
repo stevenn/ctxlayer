@@ -117,7 +117,7 @@ Cache-Control: private, no-store
   `cdn.tailwindcss.com`, `code.jquery.com`. These are the hosts Claude's own
   artifact guidance uses, so existing pages keep working.
 - The iframe carries the same `sandbox` tokens. The SPA tells it
-  only which texts have a comment (Q, "The page link").
+  only which texts have a comment, and its own shared data (Q).
 
 ### 4. `frame-src` on the app
 

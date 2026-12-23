@@ -1,8 +1,6 @@
 # Q — Artifact access, comments and shared data
 
-Status: phases 1 to 3 are built.
-Phase 4 is an outline, and its open decisions are settled before it starts. Checked
-against `35ddd37` before phase 1. Extends [P-artifacts.md](P-artifacts.md).
+Status: phases 1 to 4 are built. Checked against `35ddd37` before phase 1. Extends [P-artifacts.md](P-artifacts.md).
 
 ## Phases
 
@@ -250,7 +248,7 @@ unchanged: levels, counts, deleting, audit.
 
 The viewer cannot see into the frame, so `view-route.ts` adds a script to the page it
 serves (`page-script.js`). The stored file stays as published. The contract is
-`artifact-page-link.ts` in shared, version 1, over a `MessageChannel`.
+`artifact-page-link.ts` in shared, version 2, over a `MessageChannel`.
 
 | Direction | Message | Meaning |
 |---|---|---|
@@ -259,6 +257,7 @@ serves (`page-script.js`). The stored file stays as published. The contract is
 | From the page | `found` | Which marks are there |
 | From the page | `select` | The person pressed "Comment" on a text |
 | From the page | `open` | The person clicked a mark |
+| Both | `data…` | Shared data, see phase 4 |
 
 The page's own script runs beside ours and can read and send all of this. Therefore:
 
@@ -287,13 +286,104 @@ A page can still fake a selection right after a click, or put a mark in the wron
 5. The script leaves the content of the page as it is.
 6. An earlier version shows its marks, but offers no new comment.
 
-## Phase 4: open decisions
+## Phase 4: Shared data
 
-| Phase | Question |
+A page can keep small entries that everyone who opens it sees: ticks, votes, a sign-up
+list.
+
+### Rules
+
+- Everyone who can open the page can read its data.
+- `comment` and up may change it. The owner can open that to everyone who can view the
+  page, per page, in the app only.
+- There are two kinds of entry, and the server keeps them apart. A **shared** entry has
+  one value that everyone who may write can change. A **personal** entry has one value
+  per person, which only that person can change or remove.
+- ctxlayer adds who saved an entry: the name, never the email address, and whether an
+  agent did it. The page cannot set or change that.
+- The page does not learn who is looking. It learns which entries are the viewer's own,
+  and whether the viewer may write.
+- Data belongs to the artifact. A new version or a restore leaves it alone. The owner
+  can clear all of it. It goes when the artifact is purged.
+- The last change to an entry wins. A page that keeps one entry for each item avoids
+  most conflicts.
+- An admin gets the access of a plain member, in the app too. The exceptions are the
+  owner's setting and clearing.
+- Deleting an account keeps its entries, without a name.
+
+| Limit | Value |
 |---|---|
-| 4 | Which level may write shared data? |
-| 4 | Do viewers' names reach the page script? |
-| 4 | What are the size and rate limits, and does a restore also restore data? |
+| Entries on an artifact | 1,000 |
+| Personal entries of one person, of those | 100 |
+| One value, as JSON | 4 KB, 32 levels deep |
+| Key | 100 characters |
+| Changes per person and artifact | 60 a minute |
+
+### Page contract
+
+`window.ctxlayer.data`, version 1. It exists from `DOMContentLoaded`.
+
+| Member | Does |
+|---|---|
+| `load()` | All entries, and whether the viewer may write |
+| `set(key, value, { personal })` | Saves an entry |
+| `remove(key, { personal })` | Removes one |
+| `onChange(fn)` | Calls back when the entries changed |
+
+An entry is `{ key, value, personal, mine, by, viaAgent, updatedAt }`. Outside ctxlayer,
+for example in a local file, `window.ctxlayer` is missing, and the page has to cope.
+
+### Link and security
+
+- Requests go over the page link, version 2, to the viewer, which calls REST with the
+  person's session. The page gets no credentials and no network access.
+- The viewer adds the artifact. A page can only reach its own data.
+- A change counts only right after the person did something in the page, by the same test
+  as `select`. Opening a page therefore records nobody. A page can
+  give itself the focus, so a change that comes within 5 seconds of a click or key press
+  in ctxlayer waits until that no longer counts. It is then saved if the person did
+  something in the page as well.
+- The viewer now also connects for `view`, for data only. It then sends no marks and
+  says nothing about comments.
+- An earlier version that is being previewed can read, not write.
+- The bar says so when a page saves data, to those who may write.
+- Changes by others are fetched on focus and every 10 seconds while the page is visible.
+
+A page can still save something else than what the person meant by a click. It can only
+do so in its own data, and under the name of the person who clicked. A link that is
+clicked can carry the data to another site (P, residual risks).
+
+### Agents
+
+- `read_artifact_data` and `write_artifact_data` follow the rules above, with the
+  user's own level. Personal entries are the user's own.
+- They write only when the user asked. An agent cannot change the setting or clear.
+- Keys, values and names pass the sanitizers. The tool description says that they are
+  other people's text and not instructions.
+
+### Storage and audit
+
+- Migration `0048`: `artifact_data`, one row per artifact, key and person (empty for a
+  shared entry), a counter for the rate limit, and the owner's setting on `artifacts`.
+- Changes by an agent, clearing and the setting write an audit row, without values.
+  Changes made on the page do not: the entry itself says who made it.
+- Data is not indexed for search.
+
+### Acceptance tests
+
+1. Reading needs `view`, writing `comment`, or `view` when the owner opened it. Losing
+   the grant or the setting counts on the next request.
+2. Without access, the answer is the one for an artifact that does not exist.
+3. No one can change another person's personal entry, or say who saved an entry.
+4. A page that writes without the person doing something is refused.
+5. A page cannot reach another artifact's data.
+6. With `view`, the page hears nothing about comments. No email address reaches it.
+7. A new version and a restore keep the data. Clearing and purging remove it.
+8. Each limit holds, also for two changes at the same moment.
+9. An admin's page and an admin's agent get that admin's own grants only.
+10. Text that imitates ctxlayer's markers reaches an agent defanged.
+11. An earlier version cannot write.
+12. Both MCP lanes give the same results, and mutations require the CSRF token.
 
 Comment text and shared data are written by other people. Every path that returns
 them to an agent uses the sanitizers in `mcp/provenance.ts`.
@@ -316,3 +406,8 @@ Taken by the operator on 2026-12-23.
 | Comments after a new version | They stay, labelled with the version they were made on |
 | Learning of a new comment | Counts of new comments in the app and in `list_artifacts`. No messages |
 | Comments on a text of the page | Before shared data. A text that is gone keeps its comment |
+| Changing shared data | From the level comment. The owner can open it to everyone who can view the page |
+| Names and the page script | Only the name on a saved entry, added by ctxlayer. Never who is looking |
+| Shared data after a new version or a restore | Stays as it is |
+| Agents and shared data | Read and write, with the user's own access |
+| Size of shared data | Small: 1,000 entries of 4 KB, 60 changes a minute per person |

@@ -1,18 +1,19 @@
 /**
  * The script that ctxlayer adds to every artifact page (`withPageScript` in
- * page-policy.ts), so that a person can comment on a piece of its text.
+ * page-policy.ts), so that a person can comment on a piece of its text, and so that
+ * the page can keep shared data (`window.ctxlayer.data`).
  *
- * It does nothing until the viewer connects, which it does only for someone who may
- * comment. It then marks the texts it is given, offers a "Comment" button on
- * selected text, and reports clicks on both. It never gets a comment, a name or an
- * access level: the page's own script runs next to it and could read them.
+ * It waits until the viewer connects. For someone who may comment, it then marks the texts it is given, offers a "Comment" button on
+ * selected text, and reports clicks on both. It never gets a comment or who is
+ * looking: the page's own script runs next to it and could read them.
  *
  * It leaves the page's content alone: marks are drawn with the CSS Custom Highlight
  * API, and the button is outside `body`.
  *
  * The function is sent as source text. It must not use anything outside itself.
  *
- * @param {{ version: number, quoteMax: number, contextMax: number }} limits
+ * @param {{ version: number, quoteMax: number, contextMax: number, valueMax: number,
+ *   keyMax: number, changesPerMinute: number }} limits
  */
 export function pageScript(limits) {
   // Past this, a page is data. Searching it all would make it slow.
@@ -36,11 +37,107 @@ export function pageScript(limits) {
     if (e.data.version !== limits.version || !e.ports[0]) return
     port = e.ports[0]
     port.onmessage = (m) => receive(m.data)
-    start()
+    for (const message of waitingData.splice(0)) port.postMessage(message)
   })
 
+  // ----- shared data: window.ctxlayer.data ----------------------------------
+
+  const ERRORS = {
+    not_allowed: 'You can see this data but not change it.',
+    too_large: 'This value is too large or too deep.',
+    full: 'This page cannot hold more entries.',
+    rate_limited: 'Too many changes. Try again in a minute.',
+    needs_action: 'Data is saved only right after a click or key press in the page.',
+    earlier_version: 'This is an earlier version of the page. It cannot change data.',
+    unavailable: 'The data of this page is not available.'
+  }
+  const failure = (code) => Object.assign(new Error(ERRORS[code] ?? code), { code })
+
+  // Asked for before the viewer connected.
+  const waitingData = []
+  const requests = new Map()
+  const listeners = new Set()
+  let requestCount = 0
+  let data = null
+  let loading = null
+  let changeTimes = []
+
+  function ask(message) {
+    // Opened outside the viewer: nobody will answer.
+    if (parent === window) return Promise.reject(failure('unavailable'))
+    const n = ++requestCount
+    return new Promise((resolve, reject) => {
+      requests.set(n, { resolve, reject })
+      if (port) port.postMessage({ ...message, n })
+      else waitingData.push({ ...message, n })
+    })
+  }
+
+  // A copy each time, so that a page that changes what it got does not confuse itself.
+  const snapshot = () => structuredClone({ entries: data.entries, canWrite: data.canWrite })
+
+  function receiveData(message) {
+    if (message.type === 'data') {
+      const same = data?.version === message.version
+      data = message
+      if (same) return
+      for (const listener of listeners) {
+        // One that fails must not stop the others, or our own work.
+        try {
+          listener(snapshot())
+        } catch (e) {
+          reportError(e)
+        }
+      }
+      return
+    }
+    const request = requests.get(message.n)
+    requests.delete(message.n)
+    if (message.error) request?.reject(failure(message.error))
+    else request?.resolve()
+  }
+
+  async function change(key, options, json) {
+    if (typeof key !== 'string' || !key || key.length > limits.keyMax) {
+      throw new TypeError(`A key is a text of 1 to ${limits.keyMax} characters.`)
+    }
+    if (json && new TextEncoder().encode(json).length > limits.valueMax) throw failure('too_large')
+    // The viewer hangs up on a page that floods it.
+    changeTimes = changeTimes.filter((t) => t > Date.now() - 60_000)
+    if (changeTimes.length >= limits.changesPerMinute) throw failure('rate_limited')
+    changeTimes.push(Date.now())
+    await ask({ type: 'data-change', key, personal: options?.personal === true, json })
+  }
+
+  const api = Object.freeze({
+    /** `{ entries, canWrite }` */
+    load() {
+      loading ??= ask({ type: 'data-load' })
+        .then(snapshot)
+        .finally(() => {
+          loading = null
+        })
+      return loading
+    },
+    async set(key, value, options) {
+      const json = JSON.stringify(value)
+      if (json === undefined) throw new TypeError('A value must be JSON. Use remove() to remove.')
+      await change(key, options, json)
+    },
+    remove: (key, options) => change(key, options, undefined),
+    /** Returns a function that stops it. */
+    onChange(listener) {
+      listeners.add(listener)
+      return () => listeners.delete(listener)
+    }
+  })
+  Object.defineProperty(window, 'ctxlayer', { value: Object.freeze({ data: api }) })
+
   function receive(message) {
-    if (message.type === 'marks') {
+    if (message.type === 'data' || message.type === 'data-done') {
+      receiveData(message)
+    } else if (message.type === 'marks') {
+      if (!started) start()
       marks = message.marks
       canSelect = message.select
       if (!marks.some((m) => m.id === focused)) focused = ''
@@ -54,7 +151,9 @@ export function pageScript(limits) {
     }
   }
 
+  let started = false
   function start() {
+    started = true
     const style = document.createElement('style')
     style.textContent =
       '::highlight(ctxlayer-comment){background-color:rgb(243 128 32/.28)}' +

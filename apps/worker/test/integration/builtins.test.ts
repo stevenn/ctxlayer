@@ -89,7 +89,9 @@ describe('built-in catalogue', () => {
       'list_artifacts',
       'get_artifact',
       'list_artifact_comments',
-      'comment_on_artifact'
+      'comment_on_artifact',
+      'read_artifact_data',
+      'write_artifact_data'
     ])
   })
 })

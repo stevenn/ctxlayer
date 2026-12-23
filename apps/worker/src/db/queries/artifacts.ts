@@ -39,6 +39,11 @@ export interface ArtifactRow {
   grant_level: ArtifactGrantLevel | null
   /** People and teams it is shared with by name. */
   grant_count: number
+  /** 1 when everyone who can view it may change its shared data. */
+  data_open: number
+  /** Goes up with every change to its shared data. */
+  data_version: number
+  has_data: number
   /** JSON array of [kind, value] pairs. */
   tags_json: string
 }
@@ -65,6 +70,8 @@ const SELECT_ARTIFACT = `
          p.email AS published_by_email, p.name AS published_by_name,
          ${grantLevelSql('?2')} AS grant_level,
          (SELECT COUNT(*) FROM artifact_grants c WHERE c.artifact_id = a.id) AS grant_count,
+         a.data_open, a.data_version,
+         EXISTS (SELECT 1 FROM artifact_data d WHERE d.artifact_id = a.id) AS has_data,
          (SELECT json_group_array(json_array(t.tag_kind, t.tag_value))
             FROM artifact_tags t WHERE t.artifact_id = a.id) AS tags_json
   FROM artifacts a
@@ -82,6 +89,8 @@ export interface ArtifactHead {
   created_by: string | null
   current_rev_id: string | null
   grant_level: ArtifactGrantLevel | null
+  data_open: number
+  data_version: number
 }
 
 export async function getArtifactHead(
@@ -91,7 +100,7 @@ export async function getArtifactHead(
 ): Promise<ArtifactHead | null> {
   return env.DB.prepare(
     `SELECT a.id, a.title, a.description, a.visibility, a.created_by, a.current_rev_id,
-            ${grantLevelSql('?2')} AS grant_level
+            a.data_open, a.data_version, ${grantLevelSql('?2')} AS grant_level
      FROM artifacts a WHERE (a.id = ?1 OR a.slug = ?1) AND a.deleted_at IS NULL`
   )
     .bind(idOrSlug, userId)

@@ -1,7 +1,7 @@
 /**
  * What an artifact page is allowed to do: the response headers on the artifact
- * host, and what is added to the page itself. The page is untrusted script, so treat every loosening as a security
- * change (docs/plan/P-artifacts.md, "Serving and isolation").
+ * host, and what is added to the page itself. The page is untrusted script, so
+ * treat every loosening as a security change (docs/plan/P-artifacts.md, "Serving and isolation").
  *
  * `connect-src 'none'` and the image/media limits stop the page sending data
  * out. They do not stop it navigating ITSELF to another site; the app's own
@@ -9,6 +9,9 @@
  */
 
 import {
+  ARTIFACT_DATA_CHANGES_PER_MINUTE,
+  ARTIFACT_DATA_MAX_BYTES,
+  ARTIFACT_DATA_MAX_KEY,
   ARTIFACT_SANDBOX,
   PAGE_LINK_VERSION,
   QUOTE_CONTEXT_CHARS,
@@ -83,7 +86,10 @@ export function asDocument(html: Uint8Array): Uint8Array {
 const LIMITS = {
   version: PAGE_LINK_VERSION,
   quoteMax: QUOTE_MAX_CHARS,
-  contextMax: QUOTE_CONTEXT_CHARS
+  contextMax: QUOTE_CONTEXT_CHARS,
+  valueMax: ARTIFACT_DATA_MAX_BYTES,
+  keyMax: ARTIFACT_DATA_MAX_KEY,
+  changesPerMinute: ARTIFACT_DATA_CHANGES_PER_MINUTE
 }
 
 // The bundler wraps functions in its own `__name` helper, which a page lacks.
