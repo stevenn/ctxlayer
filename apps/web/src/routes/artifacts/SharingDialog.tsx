@@ -1,0 +1,232 @@
+import { useState } from 'react'
+import {
+  ActionIcon,
+  Alert,
+  Button,
+  Checkbox,
+  Divider,
+  Group,
+  Modal,
+  Select,
+  Stack,
+  Text
+} from '@mantine/core'
+import type { ArtifactDetail, ArtifactGrant, GivableArtifactLevel } from '@ctxlayer/shared'
+import { PersonSearch } from '../../components/person-search'
+import {
+  fetchArtifactGrants,
+  fetchTeams,
+  patchArtifact,
+  removeArtifactGrant,
+  setArtifactGrant,
+  transferArtifact
+} from '../../lib/api'
+import { personLabel } from '../../lib/person'
+import { useBusyAction } from '../../lib/use-busy'
+import { useLoad } from '../../lib/use-load'
+import { explain } from './helpers'
+
+const LEVELS: { value: GivableArtifactLevel; label: string }[] = [
+  { value: 'view', label: 'Can view' },
+  { value: 'edit', label: 'Can edit' }
+]
+
+/**
+ * Who can open an artifact, and who owns it. For its owner and admins. Every
+ * change applies at once; `onChanged` reloads the page's own details.
+ */
+export function SharingDialog({
+  artifact,
+  onChanged,
+  onClose
+}: {
+  artifact: ArtifactDetail
+  onChanged: () => Promise<unknown>
+  onClose: () => void
+}) {
+  const { id } = artifact
+  const [error, setError] = useState<string | null>(null)
+  const [newOwner, setNewOwner] = useState<{ id: string; email: string } | null>(null)
+  const { busy, run } = useBusyAction({ explain, setError })
+  const { data: grants, reload } = useLoad((s) => fetchArtifactGrants(id, s), [id], {
+    explain,
+    onError: setError
+  })
+  const { data: teams } = useLoad((s) => fetchTeams(s), [], { onError: () => {} })
+
+  const org = artifact.visibility === 'org'
+  const owner = artifact.createdBy
+  const has = (kind: ArtifactGrant['kind']) =>
+    (grants ?? []).filter((g) => g.kind === kind).map((g) => g.id)
+  const freeTeams = (teams ?? []).filter((t) => !has('team').includes(t.id))
+
+  const change = (label: string, action: () => Promise<void>) =>
+    run(async () => {
+      await action()
+      await Promise.all([reload(), onChanged()])
+    }, label)
+
+  const give = (kind: ArtifactGrant['kind'], granteeId: string, level: GivableArtifactLevel) =>
+    change('Share', () => setArtifactGrant(id, kind, granteeId, level))
+
+  // Not `change`: the caller may no longer read the grants afterwards.
+  const transfer = (to: string) =>
+    run(async () => {
+      await transferArtifact(id, to)
+      await onChanged()
+      onClose()
+    }, 'Transfer')
+
+  return (
+    <Modal opened onClose={onClose} title="Share this page" centered size="md">
+      <Stack gap="md">
+        {error && (
+          <Alert color="red" variant="light" radius="sm">
+            {error}
+          </Alert>
+        )}
+
+        <Checkbox
+          label="Everyone in the organization can view"
+          description="They can find it in search. New versions are visible to them immediately."
+          checked={org}
+          disabled={busy}
+          onChange={(e) => {
+            const visibility = e.currentTarget.checked ? 'org' : 'private'
+            void change('Share', () => patchArtifact(id, { visibility }))
+          }}
+        />
+
+        <PersonSearch
+          label="Add a person"
+          actionLabel="Add"
+          disabled={busy || !grants}
+          exclude={[...has('user'), ...(owner ? [owner.id] : [])]}
+          onPick={(u) => void give('user', u.id, 'view')}
+        />
+        {(teams?.length ?? 0) > 0 && (
+          <Select
+            size="sm"
+            label="Add a team"
+            placeholder={freeTeams.length ? 'Pick a team' : 'Every team has been added'}
+            data={freeTeams.map((t) => ({ value: t.id, label: t.displayName }))}
+            value={null}
+            disabled={busy || !grants || freeTeams.length === 0}
+            onChange={(teamId) => teamId && void give('team', teamId, 'view')}
+            searchable
+          />
+        )}
+
+        <Stack gap={0} role="list" aria-label="People and teams with access">
+          <Row name={owner ? personLabel(owner) : 'No owner'} detail={owner?.email}>
+            <Text fz="sm" c="dimmed">
+              Owner
+            </Text>
+          </Row>
+          {grants?.map((g) => {
+            const name = g.name || g.email || g.id
+            return (
+              <Row
+                key={`${g.kind}:${g.id}`}
+                name={name}
+                detail={g.kind === 'team' ? 'Team' : g.email}
+              >
+                <Select
+                  size="xs"
+                  w={110}
+                  aria-label={`Access for ${name}`}
+                  data={LEVELS}
+                  value={g.level}
+                  allowDeselect={false}
+                  disabled={busy}
+                  onChange={(level) =>
+                    level && void give(g.kind, g.id, level as GivableArtifactLevel)
+                  }
+                />
+                <ActionIcon
+                  variant="subtle"
+                  color="red"
+                  disabled={busy}
+                  aria-label={`Remove ${name}`}
+                  onClick={() => void change('Remove', () => removeArtifactGrant(id, g.kind, g.id))}
+                >
+                  ×
+                </ActionIcon>
+              </Row>
+            )
+          })}
+        </Stack>
+        <Text fz="xs" c="dimmed">
+          People who can edit publish and restore versions. Only the owner shares or deletes the
+          page. Workspace admins can always open it.
+        </Text>
+
+        <Divider />
+        {newOwner ? (
+          <Stack gap="xs">
+            <Text fz="sm">
+              Make {newOwner.email} the owner?{' '}
+              {owner ? `${personLabel(owner)} keeps edit access. ` : ''}
+              Only the new owner or an admin can reverse this.
+            </Text>
+            <Group justify="flex-end" gap="xs">
+              <Button size="xs" variant="default" onClick={() => setNewOwner(null)}>
+                Cancel
+              </Button>
+              <Button
+                size="xs"
+                color="red"
+                disabled={busy}
+                onClick={() => void transfer(newOwner.id)}
+              >
+                Transfer
+              </Button>
+            </Group>
+          </Stack>
+        ) : (
+          <PersonSearch
+            label="Transfer ownership"
+            actionLabel="Make owner"
+            disabled={busy}
+            exclude={owner ? [owner.id] : []}
+            onPick={setNewOwner}
+          />
+        )}
+      </Stack>
+    </Modal>
+  )
+}
+
+function Row({
+  name,
+  detail,
+  children
+}: {
+  name: string
+  detail?: string | null
+  children: React.ReactNode
+}) {
+  return (
+    <Group
+      role="listitem"
+      justify="space-between"
+      wrap="nowrap"
+      py={8}
+      style={{ borderBottom: '1px solid var(--border)' }}
+    >
+      <div style={{ minWidth: 0 }}>
+        <Text fz="sm" truncate>
+          {name}
+        </Text>
+        {detail && detail !== name && (
+          <Text fz="xs" c="dimmed" truncate>
+            {detail}
+          </Text>
+        )}
+      </div>
+      <Group gap={4} wrap="nowrap" style={{ flexShrink: 0 }}>
+        {children}
+      </Group>
+    </Group>
+  )
+}

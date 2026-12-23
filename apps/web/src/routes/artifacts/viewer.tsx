@@ -7,7 +7,6 @@ import {
   deleteArtifact,
   fetchArtifact,
   fetchArtifactViewUrl,
-  patchArtifact,
   revertArtifact
 } from '../../lib/api'
 import { signInPath } from '../../lib/return-to'
@@ -17,6 +16,8 @@ import { useLoad } from '../../lib/use-load'
 import { DocPathRedirect } from '../doc-path-redirect'
 import { ArtifactPill } from './ArtifactPill'
 import { explain } from './helpers'
+import { SharingDialog } from './SharingDialog'
+import { isPrivate } from './VisibilityBadge'
 
 /**
  * One artifact at its permanent address (`artifactPath`), filling the window. Mounted outside the app Shell on purpose: the page is the
@@ -40,6 +41,7 @@ function Viewer({ id }: { id: string }) {
   const [error, setError] = useState<string | null>(null)
   // An earlier version being looked at; null = the published one.
   const [previewRev, setPreviewRev] = useState<string | null>(null)
+  const [sharing, setSharing] = useState(false)
   const { busy, run } = useBusyAction({ explain, setError })
   const { data: artifact, reload } = useLoad(
     async (signal) => {
@@ -69,26 +71,7 @@ function Viewer({ id }: { id: string }) {
 
   if (!artifact) return error ? <Unavailable message={error} /> : null
 
-  const shared = artifact.visibility === 'org'
-
-  async function toggleShared() {
-    if (!shared) {
-      const ok = await dialogs.confirm({
-        title: 'Share with the organization?',
-        message:
-          'Everyone who can sign in here will be able to find and open this page. New versions are visible to them immediately.',
-        confirmLabel: 'Share'
-      })
-      if (!ok) return
-    }
-    await run(
-      async () => {
-        await patchArtifact(id, { visibility: shared ? 'private' : 'org' })
-        await reload()
-      },
-      shared ? 'Unshare' : 'Share'
-    )
-  }
+  const onlyTheirs = isPrivate(artifact)
 
   async function restore(revisionId: string) {
     await run(async () => {
@@ -101,9 +84,9 @@ function Viewer({ id }: { id: string }) {
   async function remove() {
     const ok = await dialogs.confirm({
       title: 'Delete this artifact?',
-      message: shared
-        ? 'The link stops working for everyone in the organization.'
-        : 'The link stops working.',
+      message: onlyTheirs
+        ? 'The link stops working.'
+        : 'The link stops working for everyone it is shared with.',
       confirmLabel: 'Delete',
       danger: true
     })
@@ -125,9 +108,12 @@ function Viewer({ id }: { id: string }) {
         busy={busy}
         onPreview={setPreviewRev}
         onRestore={restore}
-        onToggleShared={toggleShared}
+        onShare={() => setSharing(true)}
         onDelete={remove}
       />
+      {sharing && (
+        <SharingDialog artifact={artifact} onChanged={reload} onClose={() => setSharing(false)} />
+      )}
       {error && (
         <Alert
           className="artifact-error"

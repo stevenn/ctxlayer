@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { Client, StreamableHTTPClientTransport } from '@modelcontextprotocol/client'
 import { SkillsClient } from '@modelcontextprotocol/client/ext/skills'
 import type { Env as WorkerEnv, McpProps } from '../../src/env'
+import { SHARED_BUILTINS } from '../../src/mcp/builtins'
 import { mcpLaneRouter, type LaneHandler } from '../../src/mcp/stateless/handler'
 import { HINT_REARM_SECONDS } from '../../src/mcp/stateless/upstream-tools'
 import type { UpstreamClient } from '../../src/upstream/upstream-client'
@@ -260,13 +261,37 @@ describe('discover + tools/list', () => {
     const client = await connect(ALICE, withHost)
     const names = (await client.listTools()).tools.map((t) => t.name)
     expect(names).toEqual(
-      expect.arrayContaining(['publish_artifact', 'share_artifact', 'list_artifacts', 'get_artifact'])
+      expect.arrayContaining([
+        'publish_artifact',
+        'share_artifact',
+        'list_artifacts',
+        'get_artifact'
+      ])
     )
     const res = await client.callTool({
       name: 'publish_artifact',
       arguments: { title: 'Lane test', description: 'Published over MCP', html: '<p>hi' }
     })
-    expect(JSON.parse(textOf(res)[0]!)).toMatchObject({ status: 'published' })
+    const published = JSON.parse(textOf(res)[0]!)
+    expect(published).toMatchObject({ status: 'published' })
+
+    // Sharing by name, over the wire and as the session lane runs it.
+    const args = {
+      artifact: published.id,
+      people: [{ email: 'nobody@example.test', level: 'edit' }]
+    }
+    const shared = await client.callTool({ name: 'share_artifact', arguments: args })
+    const direct = await SHARED_BUILTINS.find((t) => t.name === 'share_artifact')?.run(args, {
+      env: withHost,
+      user: ALICE
+    })
+    expect(shared.isError).toBe(true)
+    expect(shared.content).toEqual(direct?.content)
+    const refused = await client.callTool({
+      name: 'share_artifact',
+      arguments: { ...args, people: [{ email: 'nobody@example.test', level: 'comment' }] }
+    })
+    expect(refused.isError).toBe(true)
     await testEnv.DB.prepare('DELETE FROM artifacts').run()
   })
 
@@ -474,14 +499,15 @@ describe('skills extension', () => {
     expect(got).toMatchObject({ ttlMs: 60_000, cacheScope: 'private' })
   })
 
-  it.each(['skill://sk-private-draft/SKILL.md', 'skill://nope/SKILL.md', 'skill://index.json'])(
-    'answers -32602 for %s, a draft being indistinguishable from a missing skill',
-    async (uri) => {
-      const client = await connect()
-      await expect(new SkillsClient(client).get(uri)).rejects.toMatchObject({ code: -32602 })
-      await expect(client.readResource({ uri })).rejects.toMatchObject({ code: -32602 })
-    }
-  )
+  it.each([
+    'skill://sk-private-draft/SKILL.md',
+    'skill://nope/SKILL.md',
+    'skill://index.json'
+  ])('answers -32602 for %s, a draft being indistinguishable from a missing skill', async (uri) => {
+    const client = await connect()
+    await expect(new SkillsClient(client).get(uri)).rejects.toMatchObject({ code: -32602 })
+    await expect(client.readResource({ uri })).rejects.toMatchObject({ code: -32602 })
+  })
 })
 
 describe('a skills-capable client', () => {
@@ -499,7 +525,8 @@ describe('a skills-capable client', () => {
     ])
   })
 
-  const promptNames = async (client: Client) => (await client.listPrompts()).prompts.map((p) => p.name)
+  const promptNames = async (client: Client) =>
+    (await client.listPrompts()).prompts.map((p) => p.name)
   const callOpen = async (client: Client) =>
     textOf(await client.callTool({ name: 'up-open__alpha', arguments: { q: 'x' } }))
 
