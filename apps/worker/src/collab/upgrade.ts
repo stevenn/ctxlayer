@@ -51,7 +51,7 @@ export async function handleCollabUpgrade(
   const canEdit = await canEditDoc(env, session.userId, docId)
 
   // Forward to the per-doc DO. The DO reads `docId`, `x-ctx-user-id`,
-  // and `x-ctx-can-edit` to attach per-socket metadata.
+  // `x-ctx-session-epoch` and `x-ctx-can-edit` to attach per-socket metadata.
   const id = env.DOC_ROOM_DO.idFromName(docId)
   const stub = env.DOC_ROOM_DO.get(id)
   const fwd = new Request(`https://do/?docId=${encodeURIComponent(docId)}`, {
@@ -59,6 +59,7 @@ export async function handleCollabUpgrade(
     headers: {
       Upgrade: 'websocket',
       'x-ctx-user-id': session.userId,
+      'x-ctx-session-epoch': String(session.epoch),
       'x-ctx-can-edit': canEdit ? '1' : '0'
     }
   })
