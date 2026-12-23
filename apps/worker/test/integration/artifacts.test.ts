@@ -122,7 +122,7 @@ describe('create', () => {
 })
 
 describe('access', () => {
-  it('makes a private artifact look nonexistent to others, but not to an admin', async () => {
+  it('makes a private artifact look nonexistent to others, an admin included', async () => {
     const id = await create()
     const missing = await call('ar-bob', 'GET', '/nope')
     const missingBody = await missing.text()
@@ -134,12 +134,17 @@ describe('access', () => {
       ['DELETE', `/${id}`],
       ['POST', `/${id}/revert`, '{}']
     ] as const) {
-      const res = await call('ar-bob', method, path, body)
-      expect([res.status, await res.text()], `${method} ${path}`).toEqual([404, missingBody])
+      for (const who of ['ar-bob', 'ar-admin'] as const) {
+        const res = await call(who, method, path, body)
+        expect([res.status, await res.text()], `${who} ${method} ${path}`).toEqual([
+          404,
+          missingBody
+        ])
+      }
     }
     expect(await listed('ar-bob')).toEqual([])
     expect(await listed('ar-alice')).toEqual([id])
-    expect(await listed('ar-admin')).toEqual([id])
+    expect(await listed('ar-admin')).toEqual([])
   })
 
   it('lets a reader of a shared artifact open it and nothing else', async () => {
@@ -164,7 +169,7 @@ describe('access', () => {
     const id = await create()
     await patch('ar-alice', id, { visibility: 'org' })
     await patch('ar-alice', id, { visibility: 'org' })
-    await patch('ar-admin', id, { visibility: 'private' })
+    await patch('ar-alice', id, { visibility: 'private' })
     const { results } = await onEnv.DB.prepare(
       `SELECT action, actor_id FROM audit_log WHERE target = ?1 AND action LIKE 'artifact.%share'`
     )
@@ -172,11 +177,12 @@ describe('access', () => {
       .all<{ action: string; actor_id: string }>()
     expect(results).toHaveLength(2)
     expect(results).toContainEqual({ action: 'artifact.share', actor_id: 'ar-alice' })
-    expect(results).toContainEqual({ action: 'artifact.unshare', actor_id: 'ar-admin' })
+    expect(results).toContainEqual({ action: 'artifact.unshare', actor_id: 'ar-alice' })
   })
 
   it("keeps a deleted user's artifact, without an author", async () => {
     const id = await create()
+    await patch('ar-alice', id, { visibility: 'org' })
     await deleteUser(onEnv, 'ar-alice', 'ar-admin')
     expect(await detail('ar-admin', id)).toMatchObject({ createdBy: null })
   })

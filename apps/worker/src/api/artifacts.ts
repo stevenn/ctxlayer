@@ -34,7 +34,6 @@ import { signViewToken } from '../artifacts/view-token'
 import type { CommentCounts } from '../db/queries/artifact-comments'
 import {
   listArtifactGrants,
-  transferArtifact,
   type GrantChange,
   type GranteeKind
 } from '../db/queries/artifact-grants'
@@ -42,14 +41,13 @@ import {
   hasStoredArtifactRevision,
   listArtifactRevisions,
   parseArtifactTags,
-  setCurrentArtifactRevision,
-  softDeleteArtifact
+  setCurrentArtifactRevision
 } from '../db/queries/artifacts'
 import { getTeamById } from '../db/queries/teams'
-import { findById } from '../db/queries/users'
 import { artifactHostUrl } from '../util/artifact-host'
 import { artifactCommentsRoute } from './artifact-comments'
 import { artifactDataRoute } from './artifact-data'
+import { handOver, isActiveUser, removeArtifact } from './artifact-ownership'
 import { inApp, loadArtifact, type ArtifactCtx } from './artifact-request'
 import { notFound, parseJsonBody } from './respond'
 
@@ -65,8 +63,8 @@ artifactsRoute.route('/', artifactCommentsRoute)
 artifactsRoute.route('/', artifactDataRoute)
 
 artifactsRoute.get('/', async (c) => {
-  const { userId, role } = c.get('user')
-  const rows = await listReadableArtifacts(c.env, userId, role)
+  const { userId } = c.get('user')
+  const rows = await listReadableArtifacts(c.env, userId)
   const countsOf = await commentCounts(c.env, userId, rows)
   return c.json(rows.map((row) => toSummary(row, countsOf(row.id))))
 })
@@ -130,29 +128,18 @@ artifactsRoute.delete('/:id/grants/:kind/:granteeId', async (c) => {
   return c.body(null, 204)
 })
 
-// In the app only. No tool does this, because the previous owner cannot undo it.
 artifactsRoute.post('/:id/transfer', async (c) => {
   const row = await loadArtifact(c, 'owner')
   if (row instanceof Response) return row
   const parsed = await parseJsonBody(c, TransferArtifactRequest)
   if (!parsed.ok) return parsed.res
-  const { userId: to } = parsed.data
-  const from = row.created_by
-  if (to === from) return c.json({ error: 'already_owner' }, 400)
-  if (!(await isActiveUser(c.env, to))) return c.json({ error: 'user_not_found' }, 400)
-  const done = await transferArtifact(c.env, row.id, { from, to, actorId: c.get('user').userId })
-  if (!done) return c.json({ error: 'owner_changed' }, 409)
-  await auditFromCtx(c, 'artifact.transfer', row.id, { from, to })
-  return c.body(null, 204)
+  return handOver(c, row, parsed.data.userId)
 })
 
 artifactsRoute.delete('/:id', async (c) => {
   const row = await loadArtifact(c, 'owner')
   if (row instanceof Response) return row
-  await softDeleteArtifact(c.env, row.id)
-  await queueArtifactIndexing(c.env, row.id)
-  await auditFromCtx(c, 'artifact.delete', row.id)
-  return c.body(null, 204)
+  return removeArtifact(c, row.id)
 })
 
 // A readable artifact's signed page URL. `?rev=` opens an earlier version, for
@@ -216,10 +203,6 @@ function granteeFrom(c: ArtifactCtx): { kind: GranteeKind; id: string } | null {
   const kind = c.req.param('kind')
   const id = c.req.param('granteeId')
   return id && (kind === 'user' || kind === 'team') ? { kind, id } : null
-}
-
-async function isActiveUser(env: Env, id: string): Promise<boolean> {
-  return (await findById(env, id))?.status === 'active'
 }
 
 function toSummary(row: ReadableArtifact, comments: CommentCounts | null): ArtifactSummary {

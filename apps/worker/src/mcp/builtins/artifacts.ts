@@ -60,8 +60,8 @@ function audience({ visibility, grants }: Sharing): string {
     return `Everyone signed in to this organization can open it.${more}`
   }
   return named.length
-    ? `Not open to the whole organization. Besides the owner (and workspace admins), it is shared with: ${named.join(', ')}.`
-    : 'Private: only the owner can open it (and workspace admins).'
+    ? `Not open to the whole organization. Besides the owner, it is shared with: ${named.join(', ')}.`
+    : 'Private: only the owner can open it.'
 }
 
 /** `visibility` and `audience` for a result, in the words the caller may see. */
@@ -145,6 +145,10 @@ export const publishArtifact = defineBuiltin({
         'and lists `missing_files` if the page needs files that are not in it, and `unsupported_storage` ' +
         'if it uses storage that does not work here. ' +
         'Then show the user `url` in your reply: in full, on its own line. ' +
+        'If the upload is blocked or cannot reach the host (some clients limit the network), call ' +
+        `publish_artifact again with \`artifact: "${id}"\` and the page as \`html\`, up to ` +
+        `${ARTIFACT_INLINE_BYTES / 1024} KB. If it is larger, tell the user that ` +
+        `${new URL(uploadUrl).host} must be allowed in the network settings of their client. ` +
         `The link works once, for ${UPLOAD_TOKEN_TTL_SECONDS / 60} minutes, up to ` +
         `${ARTIFACT_MAX_BYTES / 1024 / 1024} MB. Never show the upload link.`
     })
@@ -246,7 +250,7 @@ export const listArtifacts = defineBuiltin({
     const userId = user?.userId
     if (!userId) return errText('not_signed_in')
     const words = (query ?? '').toLowerCase().split(/\s+/).filter(Boolean)
-    const matches = (await listReadableArtifacts(env, userId, 'user')).filter((row) => {
+    const matches = (await listReadableArtifacts(env, userId)).filter((row) => {
       if (mine && row.created_by !== userId) return false
       const { tags } = parseArtifactTags(row.tags_json)
       const text = [row.title, row.description, ownerName(row) ?? '', ...tags]
@@ -272,7 +276,7 @@ export const listArtifacts = defineBuiltin({
         url: artifactUrl(env, row.id)
       }
     })
-    const mentions = (await unseenMentions(env, userId, 'user')).map((m) => ({
+    const mentions = (await unseenMentions(env, userId)).map((m) => ({
       title: m.title,
       by: m.author ? mentionLabel(m.author) : 'former member',
       thread: m.threadId,

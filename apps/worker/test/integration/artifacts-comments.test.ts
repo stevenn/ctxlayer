@@ -173,19 +173,19 @@ describe('who can read and write', () => {
     }
   })
 
-  it('follows the table for the author, a commenter, an editor, the owner and an admin', async () => {
+  it('follows the table for the author, a commenter, an editor and the owner', async () => {
     const thread = await post('carl', 'thread')
     const reply = await post('ed', 'reply', thread)
 
     // Changing: the author only.
-    for (const who of ['cleo', 'ed', 'olga', 'admin'] as const) {
+    for (const who of ['cleo', 'ed', 'olga'] as const) {
       expect(await patch(who, thread), who).toBe(403)
     }
     expect(await patch('carl', thread)).toBe(200)
 
     // Resolving: who started it, and from edit.
     expect(await resolve('cleo', thread)).toBe(403)
-    for (const who of ['carl', 'ed', 'olga', 'admin'] as const) {
+    for (const who of ['carl', 'ed', 'olga'] as const) {
       expect(await resolve(who, thread), who).toBe(204)
       expect((await read('olga')).threads[0]?.resolvedBy?.id).toBe(uid(who))
       expect(await resolve(who, thread, false), who).toBe(204)
@@ -193,15 +193,13 @@ describe('who can read and write', () => {
     // A reply is not a thread, not even for its author.
     expect(await resolve('ed', reply)).toBe(403)
 
-    // Deleting: the author, the owner, an admin.
+    // Deleting: the author, the owner.
     expect(await remove('cleo', thread)).toBe(403)
     expect(await remove('ed', thread)).toBe(403)
     expect(await remove('carl', reply)).toBe(403)
     expect(await remove('ed', reply)).toBe(204)
     expect(await remove('carl', thread)).toBe(204)
-    for (const who of ['olga', 'admin'] as const) {
-      expect(await remove(who, await post('carl', 'again')), who).toBe(204)
-    }
+    expect(await remove('olga', await post('carl', 'again'))).toBe(204)
     expect((await read('olga')).threads).toEqual([])
   })
 
@@ -216,15 +214,14 @@ describe('who can read and write', () => {
     expect(await flags('cleo')).toEqual([false, false, false])
     expect(await flags('ed')).toEqual([false, false, true])
     expect(await flags('olga')).toEqual([false, true, true])
-    expect(await flags('admin')).toEqual([false, true, true])
   })
 
-  it("gives an admin's agent only that person's own grants", async () => {
+  it("gives an admin and their agent only that person's own grants", async () => {
     await post('carl', 'secret')
     const args = { artifact: id, text: 'x' }
     expect((await tool('list_artifact_comments', 'admin', args)).text).toContain('not found')
     expect((await tool('comment_on_artifact', 'admin', args)).text).toContain('not found')
-    expect((await rest('admin', 'GET', `/${id}/comments`)).status).toBe(200)
+    expect((await rest('admin', 'GET', `/${id}/comments`)).status).toBe(404)
   })
 
   it('ends with the grant, also for what someone wrote themself', async () => {
@@ -414,9 +411,8 @@ describe('new comments', () => {
     expect((await counts('olga'))?.new).toBe(0)
   })
 
-  it('gives an admin counts only where they could comment as a member', async () => {
+  it('gives an admin counts only once they may comment', async () => {
     await post('carl', 'a')
-    expect(await counts('admin')).toBeNull()
     await rest('olga', 'PUT', `/${id}/grants/user/${uid('admin')}`, { level: 'comment' })
     expect(await counts('admin')).toEqual({ open: 1, new: 1 })
   })

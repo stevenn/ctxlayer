@@ -57,10 +57,10 @@ export const ArtifactSummary = z.object({
   createdBy: UserSummary.nullish(),
   // The CALLER's level.
   level: ArtifactLevel,
-  // People and teams it is shared with by name. For its owner and admins only.
+  // People and teams it is shared with by name. For its owner only.
   grantCount: z.number().nullish(),
   // Open threads, and comments that are new to the caller. Null when they may not
-  // read comments, and for an admin on a page that is not shared with them.
+  // read comments.
   comments: z.object({ open: z.number(), new: z.number() }).nullish(),
   // Same as level 'owner'. For app bundles loaded before `level` existed.
   canWrite: z.boolean()
@@ -73,7 +73,7 @@ export const ArtifactDetail = ArtifactSummary.extend({
   publishedBy: UserSummary.nullish(),
   byteSize: z.number(),
   // Its shared data: whether everyone who can view may change it, and whether there
-  // is any. For its owner and admins only.
+  // is any. For its owner only.
   data: z.object({ open: z.boolean(), any: z.boolean() }).nullish()
 })
 export type ArtifactDetail = z.infer<typeof ArtifactDetail>
@@ -83,7 +83,7 @@ export type ArtifactDetail = z.infer<typeof ArtifactDetail>
 export const UpdateArtifactRequest = z.object({ visibility: ArtifactVisibility })
 export type UpdateArtifactRequest = z.infer<typeof UpdateArtifactRequest>
 
-/** Who an artifact is shared with by name. For its owner and admins only. */
+/** Who an artifact is shared with by name. For its owner only. */
 export const ArtifactGrant = z.object({
   kind: z.enum(['user', 'team']),
   id: z.string(),
@@ -99,6 +99,16 @@ export type SetArtifactGrantRequest = z.infer<typeof SetArtifactGrantRequest>
 
 export const TransferArtifactRequest = z.object({ userId: z.string().min(1) })
 export type TransferArtifactRequest = z.infer<typeof TransferArtifactRequest>
+
+/** GET /api/admin/artifacts: any page, by what an admin needs to place or delete it. */
+export const AdminArtifact = z.object({
+  id: z.string(),
+  title: z.string(),
+  updatedAt: z.number(),
+  // Null once their account is deleted.
+  owner: UserSummary.nullable()
+})
+export type AdminArtifact = z.infer<typeof AdminArtifact>
 
 export const ArtifactRevisionSummary = z.object({
   id: z.string(),

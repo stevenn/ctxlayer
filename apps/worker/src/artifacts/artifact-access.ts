@@ -3,13 +3,14 @@
  * of truth, for the REST routes, the MCP tools, the upload link and the lists
  * (docs/plan/Q-artifact-comments-and-data.md).
  *
- *   owner    share, transfer, delete      its owner; an admin, in the app
+ *   owner    share, transfer, delete      its owner
  *   edit     publish and restore versions by grant
  *   comment  read and write comments      by grant
  *   view     open the current version     by grant, or visibility 'org'
  *
- * Agents and upload links always pass the role 'user', so an admin's agent has
- * the rights of a plain member: see mcp/builtins/artifacts.ts.
+ * An admin is a plain member here, so a private page is private to them too. What
+ * they can do with any page, unseen, is hand it over or delete it: see
+ * api/admin-artifacts.ts.
  *
  * Team and product tags organise; they give no access. A caller without a level
  * must get the same answer as for an artifact that does not exist.
@@ -26,12 +27,8 @@ export type AccessFields = Pick<ArtifactRow, 'created_by' | 'visibility'> & {
 }
 
 /** The caller's level, or null when they may not know the artifact exists. */
-export function artifactLevel(
-  row: AccessFields,
-  userId: string,
-  role: string
-): ArtifactLevel | null {
-  if (role === 'admin' || row.created_by === userId) return 'owner'
+export function artifactLevel(row: AccessFields, userId: string): ArtifactLevel | null {
+  if (row.created_by === userId) return 'owner'
   // A grant is never below 'view', so the organization adds nothing to one.
   return row.grant_level ?? (row.visibility === 'org' ? 'view' : null)
 }

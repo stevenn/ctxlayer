@@ -168,7 +168,7 @@ describe('who can read and change', () => {
     expect((await rest('carl', 'GET', `/${id}/data`)).status).toBe(404)
   })
 
-  it("gives an admin's page and agent only their own grants, but the owner's controls", async () => {
+  it("gives an admin's page and agent only their own grants", async () => {
     await set('carl', 'a', 1)
     expect((await rest('admin', 'GET', `/${id}/data`)).status).toBe(404)
     expect(await set('admin', 'a', 2)).toBe(404)
@@ -176,9 +176,8 @@ describe('who can read and change', () => {
     await rest('olga', 'PUT', `/${id}/grants/user/${uid('admin')}`, { level: 'view' })
     expect((await load('admin')).canWrite).toBe(false)
     expect(await set('admin', 'a', 2)).toBe(403)
-    expect(await open('admin')).toBe(204)
-    expect((await rest('admin', 'DELETE', `/${id}/data`)).status).toBe(204)
-    expect(await values('carl')).toEqual([])
+    expect(await open('admin')).toBe(403)
+    expect((await rest('admin', 'DELETE', `/${id}/data`)).status).toBe(403)
   })
 
   it('needs the CSRF token to change anything', async () => {

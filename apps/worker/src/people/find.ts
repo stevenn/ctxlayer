@@ -4,6 +4,7 @@
  * people search in the app and by `share_artifact`.
  */
 
+import { searchPeople, wordsOf } from '@ctxlayer/shared'
 import { audit } from '../audit/log'
 import { addAccessAccount, findByEmail, listUserRefs } from '../db/queries/users'
 import type { Env } from '../env'
@@ -25,33 +26,6 @@ export async function listPeople(env: Env): Promise<Person[]> {
     ...accounts,
     ...directory.filter((d) => !known.has(d.email)).map((d) => ({ id: null, ...d }))
   ]
-}
-
-/** Without case and accents, so "jose" finds "José". */
-const fold = (s: string) => s.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase()
-const wordsOf = (s: string) =>
-  fold(s)
-    .split(/[^\p{L}\p{N}]+/u)
-    .filter(Boolean)
-
-/**
- * People for whom every word typed starts a word of their name, or of their
- * address before the `@`: the domain is the same for nearly everyone. Text with
- * an `@` is the start of an address.
- */
-export function searchPeople(people: Person[], query: string, limit: number): Person[] {
-  const address = query.includes('@') ? query.trim().toLowerCase() : null
-  const typed = wordsOf(query)
-  if (typed.length === 0) return []
-  const label = (p: Person) => p.name ?? p.email
-  return people
-    .filter((p) => {
-      if (address !== null) return p.email.toLowerCase().startsWith(address)
-      const words = wordsOf(`${p.name ?? ''} ${p.email.split('@')[0]}`)
-      return typed.every((t) => words.some((w) => w.startsWith(t)))
-    })
-    .sort((a, b) => label(a).localeCompare(label(b)) || a.email.localeCompare(b.email))
-    .slice(0, limit)
 }
 
 /** Exactly this email address, else everyone with exactly this full name. */

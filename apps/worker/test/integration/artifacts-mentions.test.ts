@@ -132,22 +132,50 @@ describe('mentions', () => {
     expect(await unseen('carl')).toEqual([])
   })
 
-  it('give no access: the author is told, and the person is once they may read', async () => {
-    const text = '@vic Test and @nora and @admin Test'
-    const mentions = [uid('vic'), uid('nora'), uid('admin')]
-    const { cannotRead } = await post('carl', { text, mentions })
-    expect(cannotRead.map((p) => p.id).sort()).toEqual([uid('nora'), uid('vic')])
-    expect(await unseen('vic')).toEqual([])
-    expect(await unseen('nora')).toEqual([])
-    expect((await rest('nora', 'GET', `/${id}`)).status).toBe(404)
-    // An admin can open every page in the app, but their agent cannot.
-    expect(await unseen('admin')).toHaveLength(1)
-    expect((await tool('list_artifacts', 'admin', {})).data.user_is_mentioned).toBeUndefined()
+  it('give comment access to whoever has less, whoever wrote the comment', async () => {
+    const text = '@vic Test and @nora and @admin Test and @olga Test'
+    const mentions = [uid('vic'), uid('nora'), uid('admin'), uid('olga')]
+    const saved = await post('carl', { text, mentions })
+    expect(saved.added.map((p) => p.id).sort()).toEqual([uid('admin'), uid('nora'), uid('vic')])
+    expect(saved.cannotRead).toEqual([])
+    for (const who of ['vic', 'nora', 'admin'] as const) {
+      expect(await unseen(who), who).toHaveLength(1)
+      const page = (await (await rest(who, 'GET', `/${id}`)).json()) as { level: string }
+      expect(page.level, who).toBe('comment')
+    }
+    const { results } = await on.DB.prepare(
+      `SELECT actor_id, json_extract(meta, '$.level') AS level FROM audit_log
+       WHERE target = ?1 AND action = 'artifact.grant' AND actor_id = ?2`
+    )
+      .bind(id, uid('carl'))
+      .all()
+    expect(results).toHaveLength(3)
+  })
 
-    await grant('nora', 'comment')
-    expect(await unseen('nora')).toHaveLength(1)
+  it('leave a higher level alone, and give nothing to a name that is not in the text', async () => {
+    await grant('vic', 'edit')
+    const saved = await post('olga', { text: '@vic Test', mentions: [uid('vic'), uid('nora')] })
+    expect(saved.added).toEqual([])
+    expect((await rest('vic', 'GET', `/${id}/versions`)).status).toBe(200)
+    expect((await rest('nora', 'GET', `/${id}`)).status).toBe(404)
+  })
+
+  it('do not give back access that the owner took away, until they are mentioned anew', async () => {
+    const { id: comment } = await post('carl', { text: '@nora', mentions: [uid('nora')] })
     await rest('olga', 'DELETE', `/${id}/grants/user/${uid('nora')}`)
     expect(await unseen('nora')).toEqual([])
+    const again = await edit('carl', comment, '@nora, please', [uid('nora')])
+    expect([again.added, again.cannotRead.map((p) => p.id)]).toEqual([[], [uid('nora')]])
+    expect((await rest('nora', 'GET', `/${id}`)).status).toBe(404)
+    expect((await post('carl', { text: '@nora', mentions: [uid('nora')] })).added).toHaveLength(1)
+  })
+
+  it('give nothing to an account that is not active, and say so', async () => {
+    await on.DB.prepare(`UPDATE users SET status = 'suspended' WHERE id = ?1`)
+      .bind(uid('nora'))
+      .run()
+    const saved = await post('olga', { text: '@nora', mentions: [uid('nora')] })
+    expect([saved.added, saved.cannotRead.map((p) => p.id)]).toEqual([[], [uid('nora')]])
   })
 
   it('follow an edit: a new one is new, one that stays stays seen, others go', async () => {
@@ -164,7 +192,7 @@ describe('mentions', () => {
     // Not a new comment, and still found and seen.
     await see('carl')
     expect(await unseen('carl')).toEqual([])
-    expect((await edit('olga', comment, '@vic Test', [uid('vic')])).cannotRead).toHaveLength(1)
+    expect((await edit('olga', comment, '@vic Test', [uid('vic')])).added).toHaveLength(1)
   })
 
   it('keep the name that is in the text when the person is renamed', async () => {
@@ -211,7 +239,8 @@ describe('mentions by an agent', () => {
   it('name people as the text does', async () => {
     const res = await comment('olga', '@carl Test and @vic Test', 'Carl test', 'vic@mn.test')
     expect(res.error).toBe(false)
-    expect(res.data.mentioned_without_access).toEqual(['vic Test'])
+    expect(res.data.given_comment_access).toEqual(['vic Test'])
+    expect(res.data.mentioned_without_access).toBeUndefined()
     const listed = (await tool('list_artifacts', 'carl', {})).data.user_is_mentioned
     expect(listed).toMatchObject([{ title: 'Report', by: 'olga Test' }])
     const { threads } = (await tool('list_artifact_comments', 'carl', { artifact: id })).data

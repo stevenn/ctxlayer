@@ -1,4 +1,5 @@
 import {
+  AdminArtifact,
   ArtifactDetail,
   ArtifactGrant,
   ArtifactRevisionSummary,
@@ -13,6 +14,7 @@ import { z } from 'zod'
 import { request } from './core'
 
 const ArtifactList = z.array(ArtifactSummary)
+const AdminList = z.array(AdminArtifact)
 const GrantList = z.array(ArtifactGrant)
 const RevisionList = z.array(ArtifactRevisionSummary)
 const RevisionResult = z.object({ revisionId: z.string() })
@@ -95,4 +97,25 @@ export function revertArtifact(id: string, revisionId: string): Promise<{ revisi
     method: 'POST',
     body: JSON.stringify({ revisionId })
   })
+}
+
+// ----- admin: any page, by title and owner ----------------------------------
+
+const adminPath = (id: string, rest = '') =>
+  `/api/admin/artifacts/${encodeURIComponent(id)}${rest}`
+
+export function adminFetchArtifacts(signal?: AbortSignal): Promise<AdminArtifact[]> {
+  return request('/api/admin/artifacts', (b) => AdminList.parse(b), { signal })
+}
+
+/** The previous owner keeps edit access. */
+export function adminTransferArtifact(id: string, userId: string): Promise<void> {
+  return request(adminPath(id, '/transfer'), () => undefined, {
+    method: 'POST',
+    body: JSON.stringify(TransferArtifactRequest.parse({ userId }))
+  })
+}
+
+export function adminDeleteArtifact(id: string): Promise<void> {
+  return request(adminPath(id), () => undefined, { method: 'DELETE' })
 }

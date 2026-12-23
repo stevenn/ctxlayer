@@ -61,14 +61,14 @@ export interface ArtifactRevisionRow {
 const nowSeconds = () => Math.floor(Date.now() / 1000)
 
 // The inner join on the current revision is what hides an artifact whose
-// first upload never completed. ?2 is the user it is read for.
+// first upload never completed. ?1 is the user it is read for.
 const SELECT_ARTIFACT = `
   SELECT a.id, a.slug, a.title, a.description, a.visibility, a.current_rev_id,
          a.created_by, a.created_at, a.updated_at,
          u.email AS created_by_email, u.name AS created_by_name,
          r.byte_size, r.author_id AS published_by,
          p.email AS published_by_email, p.name AS published_by_name,
-         ${grantLevelSql('?2')} AS grant_level,
+         ${grantLevelSql('?1')} AS grant_level,
          (SELECT COUNT(*) FROM artifact_grants c WHERE c.artifact_id = a.id) AS grant_count,
          a.data_open, a.data_version,
          EXISTS (SELECT 1 FROM artifact_data d WHERE d.artifact_id = a.id) AS has_data,
@@ -113,25 +113,44 @@ export async function getArtifactById(
   id: string,
   userId: string | null = null
 ): Promise<ArtifactRow | null> {
-  return env.DB.prepare(`${SELECT_ARTIFACT} AND a.id = ?1`).bind(id, userId).first<ArtifactRow>()
+  return env.DB.prepare(`${SELECT_ARTIFACT} AND a.id = ?2`).bind(userId, id).first<ArtifactRow>()
 }
 
 /**
  * What the caller may be able to read, newest first. Narrows the rows only:
  * artifacts/artifact-lookup.ts decides on each.
  */
-export async function listArtifactCandidates(
-  env: Env,
-  userId: string,
-  role: string
-): Promise<ArtifactRow[]> {
+export async function listArtifactCandidates(env: Env, userId: string): Promise<ArtifactRow[]> {
   const res = await env.DB.prepare(
-    `${SELECT_ARTIFACT} AND (?1 = 'admin' OR a.visibility = 'org' OR a.created_by = ?2
-                             OR ${grantLevelSql('?2')} IS NOT NULL)
+    `${SELECT_ARTIFACT} AND (a.visibility = 'org' OR a.created_by = ?1
+                             OR ${grantLevelSql('?1')} IS NOT NULL)
      ORDER BY a.updated_at DESC, a.id`
   )
-    .bind(role, userId)
+    .bind(userId)
     .all<ArtifactRow>()
+  return res.results ?? []
+}
+
+export interface ArtifactOwnerRow {
+  id: string
+  title: string
+  updated_at: number
+  created_by: string | null
+  created_by_email: string | null
+  created_by_name: string | null
+}
+
+/** Every artifact with its owner, for admins. Nothing else about it. */
+export async function listArtifactOwners(env: Env): Promise<ArtifactOwnerRow[]> {
+  const res = await env.DB.prepare(
+    `SELECT a.id, a.title, a.updated_at, a.created_by,
+            u.email AS created_by_email, u.name AS created_by_name
+     FROM artifacts a
+     JOIN artifact_revisions r ON r.id = a.current_rev_id
+     LEFT JOIN users u ON u.id = a.created_by
+     WHERE a.deleted_at IS NULL
+     ORDER BY a.updated_at DESC, a.id`
+  ).all<ArtifactOwnerRow>()
   return res.results ?? []
 }
 

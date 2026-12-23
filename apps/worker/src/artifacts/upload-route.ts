@@ -37,8 +37,7 @@ artifactUploadRoute.put('/upload/:token', async (c) => {
     getArtifactHead(c.env, ref.artifactId, ref.userId)
   ])
   if (user?.status !== 'active') return fail(403, 'forbidden', 'This account is not active.')
-  // As a plain member, also for an admin: an agent holds this link.
-  if (!artifact || !atLeast(artifactLevel(artifact, ref.userId, 'user'), 'edit')) {
+  if (!artifact || !atLeast(artifactLevel(artifact, ref.userId), 'edit')) {
     return fail(404, 'not_found', 'This artifact no longer exists.')
   }
 

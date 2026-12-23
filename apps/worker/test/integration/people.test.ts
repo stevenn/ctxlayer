@@ -105,6 +105,13 @@ describe('people search', () => {
     expect(await emails('..')).toEqual([])
   })
 
+  it('gives everyone when nothing is asked, for the app to search in', async () => {
+    const all = (await (await call('GET', '')).json()) as UserSearchResult
+    expect(all).toHaveLength(6)
+    expect(all).toContainEqual({ id: null, email: 'jose@pp.test', name: 'José Maes' })
+    expect(await emails('')).toEqual([])
+  })
+
   it('asks Access once for several searches, with the token only in the header', async () => {
     await search('ann')
     await search('jose')

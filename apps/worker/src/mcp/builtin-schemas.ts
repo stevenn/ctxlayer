@@ -133,7 +133,7 @@ export const BUILTIN_INPUT_SHAPES = {
       .string()
       .optional()
       .describe(
-        'The complete page, up to 256 KB. ONLY when you have no shell. With a shell, omit it: you get an upload command that sends the file as it is.'
+        'The complete page, up to 256 KB. ONLY when you have no shell, or when the upload was blocked. Otherwise omit it: you get an upload command that sends the file as it is.'
       )
   },
   share_artifact: {
@@ -182,7 +182,7 @@ export const BUILTIN_INPUT_SHAPES = {
       .max(ARTIFACT_MENTIONS_MAX)
       .optional()
       .describe(
-        'Colleagues to mention, by full name or email address. Only people the user asked to mention. The text must have "@" and the full name of each, e.g. "@Ann Peeters".'
+        'Colleagues to mention, by full name or email address. Only people the user asked to mention: someone who cannot open the page yet gets comment access to it. The text must have "@" and the full name of each, e.g. "@Ann Peeters".'
       ),
     thread: z
       .string()

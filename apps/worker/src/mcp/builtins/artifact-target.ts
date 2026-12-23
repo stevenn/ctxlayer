@@ -1,10 +1,9 @@
 /**
  * The artifact a tool call is about, and whether the caller's level allows it.
  *
- * An agent acts with the caller's own rights as a plain member, never as an
- * admin: only what they own or what is shared with them counts. Instructions
- * injected into an admin's agent therefore cannot open or expose somebody else's
- * private page. Admins do that in the app.
+ * Only what the caller owns or what is shared with them counts, also for an admin.
+ * Instructions injected into an admin's agent therefore cannot open or expose
+ * somebody else's private page. Nor can an agent use the admin list.
  */
 
 import { artifactIdFrom, type ArtifactLevel } from '@ctxlayer/shared'
@@ -30,7 +29,7 @@ export async function findArtifact(
   needed: ArtifactLevel
 ): Promise<{ row: ArtifactHead; level: ArtifactLevel } | { error: string }> {
   const row = await getArtifactHead(env, artifactIdFrom(ref), userId)
-  const level = row && artifactLevel(row, userId, 'user')
+  const level = row && artifactLevel(row, userId)
   if (!row || !level) return { error: `artifact not found: ${ref}` }
   return atLeast(level, needed) ? { row, level } : { error: TOO_LOW[needed] ?? 'Not allowed.' }
 }

@@ -70,6 +70,8 @@ const CASES: GateCase[] = [
   { method: 'DELETE', path: '/api/admin/teams/t1' },
   { method: 'POST', path: '/api/admin/teams/t1/members' },
   { method: 'DELETE', path: '/api/admin/teams/t1/members/u1' },
+  { method: 'POST', path: '/api/admin/artifacts/a1/transfer' },
+  { method: 'DELETE', path: '/api/admin/artifacts/a1' },
   // --- admin: products + team-products
   { method: 'POST', path: '/api/admin/products' },
   { method: 'PATCH', path: '/api/admin/products/p1' },

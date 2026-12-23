@@ -85,7 +85,9 @@ export type UpdateArtifactCommentRequest = z.infer<typeof UpdateArtifactCommentR
 
 /** The answer to posting or changing a comment. */
 export const SavedArtifactComment = z.object({
-  // Mentioned, but without access to the comments.
+  // Mentioned, and given comment access because of that.
+  added: z.array(UserSummary),
+  // Mentioned, but without access: their account is not active, or it was taken away.
   cannotRead: z.array(UserSummary)
 })
 export type SavedArtifactComment = z.infer<typeof SavedArtifactComment>

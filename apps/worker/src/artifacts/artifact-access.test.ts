@@ -9,27 +9,25 @@ const row = (over: Partial<AccessFields> = {}): AccessFields => ({
 })
 
 describe('artifactLevel', () => {
-  it('is the highest of ownership, role, grant and organization', () => {
-    const cases: [Partial<AccessFields>, string, string, string | null][] = [
-      [{}, 'someone', 'user', null],
-      [{ visibility: 'org' }, 'someone', 'user', 'view'],
-      [{ grant_level: 'view' }, 'someone', 'user', 'view'],
-      [{ grant_level: 'comment', visibility: 'org' }, 'someone', 'user', 'comment'],
-      [{ grant_level: 'edit', visibility: 'org' }, 'someone', 'user', 'edit'],
-      [{}, 'owner', 'user', 'owner'],
-      [{ grant_level: 'view' }, 'owner', 'user', 'owner'],
-      [{}, 'someone', 'admin', 'owner'],
-      [{ grant_level: 'view' }, 'someone', 'admin', 'owner']
+  it('is the highest of ownership, grant and organization', () => {
+    const cases: [Partial<AccessFields>, string, string | null][] = [
+      [{}, 'someone', null],
+      [{ visibility: 'org' }, 'someone', 'view'],
+      [{ grant_level: 'view' }, 'someone', 'view'],
+      [{ grant_level: 'comment', visibility: 'org' }, 'someone', 'comment'],
+      [{ grant_level: 'edit', visibility: 'org' }, 'someone', 'edit'],
+      [{}, 'owner', 'owner'],
+      [{ grant_level: 'view' }, 'owner', 'owner']
     ]
-    for (const [fields, user, role, level] of cases) {
-      expect(artifactLevel(row(fields), user, role), JSON.stringify([fields, user, role])).toBe(
+    for (const [fields, user, level] of cases) {
+      expect(artifactLevel(row(fields), user), JSON.stringify([fields, user])).toBe(
         level
       )
     }
   })
 
   it('gives nobody ownership of an artifact without an owner', () => {
-    expect(artifactLevel(row({ created_by: null }), 'someone', 'user')).toBeNull()
+    expect(artifactLevel(row({ created_by: null }), 'someone')).toBeNull()
   })
 })
 

@@ -36,8 +36,7 @@ export const artifactCommentsRoute = new Hono<{ Bindings: Env; Variables: Authed
 
 // Before the routes with an id. Ids are random, so none is 'mentions'.
 artifactCommentsRoute.get('/mentions', async (c) => {
-  const { userId, role } = c.get('user')
-  return c.json(await unseenMentions(c.env, userId, role))
+  return c.json(await unseenMentions(c.env, c.get('user').userId))
 })
 
 artifactCommentsRoute.get('/:id/comments', async (c) => {
@@ -76,9 +75,9 @@ artifactCommentsRoute.patch('/:id/comments/:commentId', async (c) => {
   const parsed = await parseJsonBody(c, UpdateArtifactCommentRequest)
   if (!parsed.ok) return parsed.res
   const { artifactId, comment } = found
-  const by = { id: comment.id, artifactId, authorId: c.get('user').userId }
-  const cannotRead = await changeComment(c.env, by, parsed.data)
-  return c.json({ cannotRead } satisfies SavedArtifactComment)
+  const target = { id: comment.id, artifactId }
+  const saved: SavedArtifactComment = await changeComment(c.env, target, parsed.data, inApp(c))
+  return c.json(saved)
 })
 
 artifactCommentsRoute.delete('/:id/comments/:commentId', async (c) => {

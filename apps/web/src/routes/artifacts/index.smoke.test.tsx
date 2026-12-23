@@ -20,9 +20,9 @@ const { items } = vi.hoisted(() => {
     createdAt: 0,
     updatedAt: 0,
     createdBy: { id: author, email: `${author}@example.com`, name: author },
-    level: 'owner',
-    grantCount,
-    canWrite: true
+    level: author === 'u1' ? 'owner' : 'view',
+    grantCount: author === 'u1' ? grantCount : null,
+    canWrite: author === 'u1'
   })
   return {
     items: [
@@ -52,7 +52,7 @@ vi.mock('../../lib/api', () => ({
 
 import { ArtifactsHome } from './index'
 
-it('"My private" leaves only the caller\'s own private pages, for an admin too', async () => {
+it('"My private" leaves only the caller\'s own private pages', async () => {
   render(
     <MantineProvider>
       <MemoryRouter>

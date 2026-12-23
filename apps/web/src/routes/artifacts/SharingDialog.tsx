@@ -37,7 +37,7 @@ const LEVELS: { value: ArtifactGrantLevel; label: string }[] = [
 ]
 
 /**
- * Who can open an artifact, and who owns it. For its owner and admins. Every
+ * Who can open an artifact, and who owns it. For its owner. Every
  * change applies at once; `onChanged` reloads the page's own details.
  */
 export function SharingDialog({
@@ -168,7 +168,8 @@ export function SharingDialog({
         </Stack>
         <Text fz="xs" c="dimmed">
           People who can comment see all comments. People who can edit also publish and restore
-          versions. Only the owner shares or deletes the page. Workspace admins can always open it.
+          versions. Someone who is mentioned in a comment can comment from then on. Only you can
+          remove people, share with teams or delete the page.
         </Text>
 
         {(usesData || artifact.data?.any || artifact.data?.open) && (

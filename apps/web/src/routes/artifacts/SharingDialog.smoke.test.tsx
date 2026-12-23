@@ -11,12 +11,13 @@ const api = vi.hoisted(() => ({
   fetchTeams: vi.fn(),
   patchArtifact: vi.fn(),
   removeArtifactGrant: vi.fn(),
-  searchUsers: vi.fn(),
+  fetchPeople: vi.fn(),
   setArtifactGrant: vi.fn(),
   transferArtifact: vi.fn()
 }))
 vi.mock('../../lib/api', () => api)
 
+import { resetPeople } from '../../lib/use-people-search'
 import { SharingDialog } from './SharingDialog'
 
 const artifact = {
@@ -41,7 +42,7 @@ beforeEach(() => {
     { kind: 'user', id: 'u2', name: 'Ben', email: 'ben@example.com', level: 'view' }
   ])
   api.fetchTeams.mockResolvedValue([])
-  api.searchUsers.mockResolvedValue([
+  api.fetchPeople.mockResolvedValue([
     { id: 'u1', email: 'ann@example.com' },
     { id: 'u2', email: 'ben@example.com' },
     { id: 'u3', email: 'cas@example.com' },
@@ -50,15 +51,22 @@ beforeEach(() => {
   api.accountIdOf.mockImplementation(async (p: { id: string | null }) => p.id ?? 'new')
   for (const f of ['patchArtifact', 'removeArtifactGrant', 'setArtifactGrant', 'transferArtifact'])
     api[f as 'patchArtifact'].mockResolvedValue(undefined)
+  resetPeople()
   show(artifact)
 })
 
 it('adds a person to view, offering only people without access', async () => {
   await screen.findByText('Ben')
-  fireEvent.change(screen.getByLabelText('Add a person'), { target: { value: 'example' } })
-  fireEvent.click(await screen.findByLabelText('Add cas@example.com'))
-  expect(screen.queryByLabelText('Add ann@example.com')).toBeNull()
-  expect(screen.queryByLabelText('Add ben@example.com')).toBeNull()
+  const search = (value: string) =>
+    fireEvent.change(screen.getByLabelText('Add a person'), { target: { value } })
+  search('c')
+  await screen.findByLabelText('Add cas@example.com')
+  for (const other of ['ann', 'ben']) {
+    search(other)
+    expect(screen.queryByLabelText(`Add ${other}@example.com`)).toBeNull()
+  }
+  search('c')
+  fireEvent.click(screen.getByLabelText('Add cas@example.com'))
   await waitFor(() => expect(onChanged).toHaveBeenCalled())
   expect(api.setArtifactGrant).toHaveBeenCalledWith('a1', 'user', 'u3', 'view')
 })
@@ -86,7 +94,7 @@ it('removes a person', async () => {
 })
 
 it('transfers only after a confirmation, then closes', async () => {
-  fireEvent.change(screen.getByLabelText('Transfer ownership'), { target: { value: 'example' } })
+  fireEvent.change(screen.getByLabelText('Transfer ownership'), { target: { value: 'ben' } })
   fireEvent.click(await screen.findByLabelText('Make owner ben@example.com'))
   expect(api.transferArtifact).not.toHaveBeenCalled()
   await screen.findByText(/Ann keeps edit access/)
