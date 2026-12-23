@@ -25,10 +25,12 @@ import { CloseIcon } from './icons'
 /**
  * The comments on an artifact, in a card over the page. It is outside the page's
  * frame, so the page can neither read them nor draw over them. Opening it marks
- * them as seen; `onSeen` lets the bar's count follow.
+ * them as seen; `onSeen` lets the bar's count follow. While closed it stays in the
+ * page, hidden, so that text that was not sent is still there.
  */
 export function CommentsPanel({
   artifactId,
+  open,
   data,
   reload,
   quote,
@@ -42,6 +44,7 @@ export function CommentsPanel({
   onClose
 }: {
   artifactId: string
+  open: boolean
   data: ArtifactComments | null
   reload: () => Promise<void>
   /** Selected on the page: what the new comment is about. */
@@ -65,12 +68,15 @@ export function CommentsPanel({
   const [showResolved, setShowResolved] = useState(false)
   // Mentioned in what was posted last, but without access to it.
   const [cannotRead, setCannotRead] = useState<UserSummary[]>([])
+  // How many replies and edits are being written, by thread.
+  const [drafts, setDrafts] = useState<Record<string, number>>({})
   const { busy, run } = useBusyAction({ explain, setError })
   // What had been seen when the panel opened: "New" stays put while it is open.
   const seenBefore = useRef<number | null>(null)
-  if (data) seenBefore.current ??= data.lastReadSeq
+  if (!open) seenBefore.current = null
+  else if (data) seenBefore.current ??= data.lastReadSeq
   const unseen =
-    data && (data.lastSeq > data.lastReadSeq || data.newMentions > 0) ? data.lastSeq : 0
+    open && data && (data.lastSeq > data.lastReadSeq || data.newMentions > 0) ? data.lastSeq : 0
   useEffect(() => {
     if (!unseen) return
     // Best effort: at worst they still count as new.
@@ -81,11 +87,12 @@ export function CommentsPanel({
 
   // Also when returning from the page itself, which has the focus while in use.
   useEffect(() => {
+    if (!open) return
     const refresh = () => void reload()
     refresh()
     window.addEventListener('focus', refresh)
     return () => window.removeEventListener('focus', refresh)
-  }, [reload])
+  }, [open, reload])
 
   /** Resolves to whether it worked, so that an editor keeps text that was not saved. */
   async function change(label: string, action: () => Promise<void>): Promise<boolean> {
@@ -113,12 +120,15 @@ export function CommentsPanel({
 
   const threads = data?.threads ?? []
   const resolvedCount = threads.filter((t) => t.resolvedAt).length
-  const shown = threads.filter((t) => showResolved || !t.resolvedAt || t.id === active?.id)
+  // One that is resolved meanwhile stays while something is being written in it.
+  const shown = threads.filter(
+    (t) => showResolved || !t.resolvedAt || t.id === active?.id || drafts[t.id]
+  )
 
   const isNew = (c: ArtifactComment) => !c.mine && !c.deleted && c.seq > (seenBefore.current ?? 0)
 
   return (
-    <aside className="artifact-comments" aria-label="Comments">
+    <aside className="artifact-comments" aria-label="Comments" hidden={!open}>
       <div className="artifact-comments-head">
         <h2>Comments</h2>
         {resolvedCount > 0 && (
@@ -230,6 +240,12 @@ export function CommentsPanel({
                   }
                   onEdit={(commentId, text, mentions) =>
                     save('Save', () => editArtifactComment(artifactId, commentId, text, mentions))
+                  }
+                  onDraft={(writing) =>
+                    setDrafts((now) => ({
+                      ...now,
+                      [thread.id]: (now[thread.id] ?? 0) + (writing ? 1 : -1)
+                    }))
                   }
                   onDelete={(commentId) => void remove(commentId)}
                   onResolve={(resolved) =>

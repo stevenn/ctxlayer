@@ -81,6 +81,11 @@ export function usePageData({
           const { key, personal, json } = message
           const value = json === undefined ? {} : { value: JSON.parse(json) as unknown }
           await changeArtifactData(artifactId, { key, personal, ...value })
+          // It is saved, also when the new state cannot be read now. A later one will be.
+          await refresh().catch(() => {
+            fetchedAt.current = -FRESH_MS
+          })
+          return null
         }
         await refresh()
         return null

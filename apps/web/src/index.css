@@ -360,6 +360,9 @@ a:hover {
   color: var(--text);
   box-shadow: 0 8px 28px rgb(0 0 0 / 0.16);
 }
+.artifact-comments[hidden] {
+  display: none;
+}
 .artifact-comments-head {
   display: flex;
   align-items: center;

@@ -7,6 +7,7 @@
  * Files that a script loads while the page runs are not found.
  */
 
+import { sanitizeUntrustedText } from '../mcp/provenance'
 import { errMessage } from '../util/errors'
 
 // What the browser loads by itself. `a[href]` is navigation, not a missing file.
@@ -39,7 +40,10 @@ export async function localFilesWarning(html: Uint8Array): Promise<LocalFilesWar
   }
   if (files.length === 0) return {}
   return {
-    missing_files: files.slice(0, MAX_LISTED).map((f) => f.slice(0, MAX_LENGTH)),
+    // From the page, which someone else may have written: it cannot carry our marker.
+    missing_files: files
+      .slice(0, MAX_LISTED)
+      .map((f) => sanitizeUntrustedText(f.slice(0, MAX_LENGTH))),
     warning:
       `The page refers to ${files.length} local file(s) that were not published, so they will ` +
       'not load. Embed them in the HTML with a script (images as `data:` URIs, CSS and scripts ' +
@@ -54,7 +58,8 @@ export async function findLocalFiles(html: Uint8Array): Promise<string[]> {
     if (value && isLocal(value)) found.add(value)
   }
   const addFromCss = (css: string) => {
-    for (const m of css.matchAll(/url\(\s*(?:"([^"]*)"|'([^']*)'|([^)"']*))\s*\)/gi)) {
+    // No two parts may match the same character, or a page could keep this busy for minutes.
+    for (const m of css.matchAll(/url\(\s*(?:"([^"]*)"|'([^']*)'|([^()"'\s]{1,2048}))\s*\)/gi)) {
       add(m[1] ?? m[2] ?? m[3])
     }
     for (const m of css.matchAll(/@import\s+(?:"([^"]*)"|'([^']*)')/gi)) add(m[1] ?? m[2])

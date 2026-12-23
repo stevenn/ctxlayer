@@ -40,6 +40,7 @@ export function CommentEditor({
    * and posted, here.
    */
   showFor?: object | null
+  /** True once there is text, false when that is gone or this closes. */
   onDraft?: (writing: boolean) => void
 }) {
   const [text, setText] = useState(initial)
@@ -102,7 +103,14 @@ export function CommentEditor({
   useEffect(() => {
     if (showFor) box.current?.scrollIntoView({ block: 'nearest' })
   }, [showFor])
-  useEffect(() => onDraft?.(trimmed !== ''), [trimmed])
+  const writing = trimmed !== ''
+  useEffect(() => {
+    if (!writing) return
+    onDraft?.(true)
+    return () => onDraft?.(false)
+  }, [writing])
+  // What is typed while it is being saved would be lost.
+  const [saving, setSaving] = useState(false)
 
   async function submit() {
     if (!trimmed || busy) return
@@ -111,7 +119,10 @@ export function CommentEditor({
       setFailed(`Mention at most ${ARTIFACT_MENTIONS_MAX} people in one comment.`)
       return
     }
-    if (!(await onSubmit(trimmed, mentions))) return
+    setSaving(true)
+    const saved = await onSubmit(trimmed, mentions)
+    setSaving(false)
+    if (!saved) return
     setText('')
     setPicked({})
     setTyping(null)
@@ -143,6 +154,7 @@ export function CommentEditor({
             placeholder={placeholder}
             maxLength={ARTIFACT_COMMENT_MAX_CHARS}
             value={text}
+            readOnly={saving}
             error={failed}
             inputContainer={(input) => (
               <div style={{ position: 'relative' }}>

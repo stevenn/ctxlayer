@@ -51,22 +51,29 @@ const onGiveAccess: { current: ((userId: string) => Promise<void>) | null } = { 
 /** The panel with what the viewer gives it. */
 function Panel({ found, selected }: { found: string[] | null; selected: ArtifactQuote | null }) {
   const [quote, setQuote] = useState(selected)
+  const [open, setOpen] = useState(true)
   const { data, reload } = useLoad<ArtifactComments>(() => api.fetchArtifactComments(), [])
   return (
-    <CommentsPanel
-      artifactId="a1"
-      data={data}
-      reload={reload}
-      quote={quote}
-      onQuote={setQuote}
-      onDraft={onDraft}
-      active={null}
-      found={found}
-      onShow={onShow}
-      onSeen={onSeen}
-      onGiveAccess={onGiveAccess.current}
-      onClose={() => {}}
-    />
+    <>
+      <button type="button" onClick={() => setOpen(!open)}>
+        toggle
+      </button>
+      <CommentsPanel
+        artifactId="a1"
+        open={open}
+        data={data}
+        reload={reload}
+        quote={quote}
+        onQuote={setQuote}
+        onDraft={onDraft}
+        active={null}
+        found={found}
+        onShow={onShow}
+        onSeen={onSeen}
+        onGiveAccess={onGiveAccess.current}
+        onClose={() => setOpen(false)}
+      />
+    </>
   )
 }
 
@@ -270,4 +277,45 @@ it('shows mentions in the text, and marks one in an older comment as seen', asyn
   const marked = [...document.querySelectorAll('.artifact-mention')].map((m) => m.textContent)
   expect(marked).toEqual(['@Ann Peeters', '@Ann'])
   await waitFor(() => expect(api.markArtifactCommentsRead).toHaveBeenCalledWith('a1', 9))
+})
+
+it('keeps text that was not sent when it is closed, and marks nothing as seen meanwhile', async () => {
+  show([thread({})], 9)
+  type(await screen.findByLabelText('New comment'), 'half a comment')
+  fireEvent.click(screen.getByRole('button', { name: 'Reply' }))
+  type(screen.getByLabelText('Your reply'), 'half a reply')
+  fireEvent.click(screen.getByRole('button', { name: 'Close comments' }))
+  expect(screen.getByLabelText('Comments')).not.toBeVisible()
+  const before = api.fetchArtifactComments.mock.calls.length
+  fireEvent.focus(window)
+  expect(api.fetchArtifactComments).toHaveBeenCalledTimes(before)
+
+  // Someone else resolves the thread, and adds to it.
+  api.fetchArtifactComments.mockResolvedValue({
+    threads: [thread({ seq: 12, resolvedAt: 5 })],
+    lastReadSeq: 9,
+    lastSeq: 12,
+    newMentions: 0
+  })
+  expect(api.markArtifactCommentsRead).not.toHaveBeenCalled()
+  fireEvent.click(screen.getByText('toggle'))
+  await screen.findByText(/^Resolved/)
+  await waitFor(() => expect(api.markArtifactCommentsRead).toHaveBeenCalledWith('a1', 12))
+  expect(screen.getByLabelText('New comment')).toHaveValue('half a comment')
+  expect(screen.getByLabelText('Your reply')).toHaveValue('half a reply')
+  fireEvent.click(screen.getByRole('button', { name: 'Cancel' }))
+  await waitFor(() => expect(screen.queryByText(/^Resolved/)).toBeNull())
+})
+
+it('takes no text while a comment is being saved', async () => {
+  show([])
+  const box = await screen.findByLabelText('New comment')
+  let finish = (_: object) => {}
+  api.postArtifactComment.mockReturnValueOnce(new Promise((r) => (finish = r)))
+  type(box, 'hello')
+  fireEvent.click(screen.getByRole('button', { name: 'Comment' }))
+  await waitFor(() => expect(box).toHaveAttribute('readonly'))
+  finish({ cannotRead: [] })
+  await waitFor(() => expect(box).toHaveValue(''))
+  expect(box).not.toHaveAttribute('readonly')
 })

@@ -14,6 +14,7 @@ export function CommentItem({
   busy,
   action,
   onEdit,
+  onDraft,
   onDelete
 }: {
   comment: ArtifactComment
@@ -22,6 +23,7 @@ export function CommentItem({
   /** Shown before the comment's own menu. */
   action?: ReactNode
   onEdit: (text: string, mentions: string[]) => Promise<boolean>
+  onDraft: (writing: boolean) => void
   onDelete: () => void
 }) {
   const [editing, setEditing] = useState(false)
@@ -97,6 +99,7 @@ export function CommentItem({
           busy={busy}
           autoFocus
           mentioned={comment.mentions}
+          onDraft={onDraft}
           onSubmit={async (text, mentions) => {
             const saved = await onEdit(text, mentions)
             if (saved) setEditing(false)

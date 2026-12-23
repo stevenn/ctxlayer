@@ -103,6 +103,17 @@ it('gives the reason of a refusal, and nothing about other failures', async () =
   expect(await ask(result, load)).toBe('unavailable')
 })
 
+it('says that a change is saved when only the reading after it fails', async () => {
+  const { result } = open()
+  await ask(result, load)
+  api.fetchArtifactData.mockRejectedValueOnce(new Error('offline'))
+  expect(await ask(result, save)).toBeNull()
+  // What we have is old now, so the next question is not answered from it.
+  api.fetchArtifactData.mockResolvedValue(data('2'))
+  expect(await ask(result, load)).toBeNull()
+  expect(onData).toHaveBeenLastCalledWith(data('2'))
+})
+
 it('does one thing at a time', async () => {
   const { result } = open()
   let finish = () => {}
