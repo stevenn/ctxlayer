@@ -92,16 +92,6 @@ export const SavedArtifactComment = z.object({
 })
 export type SavedArtifactComment = z.infer<typeof SavedArtifactComment>
 
-/** GET /api/artifacts/mentions: where the caller is mentioned and has not looked yet. */
-export const ArtifactMention = z.object({
-  artifactId: z.string(),
-  title: z.string(),
-  threadId: z.string(),
-  author: UserSummary.nullish(),
-  createdAt: z.number()
-})
-export type ArtifactMention = z.infer<typeof ArtifactMention>
-
 export const ResolveArtifactThreadRequest = z.object({ resolved: z.boolean() })
 export type ResolveArtifactThreadRequest = z.infer<typeof ResolveArtifactThreadRequest>
 

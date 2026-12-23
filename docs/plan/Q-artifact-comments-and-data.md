@@ -185,7 +185,7 @@ Both go with the artifact when it is purged.
 - The artifact list and the bar above the page show the number. `list_artifacts` returns it
   as `new_comments`, with `open_threads`.
 - An agent that reads comments does not mark them as read.
-- Nothing is sent: no email and no chat message.
+- Who is told of a comment, and how: `R-notifications.md`.
 
 ### Agents
 
@@ -388,8 +388,8 @@ them to an agent uses the sanitizers in `mcp/provenance.ts`.
 
 ## Phase 5: Mentions
 
-Typing `@` and a name in a comment offers colleagues from the people search. No
-message is sent: the person sees it in ctxlayer.
+Typing `@` and a name in a comment offers colleagues from the people search. The person
+is told of it: see `R-notifications.md`.
 
 ### Rules
 
@@ -408,9 +408,8 @@ message is sent: the person sees it in ctxlayer.
 
 ### Where the person sees it
 
-- An `@` count next to Artifacts in the menu, a list with links above the artifacts,
-  and `@` on the Comments button of the page. A link opens the thread, also a resolved
-  one.
+- In their inbox, and as `@` on the Comments button of the page. A link opens the
+  thread, also a resolved one.
 - Opening the comments marks them as seen. This is kept per mention, because one that
   is added to an old comment is new. Mentioning yourself is not new.
 
@@ -424,7 +423,8 @@ message is sent: the person sees it in ctxlayer.
 ### Storage
 
 Migration `0049_artifact_mentions.sql`: `artifact_comment_mentions`, one row per comment
-and person. It goes with the comment, the artifact and the account.
+and person. It goes with the comment, the artifact and the account. Whether it was seen
+is in `notifications`.
 
 ### Acceptance tests
 
@@ -451,8 +451,8 @@ Taken by the operator on 2026-12-23.
 | Resolving a thread | Who started it, and from the level edit |
 | Deleting a comment | Its author, and the owner for any comment |
 | Comments after a new version | They stay, labelled with the version they were made on |
-| Learning of a new comment | Counts of new comments in the app and in `list_artifacts`. No messages |
-| Mentioning someone without access | They get no access and see nothing. The author is told, and the owner can give access |
+| Learning of a new comment | Counts of new comments in the app and in `list_artifacts`, and an inbox (`R-notifications.md`) |
+| Mentioning someone without access | They get comment access, and the author is told |
 | Comments on a text of the page | Before shared data. A text that is gone keeps its comment |
 | Changing shared data | From the level comment. The owner can open it to everyone who can view the page |
 | Names and the page script | Only the name on a saved entry, added by ctxlayer. Never who is looking |

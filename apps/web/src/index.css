@@ -477,8 +477,81 @@ button.artifact-quote:disabled {
   -webkit-box-decoration-break: clone;
   box-decoration-break: clone;
 }
-.nav-count {
-  margin-left: auto;
+.notification-bell {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-height: 30px;
+  padding: 0 8px;
+  border-radius: 8px;
+  color: var(--text);
+}
+.notification-bell:hover,
+.notification-bell[aria-expanded="true"] {
+  background: color-mix(in srgb, var(--text) 8%, transparent);
+}
+.notification-text {
+  display: flex;
+  flex-direction: column;
+  font-size: 13px;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+}
+.notification-text b {
+  font-weight: 500;
+}
+.notification-time {
+  color: var(--text-muted);
+  font-size: 12px;
+}
+.notification-dot {
+  display: inline-block;
+  width: 7px;
+  height: 7px;
+  margin-right: 6px;
+  border-radius: 50%;
+  background: var(--accent);
+}
+.notification-popup {
+  position: fixed;
+  right: 16px;
+  bottom: 16px;
+  z-index: 300;
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  max-width: min(360px, calc(100vw - 32px));
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--bg-surface);
+  box-shadow: 0 6px 24px rgb(0 0 0 / 18%);
+  color: var(--text);
+  font-size: 13px;
+}
+.notification-popup > a {
+  white-space: nowrap;
+}
+.notification-popup > a:first-child {
+  white-space: normal;
+  color: inherit;
+  text-decoration: none;
+}
+.inbox {
+  max-width: 720px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.inbox a {
+  display: block;
+  padding: 10px 14px;
+  border-bottom: 1px solid var(--border);
+  color: var(--text);
+  text-decoration: none;
+}
+.inbox a:hover {
+  background: color-mix(in srgb, var(--text) 8%, transparent);
 }
 .artifact-saves {
   align-self: center;

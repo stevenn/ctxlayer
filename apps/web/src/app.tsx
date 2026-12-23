@@ -11,6 +11,7 @@ import { Tools } from './routes/tools'
 import { SkillsHome } from './routes/skills'
 import { ArtifactsHome } from './routes/artifacts'
 import { ArtifactViewer } from './routes/artifacts/viewer'
+import { InboxPage } from './routes/inbox'
 import { McpSetup } from './routes/mcp-setup'
 import { Usage } from './routes/usage'
 import { Errors } from './routes/errors'
@@ -104,6 +105,7 @@ export function appRoutes() {
             }
           />
           <Route path="artifacts" element={<ArtifactsHome />} />
+          <Route path="inbox" element={<InboxPage />} />
           <Route path="mcp-setup" element={<McpSetup />} />
           <Route path="usage" element={<Usage />} />
           <Route path="errors" element={<Errors />} />

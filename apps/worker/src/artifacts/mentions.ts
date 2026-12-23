@@ -4,19 +4,14 @@
  * (docs/plan/Q-artifact-comments-and-data.md, phase 5).
  */
 
-import {
-  mentionLabel,
-  type ArtifactMention,
-  type SavedArtifactComment,
-  type UserSummary
-} from '@ctxlayer/shared'
+import { mentionLabel, type SavedArtifactComment, type UserSummary } from '@ctxlayer/shared'
 import {
   listMentions,
-  listUnseenMentions,
   peopleForArtifact,
   setMentions,
   type MentionablePerson
 } from '../db/queries/artifact-mentions'
+import { notifyOfMentions } from '../db/queries/notifications'
 import type { Env } from '../env'
 import { artifactLevel, atLeast } from './artifact-access'
 import { changeArtifactSharing } from './sharing'
@@ -48,9 +43,13 @@ export async function saveMentions(
   await setMentions(
     env,
     comment.id,
-    by.actorId,
     mentioned.map(({ person, label }) => ({ userId: person.id, label }))
   )
+  const ids = mentioned.map(({ person }) => person.id)
+  await notifyOfMentions(env, comment.id, by.actorId, {
+    added: ids.filter((id) => !labels.has(id)),
+    kept: ids
+  })
   const without = mentioned
     .map(({ person }) => person)
     .filter((p) => p.status !== 'active' || !atLeast(artifactLevel(p, p.id), 'comment'))
@@ -61,7 +60,7 @@ export async function saveMentions(
     await changeArtifactSharing(
       env,
       { id: comment.artifactId, visibility: first.visibility },
-      { grants: added.map((p) => ({ kind: 'user', id: p.id, level: 'comment' })) },
+      { grants: added.map((p) => ({ kind: 'user', id: p.id, level: 'comment' })), silent: true },
       by
     )
   }
@@ -70,22 +69,4 @@ export async function saveMentions(
     added: added.map(summary),
     cannotRead: without.filter((p) => !isAdded(p)).map(summary)
   }
-}
-
-const SHOWN_MAX = 50
-
-/** Unseen mentions on the artifacts whose comments the caller may read now. */
-export async function unseenMentions(env: Env, userId: string): Promise<ArtifactMention[]> {
-  return (await listUnseenMentions(env, userId))
-    .filter((m) => atLeast(artifactLevel(m, userId), 'comment'))
-    .slice(0, SHOWN_MAX)
-    .map((m) => ({
-      artifactId: m.artifact_id,
-      title: m.title,
-      threadId: m.thread_id,
-      author: m.author_id
-        ? { id: m.author_id, email: m.author_email ?? '', name: m.author_name }
-        : null,
-      createdAt: m.created_at
-    }))
 }

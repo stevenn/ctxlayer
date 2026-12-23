@@ -2,6 +2,7 @@ import { Link } from 'react-router-dom'
 import { Menu, Text, UnstyledButton } from '@mantine/core'
 import type { ArtifactDetail } from '@ctxlayer/shared'
 import { BrandMark } from '../../components/brand-mark'
+import { NotificationBell } from '../../components/notification-bell'
 import { personLabel } from '../../lib/person'
 import { relativeTime } from '../../lib/time'
 import { CommentIcon, MoreIcon, ShareIcon } from './icons'
@@ -142,6 +143,7 @@ export function ArtifactBar({
             </span>
           </UnstyledButton>
         )}
+        <NotificationBell />
       </div>
     </header>
   )

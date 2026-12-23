@@ -1,18 +1,12 @@
 import { Link, NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom'
 import { useEffect, useState } from 'react'
 import { Button, Group, Stack, Text } from '@mantine/core'
-import {
-  ApiError,
-  ApiSchemaError,
-  fetchArtifactMentions,
-  fetchConfig,
-  fetchMe,
-  fetchVersion,
-  signOut
-} from '../lib/api'
+import { ApiError, ApiSchemaError, fetchConfig, fetchMe, fetchVersion, signOut } from '../lib/api'
 import type { MeResponse, VersionResponse } from '@ctxlayer/shared'
 import { ThemeToggle } from './theme-toggle'
 import { BrandMark } from './brand-mark'
+import { INBOX_PATH, NotificationBell } from './notification-bell'
+import { resetInbox } from '../lib/inbox'
 import { useLoad } from '../lib/use-load'
 
 type Status =
@@ -73,6 +67,7 @@ const ADMIN_NAV: NavSpec[] = [
 
 const TITLES: Record<string, string> = {
   '/app/search': 'Search',
+  [INBOX_PATH]: 'Inbox',
   '/app/docs': 'Context Library',
   '/app/skills': 'Skills',
   '/app/artifacts': 'Artifacts',
@@ -104,13 +99,6 @@ export function Shell() {
   const [status, setStatus] = useState<Status>({ kind: 'loading' })
   // Best-effort: if the config read fails the menu entry just stays hidden.
   const { data: config } = useLoad((signal) => fetchConfig(signal), [], { onError: () => {} })
-
-  // Again on every page change, so that it drops once they have been seen.
-  const { data: mentions } = useLoad(
-    async (signal) => (config?.artifacts ? await fetchArtifactMentions(signal) : []),
-    [config?.artifacts, location.pathname],
-    { onError: () => {} }
-  )
 
   useEffect(() => {
     const ctrl = new AbortController()
@@ -161,6 +149,7 @@ export function Shell() {
   const title = matchTitle(location.pathname)
 
   async function onSignOut() {
+    resetInbox()
     try {
       await signOut()
     } catch (err) {
@@ -181,12 +170,7 @@ export function Shell() {
         </Link>
 
         {PRIMARY_NAV.filter((i) => i.to !== ARTIFACTS_PATH || config?.artifacts).map((item) => (
-          <NavItem
-            key={item.to}
-            item={item}
-            pathname={location.pathname}
-            mentions={item.to === ARTIFACTS_PATH ? mentions?.length : 0}
-          />
+          <NavItem key={item.to} item={item} pathname={location.pathname} />
         ))}
 
         {me.role === 'admin' && (
@@ -213,6 +197,7 @@ export function Shell() {
         <header className="main-header">
           <span className="main-title">{title}</span>
           <Group gap="xs">
+            {config?.artifacts && <NotificationBell />}
             <ThemeToggle />
             <Button variant="default" size="xs" onClick={onSignOut}>
               Sign out
@@ -256,25 +241,11 @@ function AppVersion() {
   )
 }
 
-function NavItem({
-  item,
-  pathname,
-  mentions = 0
-}: {
-  item: NavSpec
-  pathname: string
-  /** How often the user is mentioned there without having looked. */
-  mentions?: number
-}) {
+function NavItem({ item, pathname }: { item: NavSpec; pathname: string }) {
   const active = item.matches ? item.matches(pathname) : pathname === item.to
   return (
     <NavLink to={item.to} className={`nav-item${active ? ' active' : ''}`}>
       {item.label}
-      {mentions > 0 && (
-        <span className="artifact-count nav-count" title="You are mentioned">
-          @{mentions}
-        </span>
-      )}
     </NavLink>
   )
 }

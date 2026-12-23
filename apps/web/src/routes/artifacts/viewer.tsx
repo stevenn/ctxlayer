@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { Link, useNavigate, useParams } from 'react-router-dom'
+import { Link, useLocation, useNavigate, useParams } from 'react-router-dom'
 import { Alert, Text } from '@mantine/core'
 import { ARTIFACT_SANDBOX, artifactPath, type ArtifactQuote } from '@ctxlayer/shared'
 import {
@@ -10,6 +10,8 @@ import {
   fetchArtifactViewUrl,
   revertArtifact
 } from '../../lib/api'
+import { THREAD_PARAM } from '../../components/notification-text'
+import { markRead, refreshInbox, useInbox } from '../../lib/inbox'
 import { signInPath } from '../../lib/return-to'
 import { useDialogs } from '../../lib/dialogs'
 import { useBusyAction } from '../../lib/use-busy'
@@ -17,7 +19,7 @@ import { useLoad } from '../../lib/use-load'
 import { DocPathRedirect } from '../doc-path-redirect'
 import { ArtifactBar } from './ArtifactBar'
 import { CommentsPanel } from './CommentsPanel'
-import { explain, THREAD_PARAM } from './helpers'
+import { explain } from './helpers'
 import { SharingDialog } from './SharingDialog'
 import { usePageData } from './use-page-data'
 import { usePageLink } from './use-page-link'
@@ -48,7 +50,7 @@ function Viewer({ id }: { id: string }) {
   // An earlier version being looked at; null = the published one.
   const [previewRev, setPreviewRev] = useState<string | null>(null)
   const [sharing, setSharing] = useState(false)
-  // A link to where someone is mentioned opens that thread.
+  // A link from a notification opens that thread.
   const [linked] = useState(() => new URLSearchParams(window.location.search).get(THREAD_PARAM))
   const [commenting, setCommenting] = useState(linked !== null)
   // Once opened, the comments stay, for text that was not sent (CommentsPanel).
@@ -113,6 +115,29 @@ function Viewer({ id }: { id: string }) {
     },
     onData: pageData.handle
   })
+
+  // Such a link can also be followed from the bell above this same page.
+  const location = useLocation()
+  const shownLocation = useRef(location.key)
+  useEffect(() => {
+    if (shownLocation.current === location.key) return
+    shownLocation.current = location.key
+    const threadId = new URLSearchParams(location.search).get(THREAD_PARAM)
+    if (!threadId) return
+    setActive({ id: threadId })
+    setCommenting(true)
+    void comments.reload()
+  }, [location, comments.reload])
+
+  // Opening the page is reading that it was shared.
+  const loadedId = artifact?.id
+  const inbox = useInbox()
+  const shareIsNew = !!inbox?.items.some(
+    (n) => n.kind === 'share' && n.artifactId === loadedId && !n.read
+  )
+  useEffect(() => {
+    if (loadedId && shareIsNew) void markRead({ openedArtifact: loadedId }).catch(() => {})
+  }, [loadedId, shareIsNew])
 
   const title = artifact?.title
   useEffect(() => {
@@ -210,7 +235,7 @@ function Viewer({ id }: { id: string }) {
             // On a phone the card covers the page.
             if (window.matchMedia('(max-width: 720px)').matches) closeComments()
           }}
-          onSeen={reload}
+          onSeen={() => Promise.all([reload(), refreshInbox()])}
           onClose={closeComments}
         />
       )}

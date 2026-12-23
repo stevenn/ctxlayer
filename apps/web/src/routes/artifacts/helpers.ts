@@ -14,6 +14,3 @@ export function formatBytes(n: number): string {
   if (n < 1024 * 1024) return `${Math.round(n / 1024)} KB`
   return `${(n / (1024 * 1024)).toFixed(1)} MB`
 }
-
-/** On an artifact's address: the comment thread to open. */
-export const THREAD_PARAM = 'thread'

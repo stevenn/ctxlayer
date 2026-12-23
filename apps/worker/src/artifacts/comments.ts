@@ -31,7 +31,12 @@ import {
   type ArtifactCommentRow,
   type CommentCounts
 } from '../db/queries/artifact-comments'
-import { listMentions, markMentionsSeen } from '../db/queries/artifact-mentions'
+import { listMentions } from '../db/queries/artifact-mentions'
+import {
+  countUnreadMentions,
+  markCommentNotificationsRead,
+  notifyOfComment
+} from '../db/queries/notifications'
 import type { Env } from '../env'
 import { artifactLevel, atLeast, type AccessFields } from './artifact-access'
 import { saveMentions } from './mentions'
@@ -60,10 +65,11 @@ export async function readComments(
   artifact: { id: string; current_rev_id: string | null },
   actor: Actor
 ): Promise<ArtifactComments> {
-  const [rows, lastReadSeq, mentions] = await Promise.all([
+  const [rows, lastReadSeq, mentions, newMentions] = await Promise.all([
     listArtifactComments(env, artifact.id),
     getLastReadSeq(env, artifact.id, actor.userId),
-    listMentions(env, artifact.id)
+    listMentions(env, artifact.id),
+    countUnreadMentions(env, artifact.id, actor.userId)
   ])
   const ofActor = mentions.filter((m) => m.user_id === actor.userId)
   const view = (c: ArtifactCommentRow): ArtifactComment => ({
@@ -98,7 +104,7 @@ export async function readComments(
   return {
     threads,
     lastReadSeq,
-    newMentions: ofActor.filter((m) => m.seen_at === null).length,
+    newMentions,
     lastSeq: rows.at(-1)?.seq ?? 0
   }
 }
@@ -112,8 +118,7 @@ export async function addComment(
   input: { text: string; threadId?: string; quote?: ArtifactQuote; mentions?: string[] },
   by: By
 ): Promise<
-  | ({ id: string; threadId: string } & SavedArtifactComment)
-  | { error: 'thread_not_found' | 'full' }
+  ({ id: string; threadId: string } & SavedArtifactComment) | { error: 'thread_not_found' | 'full' }
 > {
   const id = await insertArtifactComment(env, {
     artifactId,
@@ -131,7 +136,10 @@ export async function addComment(
   const threadId = input.threadId ?? id
   await log(env, 'artifact.comment', artifactId, by, { commentId: id, threadId })
   const comment = { id, artifactId, text: input.text }
-  return { id, threadId, ...(await saveMentions(env, comment, input.mentions ?? [], by)) }
+  const saved = await saveMentions(env, comment, input.mentions ?? [], by)
+  // After the mentions: being mentioned comes before the other reasons to be told.
+  await notifyOfComment(env, id, by.actorId)
+  return { id, threadId, ...saved }
 }
 
 /** Change the text of one's own comment. */
@@ -145,7 +153,7 @@ export async function changeComment(
   return saveMentions(env, { ...comment, text: input.text }, input.mentions ?? [], by)
 }
 
-/** The caller has seen everything up to `seq`, and where they are mentioned in it. */
+/** The caller has seen everything up to `seq`, so what their inbox has about it too. */
 export async function markCommentsRead(
   env: Env,
   artifactId: string,
@@ -153,7 +161,7 @@ export async function markCommentsRead(
   seq: number
 ): Promise<void> {
   await markArtifactCommentsRead(env, artifactId, userId, seq)
-  await markMentionsSeen(env, artifactId, userId, seq)
+  await markCommentNotificationsRead(env, artifactId, userId, seq)
 }
 
 export const FULL_MESSAGE = `This page has ${ARTIFACT_COMMENTS_MAX} comments, the most it can hold.`

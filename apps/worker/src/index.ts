@@ -26,6 +26,7 @@ import { errMessage } from './util/errors'
 import { keepWarmUserCredentials } from './upstream/keep-warm'
 import { recordJobRun } from './ops/job-runs'
 import { pruneJobRuns } from './db/queries/job-runs'
+import { pruneNotifications } from './db/queries/notifications'
 
 export { McpSessionDO } from './mcp/session-do'
 export { DocRoomDO } from './collab/doc-room-do'
@@ -100,10 +101,9 @@ const worker: ExportedHandler<Env> = {
     // Liveness heartbeat for /api/health — any cron firing refreshes it, so a
     // stalled scheduler becomes visible (it otherwise emits nothing at all).
     ctx.waitUntil(
-      env.OAUTH_KV.put(
-        LAST_CRON_KV_KEY,
-        String(Math.floor(controller.scheduledTime / 1000))
-      ).catch((e) => console.error('[cron] heartbeat write failed', e))
+      env.OAUTH_KV.put(LAST_CRON_KV_KEY, String(Math.floor(controller.scheduledTime / 1000))).catch(
+        (e) => console.error('[cron] heartbeat write failed', e)
+      )
     )
     // Hourly cron (`0 * * * *`): git-sync due-check. Enqueue one message per
     // enabled source whose sync_interval has elapsed AND that has an
@@ -232,7 +232,12 @@ const worker: ExportedHandler<Env> = {
             }
             return {
               status: r.failed > 0 ? ('partial' as const) : ('ok' as const),
-              summary: { scanned: r.scanned, orphans: r.orphans, deleted: r.deleted, failed: r.failed }
+              summary: {
+                scanned: r.scanned,
+                orphans: r.orphans,
+                deleted: r.deleted,
+                failed: r.failed
+              }
             }
           })
         } catch (err) {
@@ -343,7 +348,23 @@ const worker: ExportedHandler<Env> = {
       })()
     )
 
-    // 6. Prune the job-runs ledger itself (90d) — recorded like any task.
+    // 6. Remove notifications that were read more than 90 days ago.
+    ctx.waitUntil(
+      (async () => {
+        try {
+          await recordJobRun(env, 'notification-prune', async () => {
+            const removed = await pruneNotifications(env, 90 * 24 * 60 * 60)
+            return { summary: { removed } }
+          })
+        } catch (err) {
+          const m = errMessage(err)
+          console.error(`[cron] notification prune failed: ${m}`)
+          await notify(env, { level: 'error', event: 'cron.notification_prune_failed', detail: m })
+        }
+      })()
+    )
+
+    // 7. Prune the job-runs ledger itself (90d) — recorded like any task.
     ctx.waitUntil(
       (async () => {
         try {
