@@ -26,3 +26,12 @@ if (!window.matchMedia) {
 if (!document.fonts) {
   Object.defineProperty(document, 'fonts', { value: new EventTarget() })
 }
+
+// Nor ResizeObserver, which Mantine's SegmentedControl uses.
+if (!window.ResizeObserver) {
+  window.ResizeObserver = class {
+    observe() {}
+    unobserve() {}
+    disconnect() {}
+  }
+}

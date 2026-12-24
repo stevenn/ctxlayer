@@ -38,7 +38,7 @@ it('lists the first 20 and says how many more there are', () => {
   expect(text).not.toContain('Page 20')
   expect(text).toContain('And 3 more')
   expect(html).toContain('And 3 more')
-  expect(html).toContain('Open your inbox</a>')
+  expect(html).toContain('Open your notifications</a>')
 })
 
 it('shows the mark from the picture that is sent along', () => {

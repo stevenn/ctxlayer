@@ -10,6 +10,7 @@ import { z } from 'zod'
 import {
   mentionLabel,
   NOTIFICATION_PHRASES,
+  NOTIFICATIONS_PATH,
   notificationPath,
   type AppNotification
 } from '@ctxlayer/shared'
@@ -120,7 +121,7 @@ export function composeEmail(
     }
   })
   const [first] = lines
-  const inbox = `${base}/app/inbox`
+  const listUrl = base + NOTIFICATIONS_PATH
   const more = items.length - lines.length
   return {
     subject:
@@ -129,47 +130,47 @@ export function composeEmail(
         : `${items.length} new notifications`,
     text: [
       ...lines.map((l) => `${l.who} ${l.what} ${l.title}\n${l.url}`),
-      ...(more > 0 ? [`And ${more} more in your inbox.`] : []),
-      `Your inbox, where you can also turn these emails off:\n${inbox}`
+      ...(more > 0 ? [`And ${more} more in ctxlayer.`] : []),
+      `All your notifications, where you can also turn these emails off:\n${listUrl}`
     ].join('\n\n'),
-    html: htmlBody(lines, more, base, inbox)
+    html: htmlBody(lines, more, base, listUrl)
   }
 }
 
 type Line = { who: string; what: string; title: string; url: string }
 
 /** Tables and inline styles, as mail apps leave out most else. Colours are the app's. */
-function htmlBody(lines: Line[], more: number, base: string, inbox: string): string {
+function htmlBody(lines: Line[], more: number, base: string, listUrl: string): string {
   const [first] = lines
   const button =
     first && lines.length === 1
       ? { url: first.url, label: 'Open the page' }
-      : { url: inbox, label: 'Open your inbox' }
+      : { url: listUrl, label: 'Open your notifications' }
   const rows = lines.map(
-    (l, i) => `<tr><td style="padding:14px 24px;${i > 0 ? 'border-top:1px solid #e2e8f0' : ''}">
-<div style="font-size:14px;color:#475569">${escapeHtml(l.who)} ${l.what}</div>
-<a href="${escapeHtml(l.url)}" style="font-size:16px;font-weight:600;color:#0f172a;text-decoration:none">${escapeHtml(l.title)}</a>
+    (l, i) => `<tr><td style="padding:14px 24px;${i > 0 ? 'border-top:1px solid #e6e3db' : ''}">
+<div style="font-size:14px;color:#56534b">${escapeHtml(l.who)} ${l.what}</div>
+<a href="${escapeHtml(l.url)}" style="font-size:16px;font-weight:600;color:#23211e;text-decoration:none">${escapeHtml(l.title)}</a>
 </td></tr>`
   )
   return `<!doctype html>
-<html lang="en"><body style="margin:0;padding:0;background:#f1f5f9">
-<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#f1f5f9;font-family:system-ui,-apple-system,'Segoe UI',Arial,sans-serif;line-height:1.5"><tr><td align="center" style="padding:24px 12px">
+<html lang="en"><body style="margin:0;padding:0;background:#f7f6f3">
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#f7f6f3;font-family:system-ui,-apple-system,'Segoe UI',Arial,sans-serif;line-height:1.5"><tr><td align="center" style="padding:24px 12px">
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="max-width:520px;text-align:left">
 <tr><td style="padding:0 0 14px">
-<a href="${escapeHtml(`${base}/app`)}" style="display:inline-block;padding:5px 14px 5px 10px;background:#ffffff;border:1px solid #cbd5e1;border-radius:999px;font-size:14px;font-weight:600;color:#0f172a;text-decoration:none"><img src="cid:${EMAIL_LOGO.contentId}" width="18" height="18" alt="" style="vertical-align:-4px;border:0;margin-right:6px">ctxlayer</a>
+<a href="${escapeHtml(`${base}/app`)}" style="display:inline-block;padding:5px 14px 5px 10px;background:#ffffff;border:1px solid #e6e3db;border-radius:999px;font-size:14px;font-weight:600;color:#23211e;text-decoration:none"><img src="cid:${EMAIL_LOGO.contentId}" width="18" height="18" alt="" style="vertical-align:-4px;border:0;margin-right:6px">ctxlayer</a>
 </td></tr>
-<tr><td style="background:#ffffff;border:1px solid #cbd5e1;border-radius:12px">
+<tr><td style="background:#ffffff;border:1px solid #e6e3db;border-radius:12px">
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0">
 <tr><td style="height:6px;font-size:0">&nbsp;</td></tr>
 ${rows.join('\n')}
-${more > 0 ? `<tr><td style="padding:0 24px 14px;font-size:14px;color:#475569">And ${more} more in your inbox.</td></tr>` : ''}
+${more > 0 ? `<tr><td style="padding:0 24px 14px;font-size:14px;color:#56534b">And ${more} more in ctxlayer.</td></tr>` : ''}
 <tr><td style="padding:6px 24px 22px">
-<a href="${escapeHtml(button.url)}" style="display:inline-block;padding:8px 16px;background:#2563eb;border-radius:8px;font-size:14px;font-weight:600;color:#ffffff;text-decoration:none">${button.label}</a>
+<a href="${escapeHtml(button.url)}" style="display:inline-block;padding:8px 16px;background:#2a2824;border-radius:8px;font-size:14px;font-weight:600;color:#ffffff;text-decoration:none">${button.label}</a>
 </td></tr>
 </table>
 </td></tr>
-<tr><td style="padding:14px 4px 0;font-size:12px;color:#64748b">
-You have not read this in ctxlayer yet. <a href="${escapeHtml(inbox)}" style="color:#64748b">Open your inbox, or turn these emails off</a>.
+<tr><td style="padding:14px 4px 0;font-size:12px;color:#6f6b62">
+You have not read this in ctxlayer yet. <a href="${escapeHtml(listUrl)}" style="color:#6f6b62">See all notifications, or turn these emails off</a>.
 </td></tr>
 </table>
 </td></tr></table>

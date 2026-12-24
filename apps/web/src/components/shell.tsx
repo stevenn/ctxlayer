@@ -1,11 +1,11 @@
 import { Link, NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom'
 import { useEffect, useState } from 'react'
-import { Button, Group, Stack, Text } from '@mantine/core'
-import { ApiError, ApiSchemaError, fetchConfig, fetchMe, fetchVersion, signOut } from '../lib/api'
-import type { MeResponse, VersionResponse } from '@ctxlayer/shared'
-import { ThemeToggle } from './theme-toggle'
+import { Button, Stack, Text, UnstyledButton } from '@mantine/core'
+import { ApiError, ApiSchemaError, fetchConfig, fetchMe, signOut } from '../lib/api'
+import type { MeResponse } from '@ctxlayer/shared'
 import { BrandMark } from './brand-mark'
-import { INBOX_PATH, NotificationBell } from './notification-bell'
+import { NotificationBell } from './notification-bell'
+import { UserMenu } from './user-menu'
 import { resetInbox } from '../lib/inbox'
 import { useLoad } from '../lib/use-load'
 
@@ -33,15 +33,20 @@ const PRIMARY_NAV: NavSpec[] = [
   },
   { to: '/app/docs', label: 'Context', matches: (p) => p.startsWith('/app/docs') },
   { to: '/app/skills', label: 'Skills', matches: (p) => p.startsWith('/app/skills') },
-  // Only on deployments with an artifact host (see `Shell`).
   {
     to: ARTIFACTS_PATH,
     label: 'Artifacts',
     matches: (p) => p.startsWith(ARTIFACTS_PATH)
-  },
+  }
+]
+
+const CONNECT_NAV: NavSpec[] = [
   { to: '/app/tools', label: 'Tools' },
   { to: '/app/upstreams', label: 'Upstreams' },
-  { to: '/app/mcp-setup', label: 'MCP setup' },
+  { to: '/app/mcp-setup', label: 'MCP setup' }
+]
+
+const ACTIVITY_NAV: NavSpec[] = [
   { to: '/app/usage', label: 'Usage' },
   { to: '/app/errors', label: 'Errors' }
 ]
@@ -50,7 +55,6 @@ const ADMIN_NAV: NavSpec[] = [
   { to: '/app/admin/upstreams', label: 'Upstreams' },
   { to: '/app/admin/git-sources', label: 'Git repos' },
   { to: '/app/admin/skills', label: 'Skills', matches: (p) => p.startsWith('/app/admin/skills') },
-  // Only on deployments with an artifact host, as above.
   { to: ADMIN_ARTIFACTS_PATH, label: 'Artifacts' },
   { to: '/app/admin/users', label: 'Users' },
   { to: '/app/admin/invites', label: 'Invites' },
@@ -65,38 +69,20 @@ const ADMIN_NAV: NavSpec[] = [
   { to: '/app/admin/oauth-clients', label: 'OAuth clients' }
 ]
 
-const TITLES: Record<string, string> = {
-  '/app/search': 'Search',
-  [INBOX_PATH]: 'Inbox',
-  '/app/docs': 'Context Library',
-  '/app/skills': 'Skills',
-  '/app/artifacts': 'Artifacts',
-  '/app/tools': 'Tools',
-  '/app/upstreams': 'Upstreams',
-  '/app/mcp-setup': 'MCP setup',
-  '/app/usage': 'Usage',
-  '/app/errors': 'Errors',
-  '/app/admin/upstreams': 'Admin · Upstreams',
-  '/app/admin/git-sources': 'Admin · Git repos',
-  '/app/admin/skills': 'Admin · Skills',
-  '/app/admin/artifacts': 'Admin · Artifacts',
-  '/app/admin/users': 'Admin · Users',
-  '/app/admin/invites': 'Admin · Invites',
-  '/app/admin/join-codes': 'Admin · Join codes',
-  '/app/admin/teams': 'Admin · Teams',
-  '/app/admin/roles': 'Admin · Roles',
-  '/app/admin/products': 'Admin · Products',
-  '/app/admin/usage': 'Admin · Usage',
-  '/app/admin/errors': 'Admin · Errors',
-  '/app/admin/jobs': 'Admin · Jobs',
-  '/app/admin/audit': 'Admin · Audit',
-  '/app/admin/oauth-clients': 'Admin · OAuth clients'
-}
+const ADMIN_PREFIX = '/app/admin'
 
 export function Shell() {
   const nav = useNavigate()
   const location = useLocation()
   const [status, setStatus] = useState<Status>({ kind: 'loading' })
+  // Only for a narrow window, where the menu covers the page.
+  const [menuOpen, setMenuOpen] = useState(false)
+  const inAdmin = location.pathname.startsWith(ADMIN_PREFIX)
+  const [adminOpen, setAdminOpen] = useState(inAdmin)
+  useEffect(() => {
+    setMenuOpen(false)
+    if (location.pathname.startsWith(ADMIN_PREFIX)) setAdminOpen(true)
+  }, [location.pathname])
   // Best-effort: if the config read fails the menu entry just stays hidden.
   const { data: config } = useLoad((signal) => fetchConfig(signal), [], { onError: () => {} })
 
@@ -146,7 +132,13 @@ export function Shell() {
   }
 
   const { me } = status
-  const title = matchTitle(location.pathname)
+  // Artifacts are only there on deployments with an artifact host.
+  const links = (items: NavSpec[]) =>
+    items
+      .filter(
+        (i) => config?.artifacts || (i.to !== ARTIFACTS_PATH && i.to !== ADMIN_ARTIFACTS_PATH)
+      )
+      .map((item) => <NavItem key={item.to} item={item} pathname={location.pathname} />)
 
   async function onSignOut() {
     resetInbox()
@@ -163,81 +155,76 @@ export function Shell() {
 
   return (
     <div className="shell">
-      <aside className="sidebar">
-        <Link to="/app/search" className="sidebar-brand">
-          <BrandMark size={20} />
-          <span>ctxlayer</span>
-        </Link>
-
-        {PRIMARY_NAV.filter((i) => i.to !== ARTIFACTS_PATH || config?.artifacts).map((item) => (
-          <NavItem key={item.to} item={item} pathname={location.pathname} />
-        ))}
-
-        {me.role === 'admin' && (
-          <>
-            <div className="sidebar-group-label">Admin</div>
-            {ADMIN_NAV.filter((i) => i.to !== ADMIN_ARTIFACTS_PATH || config?.artifacts).map(
-              (item) => (
-                <NavItem key={item.to} item={item} pathname={location.pathname} />
-              )
-            )}
-          </>
-        )}
-
-        <div className="sidebar-footer">
-          <div className="user-chip">
-            <span className="user-chip-email">{me.email}</span>
-            <span className="user-chip-role">{me.role}</span>
+      <aside className={`sidebar${menuOpen ? ' is-open' : ''}`}>
+        <div className="sidebar-head">
+          <Link to="/app/search" className="sidebar-brand">
+            <BrandMark size={20} />
+            <span>ctxlayer</span>
+          </Link>
+          <div style={{ display: 'flex' }}>
+            {config?.artifacts && <NotificationBell />}
+            <UnstyledButton
+              className="notification-bell sidebar-toggle"
+              aria-label="Menu"
+              aria-expanded={menuOpen}
+              onClick={() => setMenuOpen((open) => !open)}
+            >
+              <LineIcon d={menuOpen ? 'm5 5 10 10M15 5 5 15' : 'M3 6h14M3 10h14M3 14h14'} />
+            </UnstyledButton>
           </div>
-          <AppVersion />
+        </div>
+
+        <div className="sidebar-body">
+          <nav className="sidebar-nav" aria-label="Main">
+            {links(PRIMARY_NAV)}
+            <div className="sidebar-group-label">Connect</div>
+            {links(CONNECT_NAV)}
+            <div className="sidebar-group-label">Activity</div>
+            {links(ACTIVITY_NAV)}
+            {me.role === 'admin' && (
+              <>
+                <button
+                  type="button"
+                  className="sidebar-group-label"
+                  aria-expanded={adminOpen}
+                  onClick={() => setAdminOpen((open) => !open)}
+                >
+                  Admin
+                  <LineIcon className="sidebar-chevron" size={14} d="m7.5 5 5 5-5 5" />
+                </button>
+                {adminOpen && links(ADMIN_NAV)}
+              </>
+            )}
+          </nav>
+          <div className="sidebar-footer">
+            <UserMenu me={me} onSignOut={onSignOut} />
+          </div>
         </div>
       </aside>
 
-      <div className="main-area">
-        <header className="main-header">
-          <span className="main-title">{title}</span>
-          <Group gap="xs">
-            {config?.artifacts && <NotificationBell />}
-            <ThemeToggle />
-            <Button variant="default" size="xs" onClick={onSignOut}>
-              Sign out
-            </Button>
-          </Group>
-        </header>
-        <main className="main-content">
-          <Outlet />
-        </main>
-      </div>
+      <main className="main-content">
+        <Outlet />
+      </main>
     </div>
   )
 }
 
-// Build-provenance stamp shown under the user chip. Reads /api/version
-// (injected at deploy time) so each environment/tenant advertises exactly
-// which commit it runs — we never auto-upgrade, so this is the truth signal.
-// Best-effort: a failed fetch or a local `bun run dev` (empty sha) shows
-// `local` and never blocks the shell.
-function AppVersion() {
-  const [v, setV] = useState<VersionResponse | null>(null)
-  useEffect(() => {
-    const ctrl = new AbortController()
-    fetchVersion(ctrl.signal).then(
-      (res) => {
-        if (!ctrl.signal.aborted) setV(res)
-      },
-      () => {
-        /* version stamp is best-effort — ignore failures */
-      }
-    )
-    return () => ctrl.abort()
-  }, [])
-  const sha = v?.gitSha?.trim()
-  const date = v?.builtAt ? v.builtAt.slice(0, 10) : ''
-  const label = sha ? (date ? `${sha} · ${date}` : sha) : 'local'
+function LineIcon({ d, size = 18, className }: { d: string; size?: number; className?: string }) {
   return (
-    <div className="app-version" title={v?.builtAt || 'local build'}>
-      {label}
-    </div>
+    <svg
+      className={className}
+      viewBox="0 0 20 20"
+      width={size}
+      height={size}
+      fill="none"
+      stroke="currentColor"
+      strokeWidth={1.5}
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+    >
+      <path d={d} />
+    </svg>
   )
 }
 
@@ -248,14 +235,4 @@ function NavItem({ item, pathname }: { item: NavSpec; pathname: string }) {
       {item.label}
     </NavLink>
   )
-}
-
-function matchTitle(pathname: string): string {
-  // Direct match first, then prefix match for nested routes like
-  // /app/docs/:id which should still show "Context Library".
-  if (TITLES[pathname]) return TITLES[pathname]
-  for (const [prefix, label] of Object.entries(TITLES)) {
-    if (pathname.startsWith(prefix + '/')) return label
-  }
-  return 'ctxlayer'
 }

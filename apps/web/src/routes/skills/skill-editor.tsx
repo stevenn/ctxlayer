@@ -209,7 +209,7 @@ export function SkillEditor({
             <code style={{ fontSize: 11 }}>{detail.slug}</code>
           </Text>
           <Group gap="xs" align="center">
-            <Title order={2} fz={20} fw={600}>
+            <Title order={2}>
               {detail.title}
             </Title>
             <LifecycleBadge skill={detail} />
@@ -336,7 +336,7 @@ function LoadedEditor({
     beforePublish
   })
   return (
-    <Stack gap="md" style={{ height: 'calc(100vh - 120px)' }}>
+    <Stack gap="md" style={{ height: '100%' }}>
       {header(lifecycle)}
       {children}
     </Stack>

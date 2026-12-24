@@ -1,4 +1,4 @@
-/** The caller's own inbox: read it, and mark things as read. */
+/** The caller's own notifications: list them, and mark them as read. */
 
 import { Hono } from 'hono'
 import {
@@ -10,6 +10,7 @@ import { requireCsrf } from '../auth/csrf'
 import { requireUser, type AuthedVariables } from '../auth/middleware'
 import {
   getEmailSetting,
+  markNotificationRead,
   markNotificationsRead,
   markShareRead,
   setNotifyByEmail
@@ -48,7 +49,8 @@ notificationsRoute.put('/read', async (c) => {
   const parsed = await parseJsonBody(c, MarkNotificationsReadRequest)
   if (!parsed.ok) return parsed.res
   const { userId } = c.get('user')
-  if ('upTo' in parsed.data) await markNotificationsRead(c.env, userId, parsed.data.upTo)
+  if ('id' in parsed.data) await markNotificationRead(c.env, userId, parsed.data.id)
+  else if ('upTo' in parsed.data) await markNotificationsRead(c.env, userId, parsed.data.upTo)
   else await markShareRead(c.env, parsed.data.openedArtifact, userId)
   return c.body(null, 204)
 })

@@ -9,7 +9,7 @@ export function SearchHome() {
   return (
     <Stack gap="lg" maw={820} mx="auto" w="100%" pt="lg">
       <div style={{ textAlign: 'center' }}>
-        <Title order={1} fz={28} fw={650}>
+        <Title order={1}>
           Search
         </Title>
         <Text c="dimmed" fz="sm" mt={6}>

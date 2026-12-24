@@ -3,8 +3,10 @@ import { createRoot } from 'react-dom/client'
 import { RouterProvider, createBrowserRouter, createRoutesFromElements } from 'react-router-dom'
 import { ColorSchemeScript, MantineProvider } from '@mantine/core'
 import '@mantine/core/styles.css'
+import '@fontsource-variable/geist'
+import '@fontsource-variable/newsreader'
 import { appRoutes } from './app'
-import { appTheme } from './theme'
+import { appTheme, cssVariables } from './theme'
 import { DialogProvider } from './lib/dialogs'
 import './index.css'
 
@@ -23,7 +25,7 @@ const router = createBrowserRouter(createRoutesFromElements(appRoutes()))
 createRoot(root).render(
   <StrictMode>
     <ColorSchemeScript defaultColorScheme="auto" />
-    <MantineProvider theme={appTheme} defaultColorScheme="auto">
+    <MantineProvider theme={appTheme} cssVariablesResolver={cssVariables} defaultColorScheme="auto">
       <DialogProvider>
         <RouterProvider router={router} />
       </DialogProvider>

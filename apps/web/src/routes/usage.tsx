@@ -60,7 +60,7 @@ export function Usage() {
   return (
     <Stack gap="lg">
       <Group justify="space-between" align="center" wrap="nowrap">
-        <Title order={2} fz={20} fw={600}>
+        <Title order={2}>
           Your usage
         </Title>
         <Select

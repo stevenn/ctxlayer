@@ -85,7 +85,7 @@ export function AdminUpstreams() {
   return (
     <>
       <Group justify="space-between" align="center" mb="md">
-        <Title order={2} fz={20} fw={600}>
+        <Title order={2}>
           Admin · Upstreams
         </Title>
         <Button onClick={() => setCreateOpen(true)}>+ New upstream</Button>

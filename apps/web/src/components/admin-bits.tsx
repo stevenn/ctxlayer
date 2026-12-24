@@ -7,16 +7,14 @@ import type { TableSort } from '../lib/use-table-sort'
  * privately in a route file.
  */
 
-/** Uppercase micro-label section header. */
+/** Small quiet section header. */
 export function Section({ title, children }: { title: string; children: React.ReactNode }) {
   return (
     <div>
       <div
         style={{
-          fontSize: 10,
-          fontWeight: 600,
-          textTransform: 'uppercase',
-          letterSpacing: '0.06em',
+          fontSize: 12,
+          fontWeight: 500,
           color: 'var(--text-dim)',
           marginBottom: 6
         }}

@@ -1,7 +1,7 @@
 import { Suspense, lazy, type ReactNode } from 'react'
 import { Loader } from '@mantine/core'
 import { Navigate, Route } from 'react-router-dom'
-import { artifactPath } from '@ctxlayer/shared'
+import { NOTIFICATIONS_PATH, artifactPath } from '@ctxlayer/shared'
 import { SignIn } from './routes/sign-in'
 import { SearchHome } from './routes/search-home'
 import { DocPathRedirect } from './routes/doc-path-redirect'
@@ -11,7 +11,7 @@ import { Tools } from './routes/tools'
 import { SkillsHome } from './routes/skills'
 import { ArtifactsHome } from './routes/artifacts'
 import { ArtifactViewer } from './routes/artifacts/viewer'
-import { InboxPage } from './routes/inbox'
+import { NotificationsPage } from './routes/notifications'
 import { McpSetup } from './routes/mcp-setup'
 import { Usage } from './routes/usage'
 import { Errors } from './routes/errors'
@@ -105,7 +105,9 @@ export function appRoutes() {
             }
           />
           <Route path="artifacts" element={<ArtifactsHome />} />
-          <Route path="inbox" element={<InboxPage />} />
+          <Route path="notifications" element={<NotificationsPage />} />
+          {/* Its address before it was renamed: emails that were sent link to it. */}
+          <Route path="inbox" element={<Navigate to={NOTIFICATIONS_PATH} replace />} />
           <Route path="mcp-setup" element={<McpSetup />} />
           <Route path="usage" element={<Usage />} />
           <Route path="errors" element={<Errors />} />

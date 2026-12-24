@@ -43,7 +43,7 @@ export function Tools() {
   return (
     <Stack gap="md">
       <div>
-        <Title order={2} fz={20} fw={600}>
+        <Title order={2}>
           Tools
         </Title>
         <Text c="dimmed" fz="sm">

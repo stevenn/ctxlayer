@@ -35,7 +35,7 @@ export function ListPageShell({
   return (
     <>
       <Group justify="space-between" align="center" mb="md">
-        <Title order={2} fz={20} fw={600}>
+        <Title order={2}>
           {title}
         </Title>
         {action}

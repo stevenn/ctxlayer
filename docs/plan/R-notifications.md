@@ -26,12 +26,14 @@ Status: both phases are built.
 ## Phase 1: Inbox and bell
 
 - The bell is in the header of the app and in the bar above a page: the number of unread
-  ones, the latest six, and a link to the inbox (`/app/inbox`), which shows the last 100.
+  ones, the latest six, and a link to the page Notifications (`/app/notifications`), which
+  shows the last 100. In code and in this document that list is called the inbox.
 - The inbox is loaded again every minute while the tab is in view, on returning to it,
   and on opening the bell. New ones appear in a pop-up for 8 seconds. No browser
   notifications.
 - Opening the comments of a page marks what is about them as read, and opening the page
-  that it was shared. "Mark all as read" goes up to the newest one shown.
+  that it was shared. "Mark as read" is for one of them. "Mark all as read" goes up to
+  the newest one shown.
 - Access is checked when the inbox is read, not when a notification is made. A `share`
   needs `view`, the others `comment`. Who gets access back sees them again.
 - A deleted comment or page takes its notifications along.
@@ -55,8 +57,8 @@ and an agent that reads something does not mark it as read.
   minutes old.
 - What is older than a day is left out, such as what came in while the emails were off.
 - Who did what, the title of the page and a link. Never the text of a comment.
-- On by default. The switch is in the inbox, and every email links to it. Only active
-  accounts get email, also those of colleagues who have not signed in yet.
+- On by default. The switch is on the page Notifications, and every email links to
+  it. Only active accounts get email, also those of colleagues who have not signed in yet.
 - Sent with Cloudflare Email Service: the `EMAIL` binding, and the sender in `EMAIL_FROM`.
   Without that sender there is only the inbox.
 - `notifications.emailed_at` is set before sending, so that two messages at the same time

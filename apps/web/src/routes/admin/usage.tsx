@@ -94,7 +94,7 @@ export function AdminUsage() {
   return (
     <Stack gap="lg">
       <Group justify="space-between" align="center" wrap="wrap" gap="md">
-        <Title order={2} fz={20} fw={600}>
+        <Title order={2}>
           Admin · Usage
         </Title>
         <Group gap="xs" wrap="wrap">

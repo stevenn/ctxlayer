@@ -18,7 +18,7 @@ export function Upstreams() {
   return (
     <Stack gap="md">
       <div>
-        <Title order={2} fz={20} fw={600}>
+        <Title order={2}>
           Connect upstreams
         </Title>
         <Text c="dimmed" fz="sm">

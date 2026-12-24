@@ -118,7 +118,7 @@ export function SignIn() {
           <div>
             <Group gap={8} mb={4} align="center">
               <BrandMark size={26} />
-              <Title order={2} fz={22} fw={700}>
+              <Title order={2}>
                 ctxlayer
               </Title>
             </Group>
