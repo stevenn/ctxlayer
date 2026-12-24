@@ -108,6 +108,14 @@ it('picks it up in a session that is already open, from the same person only', a
   expect((await account())?.contact_email).toBe('ann@mail.test')
 })
 
+it('leaves an address set by the operator when the sign-in only repeats the login', async () => {
+  await get('/me', { 'cf-access-jwt-assertion': await token() })
+  await on.DB.prepare("UPDATE users SET contact_email = 'ann@set.test'").run()
+  await get('/me', { 'cf-access-jwt-assertion': await token(LOGIN) })
+  await open(await token(LOGIN.toUpperCase()))
+  expect((await account())?.contact_email).toBe('ann@set.test')
+})
+
 it('sends email there and shows where it goes, else to the sign-in address', async () => {
   const notify = async () => {
     const { id } = (await account())!

@@ -75,6 +75,8 @@ ctxlayer keeps that as `users.contact_email` (migration `0052`) and sends email 
   their inbox.
 - Read at each sign-in, including that of an agent, and each time the app opens.
 - A token without it changes nothing: Access leaves claims out when a token gets large.
+- Neither does one that only repeats `users.email`, as for someone whose identity provider
+  can't hold another address. An operator can then set `contact_email` in the database.
 - Without one, email goes to `users.email`.
 
 REST: `PUT /api/notifications/email`; `GET /api/notifications` has the setting.
