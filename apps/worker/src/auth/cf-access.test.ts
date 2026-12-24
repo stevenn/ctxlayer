@@ -108,7 +108,8 @@ describe('verifyCfAccessJwt', () => {
       {},
       { email: '' },
       { email: 'a@b.example, c@d.example' },
-      { email: 7 }
+      { email: 7 },
+      { email: 'User@Acme.example' } // the sign-in address again
     ]) {
       expect(await read(custom)).toMatchObject({ email: 'user@acme.example', contactEmail: null })
     }

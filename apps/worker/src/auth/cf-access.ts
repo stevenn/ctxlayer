@@ -30,7 +30,8 @@ export interface AccessIdentity {
   name: string | null
   /**
    * Where to send them email, when the identity provider passes `email` as an extra OIDC
-   * claim. Not who they are: that is `email` above, which can be a login name.
+   * claim. Not who they are: that is `email` above, which can be a login name. Null when it
+   * only repeats that one, so that it never replaces an address an operator has set.
    */
   contactEmail: string | null
 }
@@ -144,10 +145,12 @@ export async function verifyCfAccessJwt(
   }
   if (!valid) return null
 
+  const email = claims.email.toLowerCase()
+  const contact = ContactEmail.safeParse(claims.custom?.email).data
   return {
     sub: claims.sub,
-    email: claims.email.toLowerCase(),
+    email,
     name: claims.name ?? null,
-    contactEmail: ContactEmail.safeParse(claims.custom?.email).data ?? null
+    contactEmail: contact && contact.toLowerCase() !== email ? contact : null
   }
 }
