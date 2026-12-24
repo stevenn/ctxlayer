@@ -96,7 +96,7 @@ function UsageBody({ data, range }: { data: UsageResponse; range: UsageRange }) 
       <SummaryRow totals={totals} />
       <Panel
         title="Daily activity"
-        subtitle={`Request (violet) + response (blue) tokens per local day · ${viewerTzLabel()}. Red dot = day had errors.`}
+        subtitle={`Tokens per local day · ${viewerTzLabel()}`}
       >
         {totals.calls === 0 ? (
           <Text c="dimmed" fz="sm">

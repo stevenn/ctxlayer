@@ -224,7 +224,7 @@ export function DocsWorkspace() {
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', height: '100%', minHeight: 0 }}>
-      <Group justify="space-between" align="flex-start" mb="sm" gap="md" wrap="nowrap">
+      <Group justify="space-between" align="flex-start" mb="sm" gap="md">
         <div>
           <Title order={2} style={{ whiteSpace: 'nowrap' }}>
             Context Library
@@ -276,24 +276,10 @@ export function DocsWorkspace() {
       )}
 
       {status.kind === 'ready' && status.docs.length > 0 && (
-        <div
-          style={{
-            flex: 1,
-            minHeight: 0,
-            display: 'grid',
-            gridTemplateColumns: '300px minmax(0, 1fr)',
-            // Pin the single row to the available height so each column scrolls
-            // inside its own box — without this an `auto` row grows to the
-            // tallest column (a long tree) and the whole page scrolls instead.
-            gridTemplateRows: 'minmax(0, 1fr)',
-            gap: 16
-          }}
-        >
+        <div className="doc-library">
           {/* LEFT: pinned quick-filter over the folder tree(s). The filter
               stays put; only the tree below it scrolls. */}
-          <aside
-            style={{ minWidth: 0, minHeight: 0, display: 'flex', flexDirection: 'column', gap: 8 }}
-          >
+          <aside className="doc-library-folders">
             <TextInput
               placeholder="Quick filter by title, slug, creator…"
               value={query}

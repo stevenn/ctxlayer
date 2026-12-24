@@ -77,11 +77,11 @@ export function AdminJobs() {
 
   return (
     <Stack gap="lg">
-      <Group justify="space-between" align="center" wrap="nowrap">
+      <Group justify="space-between" align="center">
         <Title order={2}>
           Admin · Jobs
         </Title>
-        <Group gap="xs" wrap="nowrap">
+        <Group gap="xs">
           <Select
             size="xs"
             data={taskOptions}

@@ -227,7 +227,7 @@ export function ErrorsTable({
                     {codeLabel(r.code)}
                   </Badge>
                 </td>
-                <td>
+                <td style={{ minWidth: 240 }}>
                   {r.message ? (
                     <Text
                       fz={11}
