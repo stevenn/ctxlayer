@@ -135,7 +135,7 @@ describe('email about unread notifications', () => {
       attachments: [{ disposition: 'inline', contentId: 'ctxlayer-mark', type: 'image/png' }]
     })
     expect(sent[0].text).toContain(`${APP}/a/ne-page?thread=${items[0]?.threadId}`)
-    expect(sent[0].text).toContain(`${APP}/app/inbox`)
+    expect(sent[0].text).toContain(`${APP}/app/notifications`)
     expect(JSON.stringify(sent[0])).not.toContain('Secret words')
     // An email is not reading it.
     expect((await inbox()).unread).toBe(1)

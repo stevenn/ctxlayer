@@ -88,7 +88,7 @@ export function AdminJoinCodes() {
 
   return (
     <>
-      <Title order={2} fz={20} fw={600} mb="md">
+      <Title order={2} mb="md">
         Admin · Join codes
       </Title>
       <Text c="dimmed" fz="sm" mb="md">

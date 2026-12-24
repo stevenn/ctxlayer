@@ -55,7 +55,7 @@ export function AdminInvites() {
 
   return (
     <>
-      <Title order={2} fz={20} fw={600} mb="md">
+      <Title order={2} mb="md">
         Admin · Invites
       </Title>
 

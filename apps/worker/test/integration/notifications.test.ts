@@ -177,11 +177,20 @@ describe('the inbox', () => {
     expect((await inbox('olga')).unread).toBe(0)
   })
 
+  it('is read one at a time, whatever their order', async () => {
+    await post('carl', { text: 'One' })
+    await post('carl', { text: 'Two' })
+    const [newest] = (await inbox('olga')).items
+    expect((await markRead('olga', { id: newest?.id })).status).toBe(204)
+    expect((await inbox('olga')).items.map((n) => n.read)).toEqual([true, false])
+  })
+
   it('is only changed by its owner, and refuses nonsense', async () => {
     await post('carl', { text: 'One' })
     await markRead('dora', { upTo: 1e9 })
+    await markRead('dora', { id: (await inbox('olga')).items[0]?.id })
     expect((await inbox('olga')).unread).toBe(1)
-    for (const body of [{}, { upTo: -1 }, { upTo: 1, openedArtifact: id }]) {
+    for (const body of [{}, { upTo: -1 }, { id: -1 }, { id: 1, upTo: 1 }, { upTo: 1, openedArtifact: id }]) {
       expect((await markRead('olga', body)).status).toBe(400)
     }
   })

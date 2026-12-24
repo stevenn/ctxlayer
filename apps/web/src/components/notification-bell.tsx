@@ -1,11 +1,10 @@
 import { useCallback, useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { Menu, Portal, Text, UnstyledButton } from '@mantine/core'
-import { notificationPath, type AppNotification } from '@ctxlayer/shared'
+import { NOTIFICATIONS_PATH, notificationPath, type AppNotification } from '@ctxlayer/shared'
 import { markRead, refreshInbox, useInbox, useInboxUpdates } from '../lib/inbox'
 import { NotificationText } from './notification-text'
 
-export const INBOX_PATH = '/app/inbox'
 const SHOWN = 6
 const POPUP_MS = 8000
 
@@ -29,7 +28,7 @@ export function NotificationBell() {
           page never reach this document. */}
       <Menu
         position="bottom-end"
-        width={340}
+        width={360}
         radius="lg"
         shadow="md"
         withOverlay
@@ -51,7 +50,7 @@ export function NotificationBell() {
         <Menu.Dropdown>
           {items.length === 0 && (
             <Text fz="sm" c="dimmed" px="sm" py="xs">
-              {inbox ? 'Nothing here yet.' : 'Loading…'}
+              {inbox ? 'Nothing here yet' : 'Loading…'}
             </Text>
           )}
           {items.slice(0, SHOWN).map((n) => (
@@ -65,8 +64,8 @@ export function NotificationBell() {
               Mark all as read
             </Menu.Item>
           )}
-          <Menu.Item component={Link} to={INBOX_PATH}>
-            Open inbox
+          <Menu.Item component={Link} to={NOTIFICATIONS_PATH}>
+            See all notifications
           </Menu.Item>
         </Menu.Dropdown>
       </Menu>
@@ -79,7 +78,7 @@ export function NotificationBell() {
                 <NotificationText of={latest} />
               </Link>
               {popup.length > 1 && (
-                <Link to={INBOX_PATH} onClick={() => setPopup([])}>
+                <Link to={NOTIFICATIONS_PATH} onClick={() => setPopup([])}>
                   and {popup.length - 1} more
                 </Link>
               )}

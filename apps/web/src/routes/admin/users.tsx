@@ -83,7 +83,7 @@ export function AdminUsers() {
     <>
       <Group justify="space-between" align="center" mb="md">
         <Group gap="sm" align="center">
-          <Title order={2} fz={20} fw={600}>
+          <Title order={2}>
             Admin · Users
           </Title>
           {counts.pending > 0 && (

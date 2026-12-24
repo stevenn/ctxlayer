@@ -12,7 +12,7 @@ const api = vi.hoisted(() => ({
 vi.mock('../lib/api', () => api)
 
 import { resetInbox } from '../lib/inbox'
-import { InboxPage } from '../routes/inbox'
+import { NotificationsPage } from '../routes/notifications'
 import { NotificationBell } from './notification-bell'
 
 const note = (id: number, more: Partial<AppNotification> = {}): AppNotification => ({
@@ -96,9 +96,9 @@ it('keeps what it had when loading fails', async () => {
   screen.getByRole('button', { name: 'Notifications, 1 unread' })
 })
 
-it('lists everything on the inbox page', async () => {
+it('lists everything on the page', async () => {
   has(note(2, { kind: 'reply', actor: null }), note(1, { kind: 'comment', read: true }))
-  show(<InboxPage />)
+  show(<NotificationsPage />)
   await screen.findByRole('link', { name: /A former member replied in a thread on Page 2/ })
   screen.getByRole('link', { name: /Ben commented on your page Page 1/ })
   has(note(2, { read: true }))
@@ -108,10 +108,24 @@ it('lists everything on the inbox page', async () => {
   )
 })
 
+it('marks one as read, and can show only what is unread', async () => {
+  has(note(2), note(1))
+  show(<NotificationsPage />)
+  has(note(2), note(1, { read: true }))
+  fireEvent.click(await screen.findByRole('button', { name: 'Mark as read: Page 1' }))
+  expect(api.markNotificationsRead).toHaveBeenCalledWith({ id: 1 })
+  await vi.waitFor(() =>
+    expect(screen.queryByRole('button', { name: 'Mark as read: Page 1' })).toBeNull()
+  )
+  fireEvent.click(screen.getByRole('radio', { name: 'Unread (1)' }))
+  expect(screen.queryByRole('link', { name: /Page 1/ })).toBeNull()
+  screen.getByRole('link', { name: /Page 2/ })
+})
+
 it('has a switch for email, where ctxlayer sends any', async () => {
   has()
-  const page = show(<InboxPage />)
-  await screen.findByText('Nothing here yet.')
+  const page = show(<NotificationsPage />)
+  await screen.findByText('Nothing here yet')
   expect(screen.queryByRole('switch')).toBeNull()
   page.unmount()
   api.fetchInbox.mockResolvedValue({
@@ -121,7 +135,7 @@ it('has a switch for email, where ctxlayer sends any', async () => {
     emailTo: 'ann@example.com'
   } satisfies Inbox)
   api.setNotificationEmail.mockResolvedValue(undefined)
-  show(<InboxPage />)
+  show(<NotificationsPage />)
   fireEvent.click(await screen.findByRole('switch', { name: /Email me/ }))
   expect(api.setNotificationEmail).toHaveBeenCalledWith(false)
   expect(screen.getByText('Goes to ann@example.com')).toBeTruthy()

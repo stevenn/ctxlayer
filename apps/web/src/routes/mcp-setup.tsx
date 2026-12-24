@@ -60,7 +60,7 @@ export function McpSetup() {
   return (
     <Stack gap="xl">
       <div>
-        <Title order={2} fz={20} fw={600} mb={6}>
+        <Title order={2} mb={6}>
           Connect ctxlayer to your AI tool
         </Title>
         <Text c="dimmed" fz="sm">

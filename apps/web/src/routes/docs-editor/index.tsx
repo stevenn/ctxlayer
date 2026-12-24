@@ -682,9 +682,6 @@ export function DocsEditor() {
       ) : (
         <Title
           order={1}
-          fz={22}
-          fw={600}
-          lh={1.2}
           onDoubleClick={beginRename}
           style={{
             cursor: doc.canEdit ? 'text' : 'default',

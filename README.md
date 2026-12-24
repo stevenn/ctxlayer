@@ -372,9 +372,9 @@ Design notes: [`docs/plan/P-artifacts.md`](docs/plan/P-artifacts.md).
 
 #### 2g. Email notifications (`EMAIL_FROM`)
 
-Optional. People find mentions, replies, comments and shared pages in their inbox in the
-app. With this on, what they have not read after 10 minutes also goes out by email. Each
-person can turn it off in their inbox.
+Optional. People find mentions, replies, comments and shared pages under
+**Notifications** in the app. With this on, what they have not read after 10 minutes also
+goes out by email. Each person can turn it off there.
 
 1. In the Cloudflare dashboard, onboard a domain under **Email Service › Email Sending**.
    A subdomain such as `notify.example.com` keeps it apart from other mail. Sending to

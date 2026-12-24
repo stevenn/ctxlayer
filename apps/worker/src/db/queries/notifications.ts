@@ -175,6 +175,15 @@ export async function markShareRead(env: Env, artifactId: string, userId: string
     .run()
 }
 
+/** This one has been read. Does nothing when it is someone else's. */
+export async function markNotificationRead(env: Env, userId: string, id: number): Promise<void> {
+  await env.DB.prepare(
+    `UPDATE notifications SET read_at = ?3 WHERE user_id = ?1 AND id = ?2 AND read_at IS NULL`
+  )
+    .bind(userId, id, nowSeconds())
+    .run()
+}
+
 /** Everything up to this one has been read. */
 export async function markNotificationsRead(env: Env, userId: string, upTo: number): Promise<void> {
   await env.DB.prepare(

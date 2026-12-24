@@ -36,6 +36,9 @@ export const THREAD_PARAM = 'thread'
 export const notificationPath = (n: Pick<AppNotification, 'artifactId' | 'threadId'>): string =>
   artifactPath(n.artifactId) + (n.threadId ? `?${THREAD_PARAM}=${n.threadId}` : '')
 
+/** The page with all of them, which is also where the emails link to. */
+export const NOTIFICATIONS_PATH = '/app/notifications'
+
 /** GET /api/notifications. */
 export const Inbox = z.object({
   unread: z.number(),
@@ -48,8 +51,9 @@ export const Inbox = z.object({
 })
 export type Inbox = z.infer<typeof Inbox>
 
-/** Everything up to one of them, or that a page was shared, now that it was opened. */
+/** One of them, everything up to one, or that a page was shared, now that it was opened. */
 export const MarkNotificationsReadRequest = z.union([
+  z.strictObject({ id: z.number().int().min(0) }),
   z.strictObject({ upTo: z.number().int().min(0) }),
   z.strictObject({ openedArtifact: z.string().min(1) })
 ])

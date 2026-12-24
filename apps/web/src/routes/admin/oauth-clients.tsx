@@ -121,7 +121,7 @@ export function AdminOAuthClients() {
   return (
     <>
       <Group justify="space-between" align="center" mb="md" gap="md" wrap="nowrap">
-        <Title order={2} fz={20} fw={600}>
+        <Title order={2}>
           Admin · OAuth clients
         </Title>
         <Group gap="md" wrap="nowrap">

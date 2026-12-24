@@ -68,7 +68,7 @@ export function AdminAudit() {
   return (
     <>
       <Group justify="space-between" align="center" mb="md" gap="md" wrap="wrap">
-        <Title order={2} fz={20} fw={600}>
+        <Title order={2}>
           Admin · Audit log
         </Title>
         <Group gap="xs">

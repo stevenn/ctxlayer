@@ -226,7 +226,7 @@ export function DocsWorkspace() {
     <div style={{ display: 'flex', flexDirection: 'column', height: '100%', minHeight: 0 }}>
       <Group justify="space-between" align="flex-start" mb="sm" gap="md" wrap="nowrap">
         <div>
-          <Title order={2} fz={20} fw={600} style={{ whiteSpace: 'nowrap' }}>
+          <Title order={2} style={{ whiteSpace: 'nowrap' }}>
             Context Library
           </Title>
           <Text c="dimmed" fz="sm">

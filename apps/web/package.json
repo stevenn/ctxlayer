@@ -20,6 +20,8 @@
     "@blocknote/mantine": "^0.51.2",
     "@blocknote/react": "^0.51.2",
     "@ctxlayer/shared": "workspace:*",
+    "@fontsource-variable/geist": "5.3.1",
+    "@fontsource-variable/newsreader": "5.3.1",
     "@mantine/core": "^9.2.1",
     "@mantine/hooks": "^9.2.1",
     "lib0": "^0.2.117",
