@@ -599,7 +599,7 @@ export function DocsEditor() {
   return (
     <Stack gap="sm" style={{ height: '100%' }}>
       {/* Action row spans full width. */}
-      <Group justify="space-between" align="center" wrap="nowrap">
+      <Group justify="space-between" align="center">
         <Group gap="xs">
           <Button
             variant="subtle"
@@ -695,26 +695,8 @@ export function DocsEditor() {
         </Title>
       )}
 
-      <div
-        style={{
-          display: 'grid',
-          gridTemplateColumns: 'minmax(0, 1fr) 240px',
-          gap: 24,
-          flex: 1,
-          minHeight: 0,
-          alignItems: 'start'
-        }}
-      >
-        <div
-          style={{
-            minHeight: 400,
-            border: '1px solid var(--border)',
-            borderRadius: 'var(--radius)',
-            overflow: 'auto',
-            background: 'var(--bg-surface)',
-            height: '100%'
-          }}
-        >
+      <div className="doc-editor-grid">
+        <div className="doc-editor-canvas">
           {collab && (
             <BlockNoteEditor
               key={doc.id}
@@ -732,17 +714,7 @@ export function DocsEditor() {
           )}
         </div>
 
-        <aside
-          style={{
-            display: 'flex',
-            flexDirection: 'column',
-            gap: 16,
-            position: 'sticky',
-            top: 0,
-            color: 'var(--text-dim)',
-            fontSize: 12
-          }}
-        >
+        <aside className="doc-editor-rail">
           {gitStatus && (
             <GitPanel
               status={gitStatus}

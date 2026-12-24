@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
+import { Group, Text } from '@mantine/core'
 import {
   USAGE_RANGE_DAYS,
   localDayIndex,
@@ -28,6 +29,8 @@ const M_BOTTOM = 24
 const M_TOP = 20
 const M_RIGHT = 8
 const DEFAULT_HEIGHT = 220
+// The surface that shows between the two parts of a bar.
+const SEGMENT_GAP = 2
 
 interface DailyBarsProps {
   rows: UsageDailyTotal[]
@@ -64,7 +67,27 @@ export function DailyBars({ rows, daysBack, offsetSec, height = DEFAULT_HEIGHT }
           height={height}
         />
       )}
+      <Group gap="md" mt={4}>
+        <LegendItem color="var(--chart-request)" label="Request tokens" />
+        <LegendItem color="var(--chart-response)" label="Response tokens" />
+        <LegendItem color="var(--mantine-color-red-6)" label="Day with errors" dot />
+      </Group>
     </div>
+  )
+}
+
+function LegendItem({ color, label, dot }: { color: string; label: string; dot?: boolean }) {
+  const size = dot ? 6 : 10
+  return (
+    <Group gap={6}>
+      <span
+        aria-hidden
+        style={{ width: size, height: size, borderRadius: dot ? '50%' : 2, background: color }}
+      />
+      <Text fz="xs" c="dimmed">
+        {label}
+      </Text>
+    </Group>
   )
 }
 
@@ -176,8 +199,8 @@ function Bars({
               x={x + padX}
               y={yTop}
               width={Math.max(0, barWidth - 2 * padX)}
-              height={Math.max(0, totalH - reqH)}
-              fill="var(--mantine-color-blue-4)"
+              height={Math.max(0, totalH - reqH - SEGMENT_GAP)}
+              fill="var(--chart-response)"
             />
             {/* req tokens (bottom half) */}
             <rect
@@ -185,13 +208,13 @@ function Bars({
               y={yBaseline - reqH}
               width={Math.max(0, barWidth - 2 * padX)}
               height={Math.max(0, reqH)}
-              fill="var(--mantine-color-violet-5)"
+              fill="var(--chart-request)"
             />
             {d.errors > 0 && (
               <circle
                 cx={x + barWidth / 2}
                 cy={M_TOP + 4}
-                r={2}
+                r={3}
                 fill="var(--mantine-color-red-6)"
               />
             )}

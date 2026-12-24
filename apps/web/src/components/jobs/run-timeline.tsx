@@ -84,7 +84,7 @@ function Lanes({
   const plotW = Math.max(0, width - M_LEFT - M_RIGHT)
   const x = (ts: number) => M_LEFT + ((ts - start) / span) * plotW
 
-  const ticks = timeTicks(start, now)
+  const ticks = timeTicks(start, now, Math.max(1, Math.min(5, Math.floor(plotW / 60))))
 
   if (runs.length === 0) {
     return (
@@ -262,8 +262,7 @@ function LegendItem({ label, children }: { label: string; children: React.ReactN
 }
 
 /** ~5 evenly spaced ticks labeled with the local short date. */
-function timeTicks(start: number, end: number): Array<{ ts: number; label: string }> {
-  const n = 5
+function timeTicks(start: number, end: number, n: number): Array<{ ts: number; label: string }> {
   const out: Array<{ ts: number; label: string }> = []
   for (let i = 0; i <= n; i++) {
     const ts = start + ((end - start) * i) / n
