@@ -944,8 +944,10 @@ table:hover .bn-table-cell-handle {
   min-width: 0;
   min-height: 0;
 }
-/* Folders and docs in one tree, on compact rows. */
+/* Folders and docs in one tree, on compact rows. The box is as tall as the
+   preview next to it, however short the tree. */
 .doc-tree {
+  flex: 1 1 auto;
   min-height: 0;
   overflow: auto;
   padding: 4px;
