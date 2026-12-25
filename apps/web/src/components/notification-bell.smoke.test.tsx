@@ -5,6 +5,7 @@ import { MemoryRouter } from 'react-router-dom'
 import { beforeEach, expect, it, vi } from 'vitest'
 
 const api = vi.hoisted(() => ({
+  deleteNotification: vi.fn(),
   fetchInbox: vi.fn(),
   markNotificationsRead: vi.fn(),
   setNotificationEmail: vi.fn()
@@ -49,6 +50,7 @@ beforeEach(() => {
   vi.clearAllMocks()
   resetInbox()
   api.markNotificationsRead.mockResolvedValue(undefined)
+  api.deleteNotification.mockResolvedValue(undefined)
 })
 
 it('counts what is unread and links to each thread', async () => {
@@ -96,10 +98,12 @@ it('keeps what it had when loading fails', async () => {
   screen.getByRole('button', { name: 'Notifications, 1 unread' })
 })
 
-it('lists everything on the page', async () => {
+it('lists what is unread on the page, and everything when asked', async () => {
   has(note(2, { kind: 'reply', actor: null }), note(1, { kind: 'comment', read: true }))
   show(<NotificationsPage />)
   await screen.findByRole('link', { name: /A former member replied in a thread on Page 2/ })
+  expect(screen.queryByRole('link', { name: /Page 1/ })).toBeNull()
+  fireEvent.click(screen.getByRole('radio', { name: 'All' }))
   screen.getByRole('link', { name: /Ben commented on your page Page 1/ })
   has(note(2, { read: true }))
   fireEvent.click(screen.getByRole('button', { name: 'Mark all as read' }))
@@ -108,7 +112,7 @@ it('lists everything on the page', async () => {
   )
 })
 
-it('marks one as read, and can show only what is unread', async () => {
+it('marks one as read, which takes it out of what is unread', async () => {
   has(note(2), note(1))
   show(<NotificationsPage />)
   has(note(2), note(1, { read: true }))
@@ -117,9 +121,23 @@ it('marks one as read, and can show only what is unread', async () => {
   await vi.waitFor(() =>
     expect(screen.queryByRole('button', { name: 'Mark as read: Page 1' })).toBeNull()
   )
-  fireEvent.click(screen.getByRole('radio', { name: 'Unread (1)' }))
   expect(screen.queryByRole('link', { name: /Page 1/ })).toBeNull()
   screen.getByRole('link', { name: /Page 2/ })
+})
+
+it('dismisses one, read or not', async () => {
+  has(note(2), note(1, { read: true }))
+  show(<NotificationsPage />)
+  await screen.findByRole('link', { name: /Page 2/ })
+  fireEvent.click(screen.getByRole('radio', { name: 'All' }))
+  has(note(2))
+  fireEvent.click(screen.getByRole('button', { name: 'Dismiss: Page 1' }))
+  expect(api.deleteNotification).toHaveBeenCalledWith(1)
+  await vi.waitFor(() => expect(screen.queryByRole('link', { name: /Page 1/ })).toBeNull())
+  has()
+  fireEvent.click(screen.getByRole('button', { name: 'Dismiss: Page 2' }))
+  expect(api.deleteNotification).toHaveBeenCalledWith(2)
+  await screen.findByText('Nothing here yet')
 })
 
 it('has a switch for email, where ctxlayer sends any', async () => {

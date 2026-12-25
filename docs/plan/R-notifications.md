@@ -34,6 +34,8 @@ Status: both phases are built.
 - Opening the comments of a page marks what is about them as read, and opening the page
   that it was shared. "Mark as read" is for one of them. "Mark all as read" goes up to
   the newest one shown.
+- The page Notifications opens on what is unread. "Dismiss" deletes one, read or not, for
+  that person only.
 - Access is checked when the inbox is read, not when a notification is made. A `share`
   needs `view`, the others `comment`. Who gets access back sees them again.
 - A deleted comment or page takes its notifications along.
@@ -42,7 +44,8 @@ Table `notifications` (migration `0050`): person, kind, artifact, comment, who d
 when it was read. No text and no title. Read ones are deleted after 90 days, by the nightly
 job.
 
-REST: `GET /api/notifications`, `PUT /api/notifications/read`.
+REST: `GET /api/notifications`, `PUT /api/notifications/read`,
+`DELETE /api/notifications/:id`.
 
 Agents have no inbox tool. `list_artifacts` gives unread mentions as `user_is_mentioned`,
 and an agent that reads something does not mark it as read.
