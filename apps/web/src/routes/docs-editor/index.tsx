@@ -373,6 +373,7 @@ export function DocsEditor() {
 
     const onUpdate = (_update: Uint8Array, origin: unknown) => {
       if (origin === provider) return // remote update; the leader on the originating tab will save
+      if (seedingRef.current) return // loading stored text is not an edit
       dirty = true
       if (idleTimer != null) clearTimeout(idleTimer)
       idleTimer = window.setTimeout(save, SAVE_IDLE_MS)
@@ -381,7 +382,6 @@ export function DocsEditor() {
       // until an explicit Save/Discard; autosave only flips the badge to
       // "autosaved". Dedupe via functional update so we don't re-render on
       // every keystroke once already showing "unsaved".
-      if (seedingRef.current) return
       dirtyRef.current = true
       setDirty(true)
       setSaveState((prev) => (prev.kind === 'dirty' ? prev : { kind: 'dirty' }))
