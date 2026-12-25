@@ -10,9 +10,9 @@ import {
   Textarea,
   TextInput
 } from '@mantine/core'
-import type { AdminGitSourceRow, GitOAuthConfigRequest, GitProvider } from '@ctxlayer/shared'
+import type { AdminGitConnectionRow, GitOAuthConfigRequest, GitProvider } from '@ctxlayer/shared'
 import { CopyableValue } from '../../../components/copyable-value'
-import { Section } from './helpers'
+import { Section } from '../git-sources/helpers'
 
 const OAUTH_HINTS: Record<GitProvider, string> = {
   github:
@@ -54,7 +54,7 @@ export function OAuthSection({
   onClear,
   onDisconnect
 }: {
-  row: AdminGitSourceRow
+  row: AdminGitConnectionRow
   busy: boolean
   onSave: (cfg: GitOAuthConfigRequest) => void
   onClear: () => void
@@ -97,12 +97,15 @@ export function OAuthSection({
     /^https:\/\//.test(authorizeUrl.trim()) &&
     /^https:\/\//.test(tokenUrl.trim())
 
-  // Admin connects THEMSELVES via the static OAuth dance; return_to=admin
-  // comes back to this repo's page. Full-page nav — OAuth needs real browser
-  // redirects, not fetch. Mirrors the upstreams ConnectionSection button.
+  // Admin connects THEMSELVES via the static OAuth dance. The start route is
+  // keyed by a repo (visibility is checked per repo), so any repo of the
+  // connection will do; return_to=connection comes back to this page.
+  // Full-page nav — OAuth needs real browser redirects, not fetch.
+  const viaRepo = row.repos[0]?.id
   const startOauth = () => {
+    if (!viaRepo) return
     window.location.assign(
-      `/api/git-sources/${encodeURIComponent(row.id)}/oauth/start?return_to=admin`
+      `/api/git-sources/${encodeURIComponent(viaRepo)}/oauth/start?return_to=connection`
     )
   }
 
@@ -135,7 +138,7 @@ export function OAuthSection({
                     Disconnect
                   </Button>
                 )}
-                <Button size="xs" onClick={startOauth} disabled={busy}>
+                <Button size="xs" onClick={startOauth} disabled={busy || !viaRepo}>
                   {row.currentUserConnected ? 'Reconnect' : 'Connect'}
                 </Button>
               </Group>

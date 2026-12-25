@@ -6,11 +6,13 @@ import {
   getGitSharedCredential,
   getGitSourceById,
   gitAdminRowFor,
-  isGitSourceVisibleToUser,
-  replaceGitSourceVisibility,
-  upsertGitSharedCredential
+  isGitSourceVisibleToUser
 } from '../../src/db/queries/git-sources'
-import { setGitConnectionAuthConfig } from '../../src/db/queries/git-connections'
+import {
+  replaceGitConnectionVisibility,
+  setGitConnectionAuthConfig,
+  upsertGitConnectionSharedCredential
+} from '../../src/db/queries/git-connections'
 
 /**
  * Phase-1 payoff of the connection/repo split (migration 0030): auth lives on
@@ -77,7 +79,7 @@ describe('git connection sharing (0030)', () => {
     expect(b.connection_id).toBe(a.connection_id)
 
     // Set the shared token via repo A; reading via repo B must find it.
-    await upsertGitSharedCredential(testEnv, a.id, { ...sealed, createdBy: 'u-1' })
+    await upsertGitConnectionSharedCredential(testEnv, a.connection_id, { ...sealed, createdBy: 'u-1' })
     const viaB = await getGitSharedCredential(testEnv, b.id)
     expect(viaB).not.toBeNull()
     expect(Array.from(viaB!.ciphertext)).toEqual([1, 2, 3])
@@ -103,7 +105,7 @@ describe('git connection sharing (0030)', () => {
       connectionId: a.connection_id,
       createdBy: 'u-1'
     })
-    await replaceGitSourceVisibility(testEnv, a.id, [{ scopeKind: 'everyone', scopeId: null }])
+    await replaceGitConnectionVisibility(testEnv, a.connection_id, [{ scopeKind: 'everyone', scopeId: null }])
     expect(await isGitSourceVisibleToUser(testEnv, b.id, 'u-1')).toBe(true)
     // sanity: the row round-trips with its connection
     expect((await getGitSourceById(testEnv, b.id))?.connection_id).toBe(a.connection_id)

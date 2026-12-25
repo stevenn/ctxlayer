@@ -33,6 +33,8 @@ import { adminAuditRoute } from './api/admin-audit'
 import { adminOAuthClientsRoute } from './api/admin-oauth-clients'
 import { adminUpstreamsRoute } from './api/admin-upstreams'
 import { adminGitSourcesRoute } from './api/admin-git-sources'
+import { adminGitConnectionsRoute } from './api/admin-git-connections'
+import { adminGitDiscoveryRoute } from './api/admin-git-discovery'
 import { adminDocsRoute } from './api/admin-docs'
 import { adminUsersRoute } from './api/admin-users'
 import { adminInvitesRoute } from './api/admin-invites'
@@ -107,6 +109,8 @@ app.route('/api/admin/products', adminProductsRoute)
 app.route('/api/admin/team-products', adminTeamProductsRoute)
 app.route('/api/admin/upstreams', adminUpstreamsRoute)
 app.route('/api/admin/git-sources', adminGitSourcesRoute)
+app.route('/api/admin/git-connections', adminGitConnectionsRoute)
+app.route('/api/admin/git-connections', adminGitDiscoveryRoute)
 app.route('/api/admin/docs', adminDocsRoute)
 app.route('/api/admin/users', adminUsersRoute)
 app.route('/api/admin/invites', adminInvitesRoute)

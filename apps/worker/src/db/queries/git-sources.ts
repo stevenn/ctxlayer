@@ -22,7 +22,6 @@ import { publicUrl } from '../../util/public-url'
 import type { Env } from '../../env'
 import type {
   AdminGitSourceRow,
-  GitOAuthPublic,
   GitCredStrategy,
   GitProvider,
   GitSyncInterval,
@@ -32,7 +31,7 @@ import type {
   VisibilityRulePayload
 } from '@ctxlayer/shared'
 import { buildPatchUpdate, newId } from './util'
-import { getGitConnectionForSource } from './git-connections'
+import { getGitConnectionForSource, oauthPublic, oauthSecretIsSet } from './git-connections'
 import { findById as findUserById } from './users'
 
 // ----- git_sources -------------------------------------------------------
@@ -68,18 +67,28 @@ export interface GitSourceRow {
   updated_at: number
 }
 
-const SELECT_GIT_SOURCE = `SELECT id, slug, display_name, connection_id, provider, base_url, owner, project,
-  repo, branch, path_prefix, read_strategy, write_strategy, folder_root, sync_interval, product_id,
-  enabled, last_synced_at, last_sync_status, last_sync_error, sync_as_user_id, created_by, created_at, updated_at
-  FROM git_sources`
+// Provider, host and credential strategies are the CONNECTION's (migration
+// 0054): every reader of a repo row sees them through this join, so there is
+// one place that says how a repo authenticates. The same-named columns on
+// `git_sources` are leftovers, read only for a row that has no connection
+// (which the app never creates) so that such a row still loads.
+const SELECT_GIT_SOURCE = `SELECT s.id, s.slug, s.display_name, s.connection_id,
+  COALESCE(c.provider, s.provider) AS provider,
+  CASE WHEN c.id IS NULL THEN s.base_url ELSE c.base_url END AS base_url,
+  s.owner, s.project, s.repo, s.branch, s.path_prefix,
+  COALESCE(c.read_strategy, s.read_strategy) AS read_strategy,
+  COALESCE(c.write_strategy, s.write_strategy) AS write_strategy,
+  s.folder_root, s.sync_interval, s.product_id, s.enabled, s.last_synced_at, s.last_sync_status,
+  s.last_sync_error, s.sync_as_user_id, s.created_by, s.created_at, s.updated_at
+  FROM git_sources s LEFT JOIN git_connections c ON c.id = s.connection_id`
 
 export async function listGitSources(env: Env): Promise<GitSourceRow[]> {
-  const res = await env.DB.prepare(`${SELECT_GIT_SOURCE} ORDER BY display_name`).all<GitSourceRow>()
+  const res = await env.DB.prepare(`${SELECT_GIT_SOURCE} ORDER BY s.display_name`).all<GitSourceRow>()
   return res.results ?? []
 }
 
 export async function listEnabledGitSources(env: Env): Promise<GitSourceRow[]> {
-  const res = await env.DB.prepare(`${SELECT_GIT_SOURCE} WHERE enabled = 1`).all<GitSourceRow>()
+  const res = await env.DB.prepare(`${SELECT_GIT_SOURCE} WHERE s.enabled = 1`).all<GitSourceRow>()
   return res.results ?? []
 }
 
@@ -121,10 +130,27 @@ export async function clearDanglingGitSyncIdentities(env: Env): Promise<number> 
 }
 
 export async function getGitSourceById(env: Env, id: string): Promise<GitSourceRow | null> {
-  const row = await env.DB.prepare(`${SELECT_GIT_SOURCE} WHERE id = ?1`)
+  const row = await env.DB.prepare(`${SELECT_GIT_SOURCE} WHERE s.id = ?1`)
     .bind(id)
     .first<GitSourceRow>()
   return row ?? null
+}
+
+/**
+ * Any one repo of a connection. Credentials are stored per connection but
+ * resolved through a repo row, so connection-level work (listing what the
+ * token can reach) borrows one. Null only for a connection with no repos,
+ * which the app never leaves behind.
+ */
+export async function getAnyGitSourceOfConnection(
+  env: Env,
+  connectionId: string
+): Promise<GitSourceRow | null> {
+  return (
+    (await env.DB.prepare(`${SELECT_GIT_SOURCE} WHERE s.connection_id = ?1 ORDER BY s.created_at LIMIT 1`)
+      .bind(connectionId)
+      .first<GitSourceRow>()) ?? null
+  )
 }
 
 export interface CreateGitSourceInput {
@@ -224,8 +250,6 @@ export interface PatchGitSourceInput {
   branch?: string
   pathPrefix?: string
   productId?: string | null
-  readStrategy?: GitCredStrategy
-  writeStrategy?: GitCredStrategy
   folderRoot?: string
   syncInterval?: GitSyncInterval
   enabled?: boolean
@@ -246,8 +270,6 @@ export async function patchGitSource(
       branch: patch.branch,
       path_prefix: patch.pathPrefix,
       product_id: patch.productId,
-      read_strategy: patch.readStrategy,
-      write_strategy: patch.writeStrategy,
       folder_root: patch.folderRoot,
       sync_interval: patch.syncInterval,
       enabled: patch.enabled === undefined ? undefined : patch.enabled ? 1 : 0
@@ -319,30 +341,6 @@ async function listVisibilityForGitSource(
     scopeKind: r.scope_kind,
     scopeId: r.scope_kind === 'everyone' ? null : r.scope_id
   }))
-}
-
-export async function replaceGitSourceVisibility(
-  env: Env,
-  gitSourceId: string,
-  rules: VisibilityRulePayload[]
-): Promise<void> {
-  const stmts: D1PreparedStatement[] = [
-    env.DB.prepare(
-      `DELETE FROM git_connection_visibility WHERE connection_id = ${CONN_OF('?1')}`
-    ).bind(gitSourceId)
-  ]
-  for (const r of rules) {
-    const scopeId = r.scopeKind === 'everyone' ? '' : (r.scopeId ?? '')
-    if (r.scopeKind !== 'everyone' && !scopeId) continue
-    stmts.push(
-      env.DB.prepare(
-        `INSERT INTO git_connection_visibility (connection_id, scope_kind, scope_id)
-         VALUES (${CONN_OF('?1')}, ?2, ?3)
-         ON CONFLICT (connection_id, scope_kind, scope_id) DO NOTHING`
-      ).bind(gitSourceId, r.scopeKind, scopeId)
-    )
-  }
-  await env.DB.batch(stmts)
 }
 
 export type GitSourceAccessResult =
@@ -435,31 +433,6 @@ export interface SealedInput {
   ciphertext: Uint8Array
   iv: Uint8Array
   keyVersion: number
-}
-
-export async function upsertGitSharedCredential(
-  env: Env,
-  gitSourceId: string,
-  input: SealedInput & { createdBy: string }
-): Promise<void> {
-  const now = Math.floor(Date.now() / 1000)
-  await env.DB.prepare(
-    `INSERT INTO git_shared_credentials
-       (connection_id, kind, ciphertext, iv, key_version, created_by, created_at, updated_at)
-     VALUES (${CONN_OF('?1')}, 'bearer', ?2, ?3, ?4, ?5, ?6, ?6)
-     ON CONFLICT (connection_id) DO UPDATE SET
-       ciphertext = excluded.ciphertext, iv = excluded.iv,
-       key_version = excluded.key_version, created_by = excluded.created_by,
-       updated_at = excluded.updated_at`
-  )
-    .bind(gitSourceId, input.ciphertext, input.iv, input.keyVersion, input.createdBy, now)
-    .run()
-}
-
-export async function deleteGitSharedCredential(env: Env, gitSourceId: string): Promise<void> {
-  await env.DB.prepare(`DELETE FROM git_shared_credentials WHERE connection_id = ${CONN_OF('?1')}`)
-    .bind(gitSourceId)
-    .run()
 }
 
 export interface GitUserCredentialRow {
@@ -774,6 +747,7 @@ export async function gitAdminRowFor(
     slug: row.slug,
     displayName: row.display_name,
     connectionId: row.connection_id,
+    connectionName: connection?.display_name ?? '',
     provider: row.provider,
     baseUrl: row.base_url,
     owner: row.owner,
@@ -803,31 +777,6 @@ export async function gitAdminRowFor(
     currentUserConnected: userConnected,
     createdAt: row.created_at,
     updatedAt: row.updated_at
-  }
-}
-
-/** Non-secret view of the static-OAuth config (clientId + URLs + scopes), or null. */
-function oauthPublic(authConfig: string | null): GitOAuthPublic | null {
-  const o = parseOauthBlock(authConfig)
-  const clientId = typeof o?.clientId === 'string' ? o.clientId : ''
-  const authorizeUrl = typeof o?.authorizeUrl === 'string' ? o.authorizeUrl : ''
-  const tokenUrl = typeof o?.tokenUrl === 'string' ? o.tokenUrl : ''
-  if (!clientId || !authorizeUrl || !tokenUrl) return null
-  const scopes =
-    o && Array.isArray(o.scopes) ? o.scopes.filter((s): s is string => typeof s === 'string') : []
-  return { clientId, authorizeUrl, tokenUrl, scopes }
-}
-
-function oauthSecretIsSet(authConfig: string | null): boolean {
-  return Boolean(parseOauthBlock(authConfig)?.clientSecretCiphertext)
-}
-
-function parseOauthBlock(authConfig: string | null): Record<string, unknown> | undefined {
-  if (!authConfig) return undefined
-  try {
-    return (JSON.parse(authConfig) as { oauth?: Record<string, unknown> }).oauth
-  } catch {
-    return undefined
   }
 }
 

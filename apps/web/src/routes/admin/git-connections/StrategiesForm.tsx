@@ -1,18 +1,22 @@
 import { useEffect, useState } from 'react'
 import { Select, Stack } from '@mantine/core'
-import type { AdminGitSourceRow, GitCredStrategy, UpdateGitSourceRequest } from '@ctxlayer/shared'
+import type {
+  AdminGitConnectionRow,
+  GitCredStrategy,
+  UpdateGitConnectionRequest
+} from '@ctxlayer/shared'
 import { SaveBar } from '../../../components/detail-page'
-import { Section, STRATEGY_OPTIONS } from './helpers'
+import { Section, STRATEGY_OPTIONS } from '../git-sources/helpers'
 
-/** Whose credentials read the repository, and whose send changes back. */
-export function CredentialsForm({
+/** Whose credentials read this connection's repositories, and whose send changes back. */
+export function StrategiesForm({
   row,
   busy,
   onSave
 }: {
-  row: AdminGitSourceRow
+  row: AdminGitConnectionRow
   busy: boolean
-  onSave: (patch: UpdateGitSourceRequest) => void
+  onSave: (patch: UpdateGitConnectionRequest) => void
 }) {
   const [read, setRead] = useState<GitCredStrategy>(row.readStrategy)
   const [write, setWrite] = useState<GitCredStrategy>(row.writeStrategy)
@@ -26,12 +30,12 @@ export function CredentialsForm({
     <Section title="Whose credentials are used">
       <Stack gap="sm">
         <Select
-          label="Reading the repository"
+          label="Reading the repositories"
           data={STRATEGY_OPTIONS}
           value={read}
           onChange={(v) => v && setRead(v as GitCredStrategy)}
           allowDeselect={false}
-          description="A shared token keeps the scheduled check running by itself. With personal credentials, one person's connection has to be chosen for it (below)."
+          description="A shared token keeps the scheduled check running by itself. With personal credentials, each repository needs one person's connection chosen for it (on the repository's page)."
         />
         <Select
           label="Sending changes back"

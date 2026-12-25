@@ -4,10 +4,10 @@ import type { Env } from '../../src/env'
 import {
   createGitSource,
   gitAdminRowFor,
-  patchGitSource,
   setGitSyncIdentity,
   type GitSourceRow
 } from '../../src/db/queries/git-sources'
+import { patchGitConnection } from '../../src/db/queries/git-connections'
 import { listDueGitSyncs } from '../../src/git/sync'
 
 /**
@@ -41,7 +41,7 @@ async function seedSource(slug: string, readStrategy: 'shared_bearer' | 'user_oa
     createdBy: 'u-1'
   })
   if (readStrategy !== row.read_strategy) {
-    await patchGitSource(testEnv, row.id, { readStrategy })
+    await patchGitConnection(testEnv, row.connection_id, { readStrategy })
   }
   return row
 }

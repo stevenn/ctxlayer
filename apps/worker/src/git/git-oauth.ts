@@ -36,7 +36,10 @@ const VERIFIER_TTL_SECONDS = 600
 /** Where to bounce the user after the callback completes (validated targets). */
 export interface GitOAuthReturn {
   docId?: string
+  /** Back to the repo's admin page. */
   admin?: boolean
+  /** Back to the admin page of the repo's connection. */
+  connection?: boolean
 }
 
 interface StoredGitVerifier {
