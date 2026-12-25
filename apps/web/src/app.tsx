@@ -80,7 +80,7 @@ export function appRoutes() {
         <Route errorElement={<RouteError inShell />}>
           <Route index element={<Navigate to="/app/search" replace />} />
           <Route path="search" element={<SearchHome />} />
-          {/* Browse workspace: tree + list + read-only preview. The :id
+          {/* Browse workspace: tree of docs + read-only preview. The :id
               variant previews that doc in place (deep-linkable). Editing is
               the explicit, separate /edit route below. */}
           <Route path="docs" element={<DocsWorkspace />} />

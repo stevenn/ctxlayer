@@ -1,18 +1,6 @@
 import { personLabel } from '../../lib/person'
-import type { DocSummary, FolderTreeNode } from '@ctxlayer/shared'
+import type { DocSummary } from '@ctxlayer/shared'
 import { explain as explainBase } from '../../lib/explain'
-
-// The library is split into two top-level groups: authored docs (Home)
-// and git-synced docs (Code Docs). Selection tracks which group + folder.
-export type FolderGroup = 'home' | 'code'
-export interface FolderSelection {
-  group: FolderGroup
-  path: string | null
-  // Only meaningful for the code group: which git source (repo) the
-  // selection is scoped to. Code docs hang under a virtual per-repo node,
-  // so a folder path alone isn't unique across repos. Undefined for home.
-  sourceId?: string | null
-}
 
 export const EMPTY_DOCS: DocSummary[] = []
 
@@ -21,109 +9,60 @@ export const isGitDoc = (d: DocSummary): boolean => d.gitSourceId != null
 export interface TreeNode {
   // Just the leaf segment, e.g. "v2" within "/specs/api/v2".
   label: string
-  // Absolute path; null only for the synthetic root.
+  // Absolute path; null only for the root (Home, or a repo).
   path: string | null
-  docCount: number
+  // Docs directly in this folder, by title.
+  docs: DocSummary[]
+  // Docs here and in every folder below. Also the delete gate's count.
   descendantDocCount: number
   children: TreeNode[]
 }
 
 /**
- * Build a real tree from the flat folder list. The server returns one
- * row per populated path; intermediate ancestors aren't necessarily
- * populated and may not appear, so we synthesise them here with zero
- * direct doc count.
- *
- * Root node represents "docs with no folder" — selecting a folder shows
- * only docs directly in it, so the root is *not* a synthetic "everything"
- * bucket. `descendantDocCount` is still tracked so the delete gate can
- * refuse to drop a folder that has docs below it.
+ * Build the folder tree of one group of docs. Folders only exist through the
+ * docs in them, so the docs list is a complete source; ancestors that hold no
+ * docs of their own are filled in on the way.
  */
-/**
- * Derive folder-tree nodes from a set of docs (one group). Every folder
- * is represented by ≥1 doc (no empty folders exist in the storage model),
- * so the docs list is a complete source — including ancestors, with the
- * descendant counts the delete-gate needs.
- */
-export function computeFolderNodes(docs: DocSummary[]): FolderTreeNode[] {
-  const paths = new Set<string>()
-  for (const d of docs) {
-    if (!d.folder) continue
-    const segs = d.folder.slice(1).split('/')
-    for (let i = 1; i <= segs.length; i++) paths.add('/' + segs.slice(0, i).join('/'))
-  }
-  const nodes: FolderTreeNode[] = []
-  for (const path of paths) {
-    let docCount = 0
-    let descendantDocCount = 0
-    for (const d of docs) {
-      if (!d.folder) continue
-      if (d.folder === path) docCount++
-      if (d.folder === path || d.folder.startsWith(`${path}/`)) descendantDocCount++
-    }
-    nodes.push({ path, docCount, descendantDocCount })
-  }
-  return nodes
-}
-
-export function buildTree(
-  folders: FolderTreeNode[],
-  rootDocCount: number,
-  rootLabel: string
-): TreeNode {
-  const root: TreeNode = {
-    label: rootLabel,
-    path: null,
-    docCount: rootDocCount,
-    descendantDocCount: rootDocCount,
+export function buildTree(docs: DocSummary[], rootLabel: string): TreeNode {
+  const newNode = (label: string, path: string | null): TreeNode => ({
+    label,
+    path,
+    docs: [],
+    descendantDocCount: 0,
     children: []
-  }
-  // Index by path for synthesised-parent lookup.
+  })
+  const root = newNode(rootLabel, null)
   const byPath = new Map<string, TreeNode>()
-  byPath.set('', root)
-
-  const sorted = [...folders].sort((a, b) => a.path.localeCompare(b.path))
-  for (const f of sorted) {
-    const segments = f.path.slice(1).split('/')
-    let parentKey = ''
-    for (let i = 0; i < segments.length; i++) {
-      const path = '/' + segments.slice(0, i + 1).join('/')
-      let node = byPath.get(path)
-      if (!node) {
-        node = {
-          label: segments[i] ?? '',
-          path,
-          docCount: 0,
-          descendantDocCount: 0,
-          children: []
-        }
-        byPath.set(path, node)
-        const parent = byPath.get(parentKey) ?? root
-        parent.children.push(node)
+  for (const doc of docs) {
+    let node = root
+    node.descendantDocCount++
+    let path = ''
+    for (const segment of doc.folder?.slice(1).split('/') ?? []) {
+      path += `/${segment}`
+      let child = byPath.get(path)
+      if (!child) {
+        child = newNode(segment, path)
+        byPath.set(path, child)
+        node.children.push(child)
       }
-      if (path === f.path) {
-        node.docCount = f.docCount
-        node.descendantDocCount = f.descendantDocCount
-      }
-      parentKey = path
+      child.descendantDocCount++
+      node = child
     }
+    node.docs.push(doc)
+  }
+  for (const node of [root, ...byPath.values()]) {
+    node.children.sort((a, b) => a.label.localeCompare(b.label))
+    node.docs.sort((a, b) => a.title.localeCompare(b.title))
   }
   return root
 }
 
 export interface RepoGroup {
   sourceId: string
-  label: string
   tree: TreeNode
 }
 
-/**
- * Group git-synced docs by their source repo, building a folder subtree
- * per repo. Each repo becomes a virtual top-level node (path === null)
- * whose badge counts every doc in the repo and whose folder children
- * narrow to exact paths — so the library hierarchy reads
- * `Code Docs › <repo> › <folder…>`. Sorted by repo label for stability.
- */
+/** One tree per git source, sorted by repo name. */
 export function groupCodeDocsByRepo(docs: DocSummary[]): RepoGroup[] {
   const bySource = new Map<string, DocSummary[]>()
   for (const d of docs) {
@@ -132,23 +71,19 @@ export function groupCodeDocsByRepo(docs: DocSummary[]): RepoGroup[] {
     if (arr) arr.push(d)
     else bySource.set(d.gitSourceId, [d])
   }
-  const groups: RepoGroup[] = []
-  for (const [sourceId, repoDocs] of bySource) {
-    const first = repoDocs[0]!
-    const label = first.gitSourceName || first.gitSourceSlug || 'Unknown repo'
-    // Mirror the Home root: the repo node lists only docs sitting directly
-    // at the repo's top level (no sub-folder) and its badge counts those;
-    // sub-folders narrow from there. Exact-folder matching, same as the
-    // authored-doc browser — no recursive dump of the whole repo.
-    const tree = buildTree(
-      computeFolderNodes(repoDocs),
-      repoDocs.filter((d) => !d.folder).length,
-      label
-    )
-    groups.push({ sourceId, label, tree })
-  }
-  groups.sort((a, b) => a.label.localeCompare(b.label))
-  return groups
+  return [...bySource]
+    .map(([sourceId, repoDocs]) => {
+      const first = repoDocs[0]
+      const label = first?.gitSourceName || first?.gitSourceSlug || 'Unknown repo'
+      return { sourceId, tree: buildTree(repoDocs, label) }
+    })
+    .sort((a, b) => a.tree.label.localeCompare(b.tree.label))
+}
+
+/** Whether a folder and a title say the same thing ("aws-mail-job", "AwsMailJob"). */
+export function isSameName(a: string, b: string): boolean {
+  const key = (s: string) => s.toLowerCase().replace(/[^\p{L}\p{N}]/gu, '')
+  return key(a) === key(b)
 }
 
 export function filterDocs(docs: DocSummary[], query: string): DocSummary[] {
@@ -157,6 +92,7 @@ export function filterDocs(docs: DocSummary[], query: string): DocSummary[] {
   return docs.filter((d) => {
     if (d.title.toLowerCase().includes(q)) return true
     if (d.slug.toLowerCase().includes(q)) return true
+    if (d.folder?.toLowerCase().includes(q)) return true
     const creator = personLabel(d.createdBy).toLowerCase()
     if (creator.includes(q)) return true
     const editor = personLabel(d.updatedBy ?? d.createdBy).toLowerCase()

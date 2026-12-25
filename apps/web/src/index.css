@@ -923,7 +923,7 @@ table:hover .bn-table-cell-handle {
 .doc-library {
   display: grid;
   flex: 1;
-  grid-template-columns: 300px minmax(0, 1fr);
+  grid-template-columns: clamp(220px, 28%, 300px) minmax(0, 1fr);
   /* Pin the single row to the available height so each column scrolls inside
      its own box: an `auto` row grows to the tallest column (a long tree) and
      the whole page scrolls instead. */
@@ -938,15 +938,104 @@ table:hover .bn-table-cell-handle {
   min-width: 0;
   min-height: 0;
 }
-/* On a phone the folders come above the list, and the page scrolls. */
-@media (max-width: 760px) {
+/* Folders and docs in one tree, on compact rows. */
+.doc-tree {
+  min-height: 0;
+  overflow: auto;
+  padding: 4px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--bg-surface);
+}
+.doc-tree-heading {
+  margin-top: 6px;
+  padding: 8px 6px 4px;
+  border-top: 1px solid var(--border);
+  color: var(--text-dim);
+  font-size: 11px;
+  font-weight: 600;
+}
+.doc-tree-row {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-height: 26px;
+  padding-right: 6px;
+  border-radius: 4px;
+  font-size: 13px;
+  cursor: pointer;
+}
+.doc-tree-row:hover {
+  background: color-mix(in srgb, var(--text) 5%, transparent);
+}
+.doc-tree-row[aria-current] {
+  background: color-mix(in srgb, var(--text) 9%, transparent);
+  font-weight: 500;
+}
+.doc-tree-caret {
+  flex: 0 0 14px;
+  color: var(--text-dim);
+  font-size: 8px;
+  text-align: center;
+  transition: transform 120ms ease;
+}
+.doc-tree-caret[data-open="false"] {
+  transform: rotate(-90deg);
+}
+.doc-tree-label {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.doc-tree-count {
+  flex: none;
+  margin-left: 2px;
+  color: var(--text-dim);
+  font-size: 11px;
+  font-weight: 400;
+}
+.doc-tree-menu {
+  flex: none;
+  margin-left: auto;
+}
+/* With a mouse, the row menu shows on the row under it. */
+@media (hover: hover) {
+  .doc-tree-menu {
+    opacity: 0;
+  }
+  .doc-tree-row:hover .doc-tree-menu,
+  .doc-tree-row:focus-within .doc-tree-menu {
+    opacity: 1;
+  }
+}
+.doc-preview {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--bg-surface);
+  overflow: hidden;
+}
+.doc-preview .bn-editor {
+  padding-top: 8px !important;
+}
+/* Without room for both, the tree comes above the preview, and the page
+   scrolls. */
+@media (max-width: 900px) {
+  .doc-preview .bn-editor {
+    padding-inline: 28px 12px;
+  }
   .doc-library {
     flex: none;
     grid-template-rows: auto 75vh;
     grid-template-columns: minmax(0, 1fr);
   }
   .doc-library-folders {
-    max-height: 260px;
+    max-height: 45vh;
   }
 }
 
@@ -1012,6 +1101,27 @@ table:hover .bn-table-cell-handle {
 .bn-block-content[data-content-type="quote"] {
   font-size: 14px !important;
   line-height: 1.55;
+}
+
+/* Headings: BlockNote's scale starts at 3em, far too large next to 14px
+   text and the page's own title. */
+.bn-editor [data-content-type="heading"] {
+  --level: 22px;
+  padding-top: 14px;
+  line-height: 1.3;
+}
+.bn-editor [data-content-type="heading"][data-level="2"] {
+  --level: 18px;
+}
+.bn-editor [data-content-type="heading"][data-level="3"] {
+  --level: 16px;
+}
+.bn-editor [data-content-type="heading"][data-level="4"] {
+  --level: 14px;
+}
+.bn-editor [data-content-type="heading"][data-level="5"],
+.bn-editor [data-content-type="heading"][data-level="6"] {
+  --level: 13px;
 }
 
 /* Tables + code blocks: a denser type for content that's already

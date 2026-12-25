@@ -3,6 +3,7 @@ import { useNavigate } from 'react-router-dom'
 import { Alert, Badge, Button, Group, Loader, Stack, Text, Title, Tooltip } from '@mantine/core'
 import type { DocContent, DocDetail } from '@ctxlayer/shared'
 import { ApiError, fetchDoc, fetchDocContent } from '../../lib/api'
+import { personLabel } from '../../lib/person'
 import { explain, formatRelative } from './helpers'
 
 // The BlockNote renderer lives in its own chunk so the browse route doesn't
@@ -94,7 +95,7 @@ export function DocPreview({ docId }: { docId: string | null }) {
         align="flex-start"
         wrap="nowrap"
         gap="sm"
-        style={{ padding: '10px 12px', borderBottom: '1px solid var(--border)' }}
+        style={{ padding: '8px 12px', borderBottom: '1px solid var(--border)' }}
       >
         <div style={{ minWidth: 0 }}>
           <Group gap={6} wrap="nowrap">
@@ -116,13 +117,19 @@ export function DocPreview({ docId }: { docId: string | null }) {
               </Tooltip>
             )}
           </Group>
-          <Text c="dimmed" fz="xs">
+          <Text
+            c="dimmed"
+            fz="xs"
+            truncate
+            title={`Last saved version · created by ${personLabel(doc.createdBy)}`}
+          >
             {doc.docType ? `${doc.docType} · ` : ''}
-            Updated {formatRelative(doc.updatedAt)} · last saved version
+            {doc.folder ?? ''}/{doc.slug} · updated {formatRelative(doc.updatedAt)} by{' '}
+            {personLabel(doc.updatedBy ?? doc.createdBy)}
           </Text>
         </div>
         {doc.canEdit && (
-          <Button size="xs" onClick={() => nav(`/app/docs/${doc.id}/edit`)}>
+          <Button size="xs" style={{ flex: 'none' }} onClick={() => nav(`/app/docs/${doc.id}/edit`)}>
             Edit
           </Button>
         )}
