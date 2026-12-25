@@ -23,19 +23,10 @@ import {
 } from '../../lib/api'
 import { useDialogs } from '../../lib/dialogs'
 import { BlankDocModal } from './BlankDocModal'
-import { CodeDocsTree, FolderTree } from './FolderTree'
-import { DocsTable } from './DocsTable'
+import { DocTree } from './DocTree'
 import { DocPreview } from './DocPreview'
-import { VerticalSplit } from './VerticalSplit'
-import {
-  computeFolderNodes,
-  EMPTY_DOCS,
-  explain,
-  filterDocs,
-  type FolderSelection,
-  isGitDoc
-} from './helpers'
-
+import { buildTree, EMPTY_DOCS, explain, filterDocs, groupCodeDocsByRepo, isGitDoc } from './helpers'
+import { useTreeExpansion } from './useTreeExpansion'
 
 // ImportDocModal instantiates a headless BlockNote editor just to parse
 // markdown → blocks, which would drag the whole editor stack into this
@@ -68,12 +59,13 @@ export function DocsWorkspace() {
   const [importOpen, setImportOpen] = useState(false)
   const [bundleImportOpen, setBundleImportOpen] = useState(false)
   const [bundleExportOpen, setBundleExportOpen] = useState(false)
-  // Client-side filter over the list. Title / slug / creator / kind /
-  // folder are all matched case-insensitively. RAG search lives behind
-  // the hero box (semantic) — this bar is "find a doc I know exists".
+  // Client-side filter over the tree, on title / slug / folder / people.
+  // RAG search lives behind the hero box (semantic) — this bar is "find a
+  // doc I know exists".
   const [query, setQuery] = useState('')
-  // Selected (group, folder). null path = the group's root.
-  const [selected, setSelected] = useState<FolderSelection>({ group: 'home', path: null })
+  // The Home folder last opened or browsed: where a new doc goes by default.
+  const [homeFolder, setHomeFolder] = useState<string | null>(null)
+  const expansion = useTreeExpansion()
   const [isAdmin, setIsAdmin] = useState(false)
   const [reindexing, setReindexing] = useState(false)
 
@@ -122,24 +114,27 @@ export function DocsWorkspace() {
     return () => ctrl.abort()
   }, [reload])
 
-  // Partition docs by origin and derive each group's folder tree
-  // client-side (the folders endpoint can't distinguish git from
-  // authored — and every folder is represented by at least one doc, so
-  // the docs list is a complete source).
+  // Split docs by origin and derive each folder tree client-side: every folder
+  // holds at least one doc, so the docs list is a complete source. The quick
+  // filter narrows the trees to the docs that match.
   const docs = status.kind === 'ready' ? status.docs : EMPTY_DOCS
-  const homeDocs = useMemo(() => docs.filter((d) => !isGitDoc(d)), [docs])
-  const codeDocs = useMemo(() => docs.filter(isGitDoc), [docs])
-  // The quick filter also narrows the TREES: when active, only folders/repos
-  // that contain a matching doc are shown (same match as the doc list). With an
-  // empty query filterDocs returns everything, so the full tree shows.
-  const treeHomeDocs = useMemo(() => filterDocs(homeDocs, query), [homeDocs, query])
-  const treeCodeDocs = useMemo(() => filterDocs(codeDocs, query), [codeDocs, query])
-  const homeFolders = useMemo(() => computeFolderNodes(treeHomeDocs), [treeHomeDocs])
+  const filtering = query.trim() !== ''
+  const matches = useMemo(() => filterDocs(docs, query), [docs, query])
+  const homeTree = useMemo(
+    () =>
+      buildTree(
+        matches.filter((d) => !isGitDoc(d)),
+        'Home'
+      ),
+    [matches]
+  )
+  const repos = useMemo(() => groupCodeDocsByRepo(matches), [matches])
 
-  // Centre the tree + list on the previewed doc's folder — once per id, so a
-  // deep-link (or a row click from the global filter) reveals + highlights the
-  // doc, but the operator's later manual folder browsing isn't snapped back.
+  // Open the tree down to the previewed doc — once per id, so a deep link (or
+  // a pick from the filtered tree) shows where the doc lives, but a folder the
+  // operator closes afterwards stays closed.
   const syncedRef = useRef<string | null>(null)
+  const { reveal } = expansion
   useEffect(() => {
     if (!previewId) {
       syncedRef.current = null
@@ -149,12 +144,9 @@ export function DocsWorkspace() {
     const d = docs.find((x) => x.id === previewId)
     if (!d) return // docs not loaded yet — retry when they arrive
     syncedRef.current = previewId
-    setSelected(
-      isGitDoc(d)
-        ? { group: 'code', path: d.folder ?? null, sourceId: d.gitSourceId ?? null }
-        : { group: 'home', path: d.folder ?? null }
-    )
-  }, [previewId, docs])
+    setHomeFolder(isGitDoc(d) ? null : d.folder)
+    reveal(d)
+  }, [previewId, docs, reveal])
 
   async function onRenameFolder(oldPath: string) {
     const next = await dialogs.prompt({
@@ -170,9 +162,10 @@ export function DocsWorkspace() {
         title: 'Folder renamed',
         message: `Moved ${moved} doc${moved === 1 ? '' : 's'}.`
       })
-      if (selected.path?.startsWith(oldPath)) {
-        setSelected({ group: 'home', path: next + selected.path.slice(oldPath.length) })
+      if (homeFolder === oldPath || homeFolder?.startsWith(`${oldPath}/`)) {
+        setHomeFolder(next + homeFolder.slice(oldPath.length))
       }
+      syncedRef.current = null // show the open doc at its new path
       reload()
     } catch (err) {
       await dialogs.alert({ title: 'Rename failed', message: explain(err) })
@@ -192,6 +185,7 @@ export function DocsWorkspace() {
     if (target === doc.folder) return
     try {
       await patchDoc(doc.id, { folder: target })
+      if (doc.id === previewId) syncedRef.current = null // show it at its new path
       reload()
     } catch (err) {
       await dialogs.alert({ title: 'Move failed', message: explain(err) })
@@ -215,11 +209,20 @@ export function DocsWorkspace() {
     if (!ok) return
     try {
       await deleteFolder(path)
-      if (selected.path === path) setSelected({ group: 'home', path: null })
+      if (homeFolder === path) setHomeFolder(null)
       reload()
     } catch (err) {
       await dialogs.alert({ title: 'Delete failed', message: explain(err) })
     }
+  }
+
+  const treeProps = {
+    activeId: previewId,
+    expansion,
+    filtering,
+    onOpenDoc: (id: string) => nav(`/app/docs/${id}`),
+    onSelectFolder: (sourceId: string | null, path: string | null) =>
+      setHomeFolder(sourceId === null ? path : null)
   }
 
   return (
@@ -277,11 +280,10 @@ export function DocsWorkspace() {
 
       {status.kind === 'ready' && status.docs.length > 0 && (
         <div className="doc-library">
-          {/* LEFT: pinned quick-filter over the folder tree(s). The filter
-              stays put; only the tree below it scrolls. */}
+          {/* The filter stays put; only the tree below it scrolls. */}
           <aside className="doc-library-folders">
             <TextInput
-              placeholder="Quick filter by title, slug, creator…"
+              placeholder="Quick filter by title, folder, creator…"
               value={query}
               onChange={(e) => setQuery(e.currentTarget.value)}
               size="xs"
@@ -297,67 +299,38 @@ export function DocsWorkspace() {
                 ) : null
               }
             />
-            <div style={{ minHeight: 0, overflow: 'auto' }}>
-              <Stack gap="sm">
-                <FolderTree
-                  group="home"
-                  rootLabel="Home"
-                  folders={homeFolders}
-                  rootDocCount={treeHomeDocs.filter((d) => !d.folder).length}
-                  selected={selected}
-                  onSelect={setSelected}
-                  manageable
-                  onRename={onRenameFolder}
-                  onDelete={onDeleteFolder}
+            <div className="doc-tree">
+              {matches.length === 0 && (
+                <Text c="dimmed" fz="sm" p={8}>
+                  No docs match "{query}".
+                </Text>
+              )}
+              {(homeTree.descendantDocCount > 0 || !filtering) && (
+                <DocTree
+                  node={homeTree}
+                  sourceId={null}
+                  onMoveDoc={onMoveDoc}
+                  onRenameFolder={onRenameFolder}
+                  onDeleteFolder={onDeleteFolder}
+                  {...treeProps}
                 />
-                {treeCodeDocs.length > 0 && (
-                  <CodeDocsTree codeDocs={treeCodeDocs} selected={selected} onSelect={setSelected} />
-                )}
-              </Stack>
+              )}
+              {repos.length > 0 && <div className="doc-tree-heading">Code docs</div>}
+              {repos.map((r) => (
+                <DocTree key={r.sourceId} node={r.tree} sourceId={r.sourceId} {...treeProps} />
+              ))}
             </div>
           </aside>
-
-          {/* MAIN: doc list (top, content-sized + capped) flush over the
-              read-only preview (bottom, fills the rest), divided by a
-              draggable handle. minHeight:0 keeps the grid min-content default
-              from collapsing the independent scrolls. */}
-          <VerticalSplit
-            storageKey="ctxlayer.docWorkspace.listHeight"
-            top={
-              <DocsTable
-                docs={status.docs}
-                group={selected.group}
-                folder={selected.path}
-                sourceId={selected.sourceId ?? null}
-                query={query}
-                onOpen={(id) => nav(`/app/docs/${id}`)}
-                onMove={onMoveDoc}
-                selectedId={previewId}
-              />
-            }
-            bottom={
-              <section
-                style={{
-                  minHeight: 0,
-                  display: 'flex',
-                  flexDirection: 'column',
-                  border: '1px solid var(--border)',
-                  borderRadius: 'var(--radius)',
-                  background: 'var(--bg-surface)',
-                  overflow: 'hidden'
-                }}
-              >
-                <DocPreview docId={previewId ?? null} />
-              </section>
-            }
-          />
+          <section className="doc-preview">
+            <DocPreview docId={previewId ?? null} />
+          </section>
         </div>
       )}
 
       {createOpen && (
         <BlankDocModal
           onClose={() => setCreateOpen(false)}
-          defaultFolder={selected.group === 'home' ? selected.path : null}
+          defaultFolder={homeFolder}
         />
       )}
       {importOpen && (
