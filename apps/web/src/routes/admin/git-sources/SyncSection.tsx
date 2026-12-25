@@ -7,6 +7,7 @@ import { Section } from './helpers'
 export function SyncSection({
   row,
   busy,
+  syncing,
   onSetToken,
   onClearToken,
   onSyncNow,
@@ -15,6 +16,8 @@ export function SyncSection({
 }: {
   row: AdminGitSourceRow
   busy: boolean
+  /** A sync is running: the last result is about to be replaced. */
+  syncing: boolean
   onSetToken: (token: string) => void
   onClearToken: () => void
   onSyncNow: () => void
@@ -86,10 +89,11 @@ export function SyncSection({
               Last sync
             </Text>
             <Text fz="sm">
-              {lastSynced}
-              {row.lastSyncStatus ? ` · ${row.lastSyncStatus}` : ''}
+              {syncing
+                ? 'Syncing…'
+                : `${lastSynced}${row.lastSyncStatus ? ` · ${row.lastSyncStatus}` : ''}`}
             </Text>
-            {row.lastSyncError && (
+            {!syncing && row.lastSyncError && (
               <>
                 <Text fz="xs" c="red">
                   {friendlyError}
@@ -120,7 +124,7 @@ export function SyncSection({
             >
               {row.sharedCredentialConfigured ? 'Replace token' : 'Set token'}
             </Button>
-            <Button size="xs" onClick={onSyncNow} disabled={busy}>
+            <Button size="xs" onClick={onSyncNow} disabled={busy || !row.enabled} loading={syncing}>
               Sync now
             </Button>
           </Group>
