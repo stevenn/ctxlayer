@@ -70,6 +70,18 @@ export async function saveRevisionContent(
   // Identical content is a no-op. See db/revision-policy.ts.
   const { contentHash, byteSize } = await deps.contentDigest(parsed.data)
   const head = await deps.queries.head(env, parentId)
+  // An editor always holds at least one block, so an autosave without any is
+  // a client that lost its editor, not a cleared doc. Keep what is there.
+  if (!explicit && head && parsed.data.blocks.length === 0) {
+    return {
+      kind: 'saved',
+      revisionId: head.id,
+      byteSize,
+      contentHash,
+      wrote: false,
+      content: parsed.data
+    }
+  }
   const decision = decideRevision(head, {
     contentHash,
     userId,
