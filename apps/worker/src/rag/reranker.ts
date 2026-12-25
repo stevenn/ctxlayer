@@ -27,18 +27,15 @@ export interface Candidate {
 
 export interface RerankResult {
   candidate: Candidate
-  /** sigmoid(reranker logit) in [0,1]. */
+  /** Relevance in [0,1], exactly as the binding returns it. */
   rerankScore: number
 }
 
 interface RerankItem {
   /** Index into the contexts array we sent (== candidate index). */
   id: number
+  /** Already sigmoid-normalised to [0,1] by Workers AI; not a raw logit. */
   score: number
-}
-
-function sigmoid(x: number): number {
-  return 1 / (1 + Math.exp(-x))
 }
 
 /** Heading breadcrumb + body — the text handed to the cross-encoder. */
@@ -65,7 +62,8 @@ export function parseRerankResponse(resp: unknown): RerankItem[] | null {
 
 /**
  * Pure: map reranker items (id → candidate index) to floored, sorted,
- * top-k results. `floor` is compared against the sigmoid-normalised score.
+ * top-k results. The binding's score is used as is: a second sigmoid would
+ * squeeze everything into 0.50–0.73 and make any floor up to 0.5 a no-op.
  */
 export function applyRerank(
   candidates: Candidate[],
@@ -76,9 +74,8 @@ export function applyRerank(
   for (const it of items) {
     const candidate = candidates[it.id]
     if (!candidate) continue
-    const rerankScore = sigmoid(it.score)
-    if (rerankScore < opts.floor) continue
-    out.push({ candidate, rerankScore })
+    if (it.score < opts.floor) continue
+    out.push({ candidate, rerankScore: it.score })
   }
   out.sort((a, b) => b.rerankScore - a.rerankScore)
   return out.slice(0, opts.k)
