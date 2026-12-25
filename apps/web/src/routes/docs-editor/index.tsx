@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { Alert, Button, Group, Stack, Text, TextInput, Title } from '@mantine/core'
 import * as Y from 'yjs'
@@ -309,6 +309,12 @@ export function DocsEditor() {
     return () => timers.forEach(clearTimeout)
   }, [section, collabStatus])
 
+  // On unmount the editor is gone before the autosave effect below cleans up.
+  // A layout cleanup still runs with the editor in place, so the last edits
+  // are read and sent here.
+  const flushRef = useRef<(() => void) | null>(null)
+  useLayoutEffect(() => () => flushRef.current?.(), [])
+
   // Autosave: any local Y.Doc update kicks the debounce. The save
   // call is gated on awareness-leader election so concurrent tabs
   // share a single revision per save window.
@@ -340,7 +346,9 @@ export function DocsEditor() {
         dirty = false
         return
       }
-      const blocks = editorRef.current?.getBlocks() ?? []
+      // No editor is not an empty doc: saving [] here would blank it.
+      const blocks = editorRef.current?.getBlocks()
+      if (!blocks) return
       dirty = false
       inFlight = true
       try {
@@ -391,6 +399,7 @@ export function DocsEditor() {
     const onVisibility = () => {
       if (document.visibilityState === 'hidden') flushOnHide()
     }
+    flushRef.current = flushOnHide
     window.addEventListener('pagehide', flushOnHide)
     document.addEventListener('visibilitychange', onVisibility)
 
@@ -403,6 +412,7 @@ export function DocsEditor() {
       if (maxTimer) clearTimeout(maxTimer)
       // Best-effort final save so the last keystroke isn't lost.
       if (dirty && !inFlight) void save()
+      flushRef.current = null
     }
   }, [collab, id, status])
 
