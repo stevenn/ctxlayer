@@ -914,6 +914,12 @@ table:hover .bn-table-cell-handle {
 .bn-editor {
   padding-top: 32px !important;
 }
+/* The editor starts with its first block selected, which outlines a divider or
+   an image. Nothing can be done with a selected block in a read-only doc. */
+.bn-editor[contenteditable="false"] .ProseMirror-selectednode > *,
+.bn-editor[contenteditable="false"] .ProseMirror-selectednode > .bn-block-content > * {
+  outline: none;
+}
 /* On our surface, not on the grey that BlockNote brings along. */
 .bn-container {
   --bn-colors-editor-background: var(--bg-surface) !important;
@@ -954,6 +960,10 @@ table:hover .bn-table-cell-handle {
   color: var(--text-dim);
   font-size: 11px;
   font-weight: 600;
+}
+.doc-tree-heading:first-child {
+  margin-top: 0;
+  border-top: none;
 }
 .doc-tree-row {
   display: flex;

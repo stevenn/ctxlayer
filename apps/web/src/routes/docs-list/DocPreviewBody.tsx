@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { Loader } from '@mantine/core'
 import { useCreateBlockNote } from '@blocknote/react'
-import { classifyHref, type DocSummary } from '@ctxlayer/shared'
+import { classifyHref, splitFrontmatter, type DocSummary } from '@ctxlayer/shared'
 import { fetchDocGitSource, fetchDocs } from '../../lib/api'
 import { BlockNoteEditor } from '../../components/editor/blocknote-editor'
 
@@ -40,7 +40,10 @@ export function DocPreviewBody({
       try {
         const { markdown } = await fetchDocGitSource(docId, ctrl.signal)
         if (ctrl.signal.aborted) return
-        setResolved(markdown.trim() ? (parser.tryParseMarkdownToBlocks(markdown) as unknown[]) : [])
+        // Body only, as in the editor: frontmatter is metadata, and would
+        // render as a divider followed by a paragraph of YAML.
+        const { body } = splitFrontmatter(markdown)
+        setResolved(body.trim() ? (parser.tryParseMarkdownToBlocks(body) as unknown[]) : [])
       } catch {
         if (!ctrl.signal.aborted) setResolved([])
       }
