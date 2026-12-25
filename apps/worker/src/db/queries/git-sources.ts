@@ -139,8 +139,7 @@ export async function getGitSourceById(env: Env, id: string): Promise<GitSourceR
 /**
  * Any one repo of a connection. Credentials are stored per connection but
  * resolved through a repo row, so connection-level work (listing what the
- * token can reach) borrows one. Null only for a connection with no repos,
- * which the app never leaves behind.
+ * token can reach) borrows one. Null for a connection with no repos yet.
  */
 export async function getAnyGitSourceOfConnection(
   env: Env,
@@ -283,22 +282,11 @@ export async function patchGitSource(
 }
 
 export async function deleteGitSource(env: Env, id: string): Promise<void> {
-  // Delete the repo row (CASCADE drops its PR rows and SET-NULLs
-  // documents.git_source_id — synced docs survive as ordinary docs), then
-  // the owning connection ONLY when that was its last repo. The connection
-  // holds the credentials + visibility every sibling repo shares; deleting
-  // it with the first repo took the siblings down too.
-  const row = await env.DB.prepare(`SELECT connection_id FROM git_sources WHERE id = ?1`)
-    .bind(id)
-    .first<{ connection_id: string }>()
-  if (!row) return
-  await env.DB.batch([
-    env.DB.prepare(`DELETE FROM git_sources WHERE id = ?1`).bind(id),
-    env.DB.prepare(
-      `DELETE FROM git_connections
-        WHERE id = ?1 AND NOT EXISTS (SELECT 1 FROM git_sources WHERE connection_id = ?1)`
-    ).bind(row.connection_id)
-  ])
+  // Delete the repo row only (CASCADE drops its PR rows and SET-NULLs
+  // documents.git_source_id — synced docs survive as ordinary docs). The
+  // connection stays, even when this was its last repo: it holds the sign-in
+  // setup, and is deleted on its own page (`deleteGitConnection`).
+  await env.DB.prepare(`DELETE FROM git_sources WHERE id = ?1`).bind(id).run()
 }
 
 export async function recordSyncResult(

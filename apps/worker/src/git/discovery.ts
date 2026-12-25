@@ -24,7 +24,7 @@ import {
 } from '../db/queries/git-discovery'
 import { getAnyGitSourceOfConnection } from '../db/queries/git-sources'
 import { errMessage } from '../util/errors'
-import { resolveGitReadToken } from './credentials'
+import { resolveGitConnectionSharedToken, resolveGitReadToken } from './credentials'
 import { listProviderRepos, type RepoListing } from './repo-listing'
 
 export type DiscoveryOutcome =
@@ -52,11 +52,13 @@ export async function listConnectionRepos(
   opts: { userId?: string }
 ): Promise<DiscoveryOutcome> {
   const source = await getAnyGitSourceOfConnection(env, connection.id)
-  if (!source) return { ok: false, reason: 'no_credential' }
   const via = connection.read_strategy === 'shared_bearer' ? 'shared' : 'user'
   let token: string | null
   try {
-    token = await resolveGitReadToken(env, source, via === 'shared' ? {} : { userId: opts.userId })
+    // A connection without repos can still list with its shared token. A
+    // person's token is reached through a repo, so that waits for the first.
+    if (via === 'shared') token = await resolveGitConnectionSharedToken(env, connection.id)
+    else token = source ? await resolveGitReadToken(env, source, { userId: opts.userId }) : null
   } catch (err) {
     console.error(`[git-discovery] ${connection.slug}: token: ${errMessage(err)}`)
     return { ok: false, reason: 'auth_failed' }
@@ -64,7 +66,8 @@ export async function listConnectionRepos(
   if (!token) return { ok: false, reason: 'no_credential' }
   // Azure DevOps cannot list across organizations; without a scope, use the
   // organization its repos are already in.
-  const scope = connection.org_scope || (connection.provider === 'azure' ? source.owner : '')
+  const scope =
+    connection.org_scope || (connection.provider === 'azure' ? (source?.owner ?? '') : '')
   try {
     const listing = await listProviderRepos(
       { provider: connection.provider, baseUrl: connection.base_url },

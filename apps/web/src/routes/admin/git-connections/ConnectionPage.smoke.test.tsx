@@ -67,7 +67,8 @@ const { api, row } = vi.hoisted(() => {
       adminDiscoverGitRepos: vi.fn(),
       adminAddGitRepos: vi.fn(),
       adminAcknowledgeGitRepos: vi.fn(),
-      adminPatchGitConnection: vi.fn()
+      adminPatchGitConnection: vi.fn(),
+      adminDeleteGitConnection: vi.fn()
     }
   }
 })
@@ -91,7 +92,10 @@ const listed = (repo: string, added: boolean) => ({
 
 function open(search = '') {
   const router = createMemoryRouter(
-    [{ path: '/app/admin/git-connections/:id', element: <ConnectionPage /> }],
+    [
+      { path: '/app/admin/git-connections/:id', element: <ConnectionPage /> },
+      { path: '/app/admin/git-sources', element: <p>the list</p> }
+    ],
     { initialEntries: [`/app/admin/git-connections/conn1${search}`] }
   )
   render(
@@ -221,6 +225,26 @@ describe('ConnectionPage', () => {
     )
   })
 
+  it('deletes the connection after saying what goes with it', async () => {
+    api.adminDeleteGitConnection.mockResolvedValue(undefined)
+    open()
+    fireEvent.click(await screen.findByRole('button', { name: 'Delete this connection…' }))
+    expect(await screen.findByText(/and its 2 repositories\?/)).toBeInTheDocument()
+    expect(api.adminDeleteGitConnection).not.toHaveBeenCalled()
+    fireEvent.click(screen.getByRole('button', { name: 'Delete' }))
+    await waitFor(() => expect(api.adminDeleteGitConnection).toHaveBeenCalledWith('conn1'))
+    expect(await screen.findByText('the list')).toBeInTheDocument()
+  })
+
+  it('a connection without repositories says so, and waits for one before listing personally', async () => {
+    api.fetchAdminGitConnection.mockResolvedValue({ ...row, repos: [], readStrategy: 'user_oauth' })
+    open()
+    expect(await screen.findByText('No repositories yet.')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Test connection' })).toBeDisabled()
+    expect(screen.getByRole('button', { name: '+ Pick from a list' })).toBeDisabled()
+    expect(screen.getByRole('button', { name: 'Add by address' })).toBeEnabled()
+  })
+
   it('opens on the tab in the address', async () => {
     open('?tab=sign-in')
     await screen.findByRole('heading', { name: 'Acme GitHub' })
@@ -243,6 +267,12 @@ describe('nextSteps (connection)', () => {
     )
     expect(steps).toHaveLength(1)
     expect(steps[0]).toMatch(/no scheduled check/)
+  })
+  it('starts an empty connection off with adding a repository', () => {
+    expect(nextSteps(conn({ repos: [], sharedCredentialConfigured: true }))).toEqual([
+      expect.stringMatching(/^Add a repository/)
+    ])
+    expect(nextSteps(conn({ repos: [], readStrategy: 'user_bearer' }))[0]).toMatch(/by address/)
   })
   it('has nothing to say once the token is set', () => {
     expect(nextSteps(conn({ sharedCredentialConfigured: true }))).toEqual([])

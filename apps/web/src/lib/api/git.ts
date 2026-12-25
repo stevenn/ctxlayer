@@ -1,5 +1,6 @@
 import {
   AdminGitConnectionRow,
+  CreateGitConnectionRequest,
   AdminGitSourceRow,
   CreateGitSourceRequest,
   GitAcknowledgeReposRequest,
@@ -65,6 +66,20 @@ export function fetchAdminGitConnection(
   signal?: AbortSignal
 ): Promise<AdminGitConnectionRow> {
   return request(gitConnectionPath(id), (b) => AdminGitConnectionRow.parse(b), { signal })
+}
+
+export function adminCreateGitConnection(
+  body: CreateGitConnectionRequest
+): Promise<AdminGitConnectionRow> {
+  return request('/api/admin/git-connections', (b) => AdminGitConnectionRow.parse(b), {
+    method: 'POST',
+    body: JSON.stringify(CreateGitConnectionRequest.parse(body))
+  })
+}
+
+/** Deletes the connection with its repositories, tokens and access rules. */
+export function adminDeleteGitConnection(id: string): Promise<void> {
+  return request(`${gitConnectionPath(id)}?repos=delete`, () => undefined, { method: 'DELETE' })
 }
 
 export function adminPatchGitConnection(

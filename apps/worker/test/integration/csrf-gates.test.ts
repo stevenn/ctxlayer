@@ -100,6 +100,8 @@ const CASES: GateCase[] = [
   { method: 'DELETE', path: '/api/admin/git-sources/g1/sync-identity' },
   { method: 'POST', path: '/api/admin/git-sources/g1/sync' },
   // --- admin: git-connections
+  { method: 'POST', path: '/api/admin/git-connections' },
+  { method: 'DELETE', path: '/api/admin/git-connections/c1' },
   { method: 'PATCH', path: '/api/admin/git-connections/c1' },
   { method: 'PUT', path: '/api/admin/git-connections/c1/visibility' },
   { method: 'PUT', path: '/api/admin/git-connections/c1/shared-credentials' },

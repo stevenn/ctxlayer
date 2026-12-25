@@ -13,6 +13,7 @@ import { DetailPage, DetailPageLoading } from '../../../components/detail-page'
 import {
   adminAcknowledgeGitRepos,
   adminAddGitRepos,
+  adminDeleteGitConnection,
   adminDeleteGitConnectionOAuth,
   adminDiscoverGitRepos,
   adminDeleteGitSharedCredential,
@@ -43,6 +44,13 @@ const repoPath = (id: string) => `${LIST}/${encodeURIComponent(id)}`
 /** What still has to happen before this connection's repositories can sync. */
 export function nextSteps(row: AdminGitConnectionRow): string[] {
   const steps: string[] = []
+  if (row.repos.length === 0) {
+    steps.push(
+      row.readStrategy === 'shared_bearer'
+        ? 'Add a repository: pick from a list once the shared token is set, or add one by address.'
+        : 'Add the first repository by address. Signing in yourself and picking from a list work once there is one.'
+    )
+  }
   const usesShared = row.readStrategy === 'shared_bearer' || row.writeStrategy === 'shared_bearer'
   if (usesShared && !row.sharedCredentialConfigured) {
     steps.push('Set the shared token on the Sign-in tab — it is what reads the repositories.')
@@ -124,6 +132,24 @@ export function ConnectionPage() {
     }, label)
 
   const personal = row.readStrategy !== 'shared_bearer'
+  // A person's token is reached through a repo, so listing waits for the first.
+  const cannotListYet = personal && row.repos.length === 0
+  const deleteConnection = () =>
+    withBusy(async () => {
+      const n = row.repos.length
+      const ok = await confirm({
+        title: 'Delete connection?',
+        message:
+          n === 0
+            ? `Delete "${row.displayName}"? Its token, sign-in app and access rules go with it.`
+            : `Delete "${row.displayName}" and its ${n === 1 ? 'repository' : `${n} repositories`}? Tokens, the sign-in app and access rules go with it. Mirrored docs stay as ordinary docs, but lose their link to git.`,
+        confirmLabel: 'Delete',
+        danger: true
+      })
+      if (!ok) return
+      await adminDeleteGitConnection(connectionId)
+      nav(LIST)
+    }, 'Delete')
   /** What to say once repositories were added from a list. */
   const addedNotice = (n: number, skipped: number) =>
     `${n === 1 ? '1 repository' : `${n} repositories`} added${skipped ? `, ${skipped} skipped` : ''}. ${
@@ -250,7 +276,12 @@ export function ConnectionPage() {
                     />
                   </Stack>
                   <Group mt="sm" gap="sm" align="center">
-                    <Button size="xs" variant="default" disabled={busy} onClick={testConnection}>
+                    <Button
+                      size="xs"
+                      variant="default"
+                      disabled={busy || cannotListYet}
+                      onClick={testConnection}
+                    >
                       Test connection
                     </Button>
                     {tested && (
@@ -263,7 +294,12 @@ export function ConnectionPage() {
                 <Section title="Repositories on this connection">
                   <RepoTable row={row} />
                   <Group mt="sm">
-                    <Button size="xs" variant="light" onClick={() => setPickerOpen(true)}>
+                    <Button
+                      size="xs"
+                      variant="light"
+                      disabled={cannotListYet}
+                      onClick={() => setPickerOpen(true)}
+                    >
                       + Pick from a list
                     </Button>
                     <Button size="xs" variant="default" onClick={() => setAddRepoOpen(true)}>
@@ -285,6 +321,17 @@ export function ConnectionPage() {
                     change('Save', () => adminPatchGitConnection(connectionId, { displayName }))
                   }
                 />
+                <Section title="Delete">
+                  <Button
+                    size="xs"
+                    variant="default"
+                    color="red"
+                    disabled={busy}
+                    onClick={deleteConnection}
+                  >
+                    Delete this connection…
+                  </Button>
+                </Section>
               </>
             )
           },
@@ -408,6 +455,13 @@ export function ConnectionPage() {
 
 function RepoTable({ row }: { row: AdminGitConnectionRow }) {
   const personal = row.readStrategy !== 'shared_bearer'
+  if (row.repos.length === 0) {
+    return (
+      <Text fz="sm" c="dimmed">
+        No repositories yet.
+      </Text>
+    )
+  }
   return (
     <table className="data-table">
       <thead>
