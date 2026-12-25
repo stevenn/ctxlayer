@@ -163,11 +163,12 @@ max_retries = 5
 
 # Git mirror sync. One message per source per run; the consumer walks
 # the repo tree, imports changed *.md, and enqueues reindex. Small batch
-# + generous timeout because a single source can touch many files.
+# because a single source can touch many files. Short wait because an admin
+# who clicks "Sync now" watches for the result.
 [[queues.consumers]]
 queue = "ctxlayer-git-sync"
 max_batch_size = 5
-max_batch_timeout = 30
+max_batch_timeout = 2
 max_retries = 5
 
 # Async upstream tool calls (submit→poll). One job per invocation
