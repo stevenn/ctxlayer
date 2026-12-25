@@ -14,7 +14,7 @@ import {
 } from '../db/queries/docs'
 import { listTagsForDoc } from '../db/queries/doc-tags'
 import { rewriteDocLinkHrefs } from '../docs/link-rewrite'
-import { okfBody, okfFrontmatterBlock } from '../docs/okf'
+import { okfBody, okfExportBlock } from '../docs/okf'
 import { type BundleFile, type BundleFormat, FORMAT_META, packArchive } from './archive'
 import { type BundleConcept, generateIndexMd, generateLogMd } from './reserved'
 
@@ -60,7 +60,7 @@ export async function composeBundle(
 
 async function composeDocMarkdown(env: Env, row: DocOkfExportRow, root: string): Promise<string> {
   const tags = (await listTagsForDoc(env, row.id)).tags
-  const block = okfFrontmatterBlock(row, tags, { synthesizeType: true, includeTimestamp: true })
+  const block = okfExportBlock(row, tags)
   const body = await okfBody(env, row)
   const linked = await rewriteDocLinkHrefs(env, body, { bundleRoot: root })
   return block + linked.replace(/^\n+/, '')

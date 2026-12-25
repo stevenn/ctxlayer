@@ -77,9 +77,10 @@ render apply.
 **Import (git sync)** — `apps/worker/src/git/sync.ts`
 Each synced `*.md` is parsed: `title` falls back to the body's H1; `type` /
 `description` / `resource` / the raw block land on the doc; `tags` become
-additive free-form tags. `source.md` stays the exact repo file (the write-back
-baseline); the reindex consumer strips frontmatter before chunking so YAML
-isn't embedded as body text.
+free-form tags. A re-sync takes over a title or tag removal made in the repo,
+unless the doc was renamed here; tags added here stay. `source.md` stays the
+exact repo file (the write-back baseline); the reindex consumer strips
+frontmatter before chunking so YAML isn't embedded as body text.
 
 **Import (paste/upload)** — `apps/web/src/routes/docs-list/ImportDocModal.tsx`
 Frontmatter is split client-side; blocks parse from the body only; the metadata
@@ -91,8 +92,9 @@ unknown keys; `type` defaults to `Document` when unset) followed by the body.
 Surfaced as **"Export as OKF (.md)"** in the rail.
 
 **Git write-back** — `apps/worker/src/git/writeback.ts`
-`okfReattachForWriteBack` re-attaches refreshed frontmatter around the edited
-body, but **only** for docs that were imported *with* frontmatter — a
+`okfReattachForWriteBack` re-attaches the frontmatter around the edited body.
+Only fields edited in ctxlayer change; the rest keeps its original text. This
+happens **only** for docs that were imported *with* frontmatter — a
 previously-plain repo file stays plain. No `timestamp` is emitted on write-back
 (avoids diff churn; the producer's timestamp is preserved from the raw block).
 
