@@ -164,7 +164,7 @@ export async function runGitSync(
       throw err
     }
 
-    const entries = await provider.listMarkdownTree(branch, source.path_prefix)
+    const { entries, complete } = await provider.listMarkdownTree(branch, source.path_prefix)
     const existing = await listGitDocPaths(env, sourceId)
     // One read up front instead of a per-path lookup per tree entry —
     // a no-op sync over a large repo used to cost one D1 round trip
@@ -201,8 +201,9 @@ export async function runGitSync(
 
     // Deletions: a doc whose path no longer appears in the tree. Only
     // drop clean docs — anything with local edits / an open PR is left
-    // for the operator to resolve.
-    for (const e of existing) {
+    // for the operator to resolve. Skipped entirely on a partial listing:
+    // "not listed" then means "the provider stopped", not "deleted".
+    for (const e of complete ? existing : []) {
       if (seen.has(e.git_path)) continue
       if (e.git_sync_state === null || e.git_sync_state === 'clean') {
         await deleteDoc(env, e.id)
@@ -210,9 +211,10 @@ export async function runGitSync(
       }
     }
 
-    const status: GitSyncResult['status'] = counts.conflicts > 0 ? 'partial' : 'ok'
-    await recordSyncResult(env, sourceId, status, null)
-    return { status, ...counts, error: null }
+    const status: GitSyncResult['status'] = counts.conflicts > 0 || !complete ? 'partial' : 'ok'
+    const note = complete ? null : 'tree_listing_truncated'
+    await recordSyncResult(env, sourceId, status, note)
+    return { status, ...counts, error: note }
   } catch (err) {
     const msg = errMessage(err)
     await recordSyncResult(env, sourceId, 'error', msg)

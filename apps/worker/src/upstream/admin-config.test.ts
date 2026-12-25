@@ -5,6 +5,8 @@ import { UPSTREAM_TIMEOUT_CLAMP_MS } from './http-client'
 import {
   clampTimeouts,
   dropLegacyDcrMirror,
+  clientSecretNeedsReentry,
+  credentialTargetChanged,
   oauthEndpointSelfLoop,
   prepareOAuthSecret,
   preserveDcrClient
@@ -145,6 +147,56 @@ describe('preserveDcrClient', () => {
   it('is a no-op with nothing to preserve or no config in the patch', () => {
     expect(preserveDcrClient(fromForm, { timeouts: { callMs: 1 } }, true)).toBe(fromForm)
     expect(preserveDcrClient(undefined, current, true)).toBeUndefined()
+  })
+
+  it('a config-less edit that invalidates it writes the config back without it', () => {
+    // A URL-only PATCH has no authConfig, so there is no form copy that
+    // "arrives without client_info" — the registration has to be cut out.
+    const out = preserveDcrClient(undefined, current, false)
+    expect(out?.oauth?.client_info).toBeUndefined()
+    expect(out?.timeouts).toEqual({ callMs: 1000 })
+  })
+})
+
+describe('credentialTargetChanged', () => {
+  const dcr = { url: 'https://a.example/mcp', authStrategy: 'user_oauth', authConfig: {} }
+  const staticCfg = (tokenUrl: string) => ({
+    oauth: { clientId: 'c', authorizeUrl: 'https://idp.example/authorize', tokenUrl }
+  })
+
+  it('is false for edits that keep the same server and token endpoint', () => {
+    expect(credentialTargetChanged(dcr, { ...dcr, url: 'https://a.example/v2/mcp' })).toBe(false)
+    expect(credentialTargetChanged(dcr, { ...dcr, authConfig: { grantLifetimeDays: 30 } })).toBe(false)
+    const s = { ...dcr, authConfig: staticCfg('https://idp.example/token') }
+    expect(
+      credentialTargetChanged(s, { ...dcr, authConfig: staticCfg('https://idp.example/v2/token') })
+    ).toBe(false)
+  })
+
+  it('is true when the origin, the strategy or the token endpoint moves', () => {
+    expect(credentialTargetChanged(dcr, { ...dcr, url: 'https://b.example/mcp' })).toBe(true)
+    expect(credentialTargetChanged(dcr, { ...dcr, authStrategy: 'user_bearer' })).toBe(true)
+    const s = { ...dcr, authConfig: staticCfg('https://idp.example/token') }
+    expect(
+      credentialTargetChanged(s, { ...dcr, authConfig: staticCfg('https://other.example/token') })
+    ).toBe(true)
+    // DCR <-> pre-registered client: a different token endpoint either way.
+    expect(credentialTargetChanged(dcr, s)).toBe(true)
+    expect(credentialTargetChanged(s, dcr)).toBe(true)
+  })
+})
+
+describe('clientSecretNeedsReentry', () => {
+  const current = { tokenUrl: 'https://idp.example/token', clientSecretCiphertext: 'v1:x:y' }
+
+  it('only when a stored secret would travel to another host', () => {
+    expect(clientSecretNeedsReentry(current, { tokenUrl: 'https://evil.example/token' })).toBe(true)
+    expect(clientSecretNeedsReentry(current, { tokenUrl: 'https://idp.example/v2/token' })).toBe(false)
+    expect(
+      clientSecretNeedsReentry(current, { tokenUrl: 'https://evil.example/token', clientSecret: 'new' })
+    ).toBe(false)
+    expect(clientSecretNeedsReentry({ tokenUrl: 'https://idp.example/token' }, { tokenUrl: 'https://x.example/t' })).toBe(false)
+    expect(clientSecretNeedsReentry(current, undefined)).toBe(false)
   })
 })
 

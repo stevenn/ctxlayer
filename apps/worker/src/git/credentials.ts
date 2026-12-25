@@ -11,6 +11,7 @@
 import type { Env } from '../env'
 import { open } from '../crypto/aead'
 import {
+  acquireGitRefreshLease,
   getGitSharedCredential,
   getGitUserCredential,
   type GitSourceRow
@@ -18,6 +19,10 @@ import {
 import { getGitConnectionForSource } from '../db/queries/git-connections'
 import { GitOAuthFlowProvider, gitStaticOAuth } from './git-oauth'
 import { refreshStatic } from '../upstream/oauth-static'
+import { REFRESH_LEASE_TTL_S, singleFlightRefresh } from '../upstream/oauth-refresh'
+
+// Same buffer the static refresh applies before it rotates a token.
+const FRESH_BUFFER_S = 300
 
 interface SealedRow {
   ciphertext: Uint8Array
@@ -58,8 +63,28 @@ async function resolveGitUserToken(
     const connection = await getGitConnectionForSource(env, source.id)
     const oauth = gitStaticOAuth(connection?.auth_config ?? null)
     if (oauth) {
-      // Refresh near expiry + persist the rotated token.
-      return refreshStatic(env, new GitOAuthFlowProvider(env, source, userId), oauth)
+      // Refresh near expiry + persist the rotated token. A still-fresh token
+      // needs no lease; a stale one is refreshed by exactly one caller — a
+      // scheduled sync, a write-back and a status poll can land together, and
+      // a rotating refresh token spent twice gets the grant revoked.
+      const provider = new GitOAuthFlowProvider(env, source, userId)
+      const isFresh = async () => {
+        const t = await provider.tokens()
+        return !!t?.access_token && t.expires_in !== undefined && t.expires_in > FRESH_BUFFER_S
+      }
+      const readAccessToken = async () => (await provider.tokens())?.access_token ?? null
+      // Nothing to spend: fresh, or no refresh token at all (GitHub OAuth-app
+      // tokens neither expire nor rotate) — use what is stored, no lease.
+      const stored = await provider.tokens()
+      if (stored?.access_token && ((await isFresh()) || !stored.refresh_token)) {
+        return stored.access_token
+      }
+      return singleFlightRefresh({
+        acquireLease: () => acquireGitRefreshLease(env, userId, source.id, REFRESH_LEASE_TTL_S),
+        refresh: () => refreshStatic(env, provider, oauth),
+        readAccessToken,
+        isFresh
+      })
     }
     // Legacy: an oauth bundle is stored but no client config to refresh with.
     return openToken(env, c, 'oauth')

@@ -19,6 +19,7 @@ import {
   type RefreshToolsResponse,
   type ToolAccessEntry,
   type ToolAccessRule,
+  type UpstreamAuthConfig,
   type UpstreamToolAccessResponse
 } from '@ctxlayer/shared'
 import type { Env } from '../env'
@@ -38,6 +39,7 @@ import {
 } from '../db/queries/upstreams'
 import { listCachedTools } from '../db/queries/upstream-tools'
 import {
+  deleteAllCredentialsForUpstream,
   deleteSharedCredential,
   upsertSharedCredential
 } from '../db/queries/upstream-credentials'
@@ -45,6 +47,8 @@ import { refreshCatalogueForConnection, warmCatalogueAndLog } from '../upstream/
 import { resolveUserUpstreamBearer } from '../upstream/bearer'
 import {
   clampTimeouts,
+  clientSecretNeedsReentry,
+  credentialTargetChanged,
   dropLegacyDcrMirror,
   oauthEndpointSelfLoop,
   prepareOAuthSecret,
@@ -163,28 +167,49 @@ adminUpstreamsRoute.patch('/:id', async (c) => {
     )
   }
   const currentConfig = parseAuthConfig(current.auth_config)
+  if (clientSecretNeedsReentry(currentConfig.oauth, parsed.data.authConfig?.oauth)) {
+    return c.json(
+      {
+        error: 'client_secret_required',
+        message: 'The token URL moved to another host — enter the client secret again'
+      },
+      400
+    )
+  }
   // The DCR registration stays valid only for the same server under the
   // same strategy — see preserveDcrClient.
   const keepDcrClient =
     (parsed.data.authStrategy ?? current.auth_strategy) === 'user_oauth' &&
     (parsed.data.url === undefined || parsed.data.url === current.url)
-  await patchUpstream(c.env, id, {
-    ...parsed.data,
-    authConfig: preserveDcrClient(
-      await prepareOAuthSecret(
-        dropLegacyDcrMirror(clampTimeouts(parsed.data.authConfig)),
-        c.env,
-        currentConfig
-      ),
-      currentConfig,
-      keepDcrClient
-    )
-  })
+  const nextConfig = preserveDcrClient(
+    await prepareOAuthSecret(
+      dropLegacyDcrMirror(clampTimeouts(parsed.data.authConfig)),
+      c.env,
+      currentConfig
+    ),
+    currentConfig,
+    keepDcrClient
+  )
+  await patchUpstream(c.env, id, { ...parsed.data, authConfig: nextConfig })
+  // Stored tokens were issued for the old target. Once the origin, strategy
+  // or token endpoint moves they must not follow the upstream there.
+  const retargeted = credentialTargetChanged(
+    { url: current.url, authStrategy: current.auth_strategy, authConfig: currentConfig },
+    {
+      url: parsed.data.url ?? current.url,
+      authStrategy: parsed.data.authStrategy ?? current.auth_strategy,
+      authConfig: nextConfig === undefined ? currentConfig : (nextConfig as UpstreamAuthConfig)
+    }
+  )
+  const credentialsCleared = retargeted ? await deleteAllCredentialsForUpstream(c.env, id) : 0
   await audit(c.env, {
     actorId: c.get('user').userId,
     action: 'upstream.update',
     target: id,
-    meta: { fields: Object.keys(parsed.data) }
+    meta: {
+      fields: Object.keys(parsed.data),
+      ...(retargeted ? { credentialsCleared } : {})
+    }
   })
   return new Response(null, { status: 204 })
 })

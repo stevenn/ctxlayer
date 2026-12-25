@@ -96,6 +96,28 @@ export async function setGitSyncIdentity(
     .run()
 }
 
+/**
+ * Clear every scheduled-sync designation whose designee no longer holds a
+ * credential on the repo's connection. Run after any path that removes git
+ * credentials (a user disconnecting, an admin revoking, an OAuth client
+ * moving): otherwise the cron keeps enqueuing the repo as that user and
+ * records `no_read_token` every interval. Returns how many were cleared.
+ */
+export async function clearDanglingGitSyncIdentities(env: Env): Promise<number> {
+  const now = Math.floor(Date.now() / 1000)
+  const res = await env.DB.prepare(
+    `UPDATE git_sources SET sync_as_user_id = NULL, updated_at = ?1
+      WHERE sync_as_user_id IS NOT NULL
+        AND NOT EXISTS (
+          SELECT 1 FROM git_user_credentials c
+           WHERE c.connection_id = git_sources.connection_id
+             AND c.user_id = git_sources.sync_as_user_id)`
+  )
+    .bind(now)
+    .run()
+  return res.meta?.changes ?? 0
+}
+
 export async function getGitSourceById(env: Env, id: string): Promise<GitSourceRow | null> {
   const row = await env.DB.prepare(`${SELECT_GIT_SOURCE} WHERE id = ?1`)
     .bind(id)
@@ -194,7 +216,6 @@ export async function createGitSource(
 
 export interface PatchGitSourceInput {
   displayName?: string
-  baseUrl?: string | null
   owner?: string
   project?: string
   repo?: string
@@ -217,7 +238,6 @@ export async function patchGitSource(
     'git_sources',
     {
       display_name: patch.displayName,
-      base_url: patch.baseUrl,
       owner: patch.owner,
       project: patch.project,
       repo: patch.repo,
@@ -239,15 +259,22 @@ export async function patchGitSource(
 }
 
 export async function deleteGitSource(env: Env, id: string): Promise<void> {
-  // Delete the owning CONNECTION, which CASCADEs the source row + its
-  // visibility + creds; the source CASCADE in turn drops PR rows and SET-NULLs
-  // documents.git_source_id (synced docs survive as ordinary docs). 1:1 today;
-  // Phase 2 will delete only the connection when the last repo is removed.
-  await env.DB.prepare(
-    `DELETE FROM git_connections WHERE id = (SELECT connection_id FROM git_sources WHERE id = ?1)`
-  )
+  // Delete the repo row (CASCADE drops its PR rows and SET-NULLs
+  // documents.git_source_id — synced docs survive as ordinary docs), then
+  // the owning connection ONLY when that was its last repo. The connection
+  // holds the credentials + visibility every sibling repo shares; deleting
+  // it with the first repo took the siblings down too.
+  const row = await env.DB.prepare(`SELECT connection_id FROM git_sources WHERE id = ?1`)
     .bind(id)
-    .run()
+    .first<{ connection_id: string }>()
+  if (!row) return
+  await env.DB.batch([
+    env.DB.prepare(`DELETE FROM git_sources WHERE id = ?1`).bind(id),
+    env.DB.prepare(
+      `DELETE FROM git_connections
+        WHERE id = ?1 AND NOT EXISTS (SELECT 1 FROM git_sources WHERE connection_id = ?1)`
+    ).bind(row.connection_id)
+  ])
 }
 
 export async function recordSyncResult(
@@ -491,6 +518,47 @@ export async function upsertGitUserCredential(
   )
     .bind(userId, gitSourceId, input.kind, input.ciphertext, input.iv, input.keyVersion, now)
     .run()
+}
+
+/**
+ * Drop every user's OAuth token bundle on a connection (PATs stay). For when
+ * the connection's OAuth client moves to another token endpoint: the refresh
+ * tokens were issued by the old one and must not be posted to the new.
+ */
+export async function deleteGitOAuthCredentialsForConnection(
+  env: Env,
+  connectionId: string
+): Promise<number> {
+  const res = await env.DB.prepare(
+    `DELETE FROM git_user_credentials WHERE connection_id = ?1 AND kind = 'oauth'`
+  )
+    .bind(connectionId)
+    .run()
+  return res.meta?.changes ?? 0
+}
+
+/**
+ * Single-flight guard for a git OAuth refresh — same compare-and-set lease as
+ * `acquireRefreshLease` on upstream credentials (see upstream/oauth-refresh.ts
+ * for why: a scheduled sync, a write-back and a status poll can all hit the
+ * same near-expiry token, and a rotating refresh token spent twice gets the
+ * whole grant revoked).
+ */
+export async function acquireGitRefreshLease(
+  env: Env,
+  userId: string,
+  gitSourceId: string,
+  ttlSeconds: number
+): Promise<boolean> {
+  const now = Math.floor(Date.now() / 1000)
+  const res = await env.DB.prepare(
+    `UPDATE git_user_credentials SET refresh_lock_until = ?3
+       WHERE user_id = ?1 AND connection_id = ${CONN_OF('?2')}
+         AND (refresh_lock_until IS NULL OR refresh_lock_until < ?4)`
+  )
+    .bind(userId, gitSourceId, now + ttlSeconds, now)
+    .run()
+  return (res.meta?.changes ?? 0) > 0
 }
 
 export async function deleteGitUserCredential(

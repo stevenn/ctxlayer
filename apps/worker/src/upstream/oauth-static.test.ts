@@ -39,7 +39,10 @@ function fakeProvider(initial?: OAuthTokens): StaticFlowProvider & {
   return p
 }
 
-const env = { ENCRYPTION_KEY: 'irrelevant-for-public-client' } as unknown as Parameters<
+const env = {
+  ENCRYPTION_KEY: 'irrelevant-for-public-client',
+  PUBLIC_BASE_URL: 'https://ctx.example.com'
+} as unknown as Parameters<
   typeof refreshStatic
 >[0]
 

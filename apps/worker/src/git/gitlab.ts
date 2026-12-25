@@ -15,6 +15,7 @@ import type {
   GitProviderClient,
   GitRepoConfig,
   GitTreeEntry,
+  GitTreeListing,
   NewPrUrlInput,
   OpenedPr,
   OpenOrUpdatePrInput
@@ -67,9 +68,10 @@ export class GitLabProvider implements GitProviderClient {
     return typeof b === 'string' && b ? b : null
   }
 
-  async listMarkdownTree(ref: string, pathPrefix: string): Promise<GitTreeEntry[]> {
+  async listMarkdownTree(ref: string, pathPrefix: string): Promise<GitTreeListing> {
     const prefix = normalizePrefix(pathPrefix)
     const out: GitTreeEntry[] = []
+    let complete = true
     // GitLab's tree endpoint is paginated; walk pages until a short page.
     for (let page = 1; page <= TREE_MAX_PAGES; page++) {
       const r = await this.call(
@@ -86,10 +88,11 @@ export class GitLabProvider implements GitProviderClient {
       }
       if (items.length < TREE_PER_PAGE) break
       if (page === TREE_MAX_PAGES) {
+        complete = false
         console.warn(`gitlab: tree walk hit page cap for ${this.projectRef} — some files may be missed`)
       }
     }
-    return out
+    return { entries: out, complete }
   }
 
   async readFile(path: string, ref: string): Promise<GitFileContent> {

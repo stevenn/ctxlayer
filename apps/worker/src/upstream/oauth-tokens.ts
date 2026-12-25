@@ -18,7 +18,19 @@ export interface StoredOAuthTokens {
   scope?: string
   /** Absolute unix seconds for when the access token expires. */
   expires_at?: number
+  /**
+   * The authorization server these tokens were issued by, as the MCP SDK
+   * stamps it on `saveTokens`. Handing it back from `tokens()` is what lets
+   * the SDK refuse to post this refresh token to a DIFFERENT authorization
+   * server when an upstream's metadata starts naming one. Absent on tokens
+   * saved before this field existed and on the static/git flows (their token
+   * endpoint is admin-configured, not discovered).
+   */
+  issuer?: string
 }
+
+/** `OAuthTokens` as the SDK passes it around at runtime: plus its issuer stamp. */
+type StampedTokens = OAuthTokens & { issuer?: string }
 
 /**
  * Open + parse a sealed StoredOAuthTokens blob and convert the absolute
@@ -41,8 +53,9 @@ export async function openStoredTokens(
       scope: stored.scope,
       expires_in: stored.expires_at
         ? Math.max(0, stored.expires_at - Math.floor(Date.now() / 1000))
-        : undefined
-    }
+        : undefined,
+      ...(stored.issuer ? { issuer: stored.issuer } : {})
+    } as StampedTokens
   } catch (err) {
     console.error(`${logLabel}:`, err)
     return undefined
@@ -68,7 +81,8 @@ export async function prepareStoredTokens(
     token_type: tokens.token_type,
     refresh_token: merged.refresh_token,
     scope: merged.scope,
-    expires_at: tokens.expires_in ? now + tokens.expires_in : undefined
+    expires_at: tokens.expires_in ? now + tokens.expires_in : undefined,
+    issuer: (tokens as StampedTokens).issuer
   }
   const sealed = await sealSecret(JSON.stringify(stored), env.ENCRYPTION_KEY)
   return { sealed, merged }

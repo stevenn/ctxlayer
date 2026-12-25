@@ -12,10 +12,9 @@
  *
  * Applies to both the DCR path (SDK `auth()`) and the static/Entra path —
  * `bearer.ts` decides which refresh to run; this module only serializes it.
+ * Git OAuth credentials use it too, with their own lease row
+ * (`git/credentials.ts`), which is why the lease is passed in.
  */
-
-import type { Env } from '../env'
-import { acquireRefreshLease } from '../db/queries/upstream-credentials'
 
 // The lease auto-expires this many seconds after it's claimed, so a crashed
 // or slow holder never deadlocks the credential. Sized for a token-endpoint
@@ -23,13 +22,18 @@ import { acquireRefreshLease } from '../db/queries/upstream-credentials'
 // fresh, so the fast path serves everyone and no one re-takes the lease; the
 // only effect of not releasing early is that a *failed* refresh won't be
 // retried for up to this long — which is desirable back-pressure.
-const LEASE_TTL_S = 20
+export const REFRESH_LEASE_TTL_S = 20
 // A loser polls this many times (× the interval) for the winner's rotated
 // token before giving up and returning whatever is stored.
 const WAIT_ITERS = 5
 const WAIT_INTERVAL_MS = 400
 
 export interface RefreshHandlers {
+  /**
+   * Atomically claim the credential's refresh lease; true only for the one
+   * caller that won it (`acquireRefreshLease` / `acquireGitRefreshLease`).
+   */
+  acquireLease: () => Promise<boolean>
   /**
    * Perform the refresh (POST + persist) and return the new access token, or
    * null when the refresh was rejected. Only the lease winner runs this.
@@ -41,13 +45,8 @@ export interface RefreshHandlers {
   isFresh: () => Promise<boolean>
 }
 
-export async function singleFlightRefresh(
-  env: Env,
-  userId: string,
-  upstreamId: string,
-  h: RefreshHandlers
-): Promise<string | null> {
-  if (await acquireRefreshLease(env, userId, upstreamId, LEASE_TTL_S)) {
+export async function singleFlightRefresh(h: RefreshHandlers): Promise<string | null> {
+  if (await h.acquireLease()) {
     return h.refresh()
   }
   // Another session/device holds the lease. Wait for its rotated token to

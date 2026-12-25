@@ -303,17 +303,21 @@ export async function updateUserRole(env: Env, userId: string, role: Role): Prom
 }
 
 /**
- * Delete every stored upstream credential for the user. Returns the
- * count we just removed so the audit log + UI can show what happened.
+ * Delete every stored credential for the user — upstream tokens AND git
+ * tokens (PATs and OAuth bundles), and with the latter any scheduled git
+ * sync that was running as them. Returns the count we just removed so the
+ * audit log + UI can show what happened.
  */
 export async function revokeAllUserCredentials(env: Env, userId: string): Promise<number> {
-  const before = await env.DB.prepare(
-    `SELECT COUNT(*) AS n FROM user_credentials WHERE user_id = ?1`
-  )
-    .bind(userId)
-    .first<{ n: number }>()
-  await env.DB.prepare(`DELETE FROM user_credentials WHERE user_id = ?1`).bind(userId).run()
-  return before?.n ?? 0
+  const now = Math.floor(Date.now() / 1000)
+  const [upstream, git] = await env.DB.batch([
+    env.DB.prepare(`DELETE FROM user_credentials WHERE user_id = ?1`).bind(userId),
+    env.DB.prepare(`DELETE FROM git_user_credentials WHERE user_id = ?1`).bind(userId),
+    env.DB.prepare(
+      `UPDATE git_sources SET sync_as_user_id = NULL, updated_at = ?2 WHERE sync_as_user_id = ?1`
+    ).bind(userId, now)
+  ])
+  return (upstream?.meta?.changes ?? 0) + (git?.meta?.changes ?? 0)
 }
 
 /**

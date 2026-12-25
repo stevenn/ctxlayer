@@ -16,6 +16,7 @@ import type {
   GitProviderClient,
   GitRepoConfig,
   GitTreeEntry,
+  GitTreeListing,
   NewPrUrlInput,
   OpenedPr,
   OpenOrUpdatePrInput
@@ -66,10 +67,11 @@ export class GitHubProvider implements GitProviderClient {
     return typeof b === 'string' && b ? b : null
   }
 
-  async listMarkdownTree(ref: string, pathPrefix: string): Promise<GitTreeEntry[]> {
+  async listMarkdownTree(ref: string, pathPrefix: string): Promise<GitTreeListing> {
     const r = await this.call('GET', `${this.repoPath}/git/trees/${enc(ref)}?recursive=1`)
     const body = asObj(r.json)
-    if (body.truncated) {
+    const complete = !body.truncated
+    if (!complete) {
       console.warn(
         `github: tree truncated for ${this.owner}/${this.repo} — some files may be missed`
       )
@@ -84,7 +86,7 @@ export class GitHubProvider implements GitProviderClient {
       if (!MD_RE.test(path) || !underPrefix(path, prefix)) continue
       out.push({ path, blobSha: sha, size: typeof e.size === 'number' ? e.size : 0 })
     }
-    return out
+    return { entries: out, complete }
   }
 
   async readFile(path: string, ref: string): Promise<GitFileContent> {
