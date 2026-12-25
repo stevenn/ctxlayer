@@ -44,6 +44,9 @@ const { me, docs } = vi.hoisted(() => {
 vi.mock('../../lib/api', () => ({
   fetchMe: vi.fn().mockResolvedValue(me),
   fetchDocs: vi.fn().mockResolvedValue(docs),
+  // The preview pane stays on its loader.
+  fetchDoc: vi.fn(() => new Promise(() => {})),
+  fetchDocContent: vi.fn(() => new Promise(() => {})),
   adminReindexAllDocs: vi.fn().mockResolvedValue({ queued: 0, total: 0 }),
   renameFolder: vi.fn().mockResolvedValue({ moved: 0, ids: [] }),
   deleteFolder: vi.fn().mockResolvedValue(undefined),
@@ -53,7 +56,10 @@ vi.mock('../../lib/api', () => ({
 import { DocsWorkspace } from './index'
 
 function renderScreen() {
-  const router = createMemoryRouter([{ path: '/', element: <DocsWorkspace /> }])
+  const router = createMemoryRouter([
+    { path: '/', element: <DocsWorkspace /> },
+    { path: '/app/docs/:id', element: <DocsWorkspace /> }
+  ])
   return render(
     <MantineProvider>
       <DialogProvider>
@@ -76,7 +82,7 @@ describe('DocsWorkspace (render smoke)', () => {
     expect(await screen.findByText('Onboarding guide')).toBeInTheDocument()
   })
 
-  it('lists docs inside the folder tree, one row for a repo folder with one doc', async () => {
+  it('lists docs inside the folder tree, every folder as a folder', async () => {
     const api = await import('../../lib/api')
     const base = docs[0]!
     const git = { ...base, gitSourceId: 'g_1', gitSourceSlug: 'repo', gitSourceName: 'repo' }
@@ -87,10 +93,11 @@ describe('DocsWorkspace (render smoke)', () => {
       { ...git, id: 'd_5', title: 'Two', slug: 'doc-two', folder: '/multi' }
     ])
     renderScreen()
-    // Same name as its folder, so the folder is not repeated.
-    expect(await screen.findByText('MailJob')).toBeInTheDocument()
-    expect(screen.queryByText('mail-job')).not.toBeInTheDocument()
-    // Folders start closed and open on click.
+    // A folder with one doc is a folder like any other, closed at first.
+    const folder = await screen.findByText('mail-job')
+    expect(screen.queryByText('MailJob')).not.toBeInTheDocument()
+    fireEvent.click(folder)
+    expect(screen.getByText('MailJob')).toBeInTheDocument()
     expect(screen.queryByText('Two')).not.toBeInTheDocument()
     fireEvent.click(screen.getByText('multi'))
     expect(screen.getByText('Two')).toBeInTheDocument()
