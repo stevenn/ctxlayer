@@ -23,7 +23,7 @@ import { usePagedLoad } from '../../lib/use-paged-load'
 import { useDialogs } from '../../lib/dialogs'
 
 /**
- * Admin · OAuth clients.
+ * Admin · Connected AI clients.
  *
  * Read-only view of every client registered against the MCP server.
  * Clients land here automatically when an MCP host does Dynamic Client
@@ -122,7 +122,7 @@ export function AdminOAuthClients() {
     <>
       <Group justify="space-between" align="center" mb="md" gap="md" wrap="nowrap">
         <Title order={2}>
-          Admin · OAuth clients
+          Admin · Connected AI clients
         </Title>
         <Group gap="md" wrap="nowrap">
           <Button
@@ -150,7 +150,7 @@ export function AdminOAuthClients() {
           </Tooltip>
           <TextInput
             size="xs"
-            aria-label="Filter OAuth clients"
+            aria-label="Filter connected AI clients"
             placeholder="Filter by name, id, or redirect URI…"
             value={query}
             onChange={(e) => setQuery(e.currentTarget.value)}

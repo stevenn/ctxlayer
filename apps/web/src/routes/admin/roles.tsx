@@ -13,7 +13,7 @@ import { useDrawerConfirm } from '../../lib/dialogs'
 
 /**
  * Admin · Roles — the cross-cutting org-role axis (engineering, qa,
- * product). Roles gate whole upstreams (Admin · Upstreams → Visibility)
+ * product). Roles gate whole upstreams (Admin · MCP servers → Visibility)
  * and individual tools (→ Tool access). Membership is assigned per-user
  * on Admin · Users. This page only edits the role records.
  */

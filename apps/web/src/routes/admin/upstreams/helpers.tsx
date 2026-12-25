@@ -69,7 +69,7 @@ export const AUTH_OPTIONS: {
   {
     value: 'user_bearer',
     label: 'Each person pastes their own token',
-    description: 'Each person creates a personal token at the server and pastes it on their Upstreams page.'
+    description: 'Each person creates a personal token at the server and pastes it on their My connections page.'
   },
   {
     value: 'shared_bearer',

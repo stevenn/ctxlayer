@@ -42,7 +42,7 @@ const PRIMARY_NAV: NavSpec[] = [
 
 const CONNECT_NAV: NavSpec[] = [
   { to: '/app/tools', label: 'Tools' },
-  { to: '/app/upstreams', label: 'Upstreams' },
+  { to: '/app/upstreams', label: 'My connections' },
   { to: '/app/mcp-setup', label: 'MCP setup' }
 ]
 
@@ -54,7 +54,7 @@ const ACTIVITY_NAV: NavSpec[] = [
 const ADMIN_NAV: NavSpec[] = [
   {
     to: '/app/admin/upstreams',
-    label: 'Upstreams',
+    label: 'MCP servers',
     matches: (p) => p.startsWith('/app/admin/upstreams')
   },
   {
@@ -75,7 +75,7 @@ const ADMIN_NAV: NavSpec[] = [
   { to: '/app/admin/errors', label: 'Errors' },
   { to: '/app/admin/jobs', label: 'Jobs' },
   { to: '/app/admin/audit', label: 'Audit' },
-  { to: '/app/admin/oauth-clients', label: 'OAuth clients' }
+  { to: '/app/admin/oauth-clients', label: 'Connected AI clients' }
 ]
 
 const ADMIN_PREFIX = '/app/admin'
