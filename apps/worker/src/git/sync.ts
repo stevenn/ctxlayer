@@ -29,7 +29,12 @@ import {
 import { findById as findUserById } from '../db/queries/users'
 import { createDoc, getDocById, patchDoc, softDeleteDoc } from '../db/queries/docs'
 import { removeDocTags, setDocProductTag } from '../db/queries/doc-tags'
-import { readSourceMarkdown, writeSourceMarkdown } from '../storage/docs-r2'
+import {
+  deleteCollabState,
+  readSnapshotHash,
+  readSourceMarkdown,
+  writeSourceMarkdown
+} from '../storage/docs-r2'
 import { createGitProvider } from './provider'
 import type { GitRepoConfig } from './provider-types'
 import { resolveGitReadToken } from './credentials'
@@ -269,6 +274,7 @@ export async function importGitFile(
     docId = created.id
   } else {
     await followRepoTitleAndTags(env, docId, file)
+    await dropUneditedCollabState(env, docId)
   }
   await writeSourceMarkdown(env, docId, file.text)
   await markDocGitOrigin(env, docId, {
@@ -281,6 +287,18 @@ export async function importGitFile(
   await setDocProductTag(env, docId, source.product_id)
   await env.DOC_REINDEX_QUEUE.send({ docId, revisionId: commitSha, source: 'git' })
   return docId
+}
+
+/**
+ * A doc that was opened in the editor but not edited has a stored copy of the
+ * old file, which readers prefer over source.md. Drop it, so they get the new
+ * text. The room decides whether the copy is unedited.
+ */
+async function dropUneditedCollabState(env: Env, docId: string): Promise<void> {
+  if ((await readSnapshotHash(env, docId)) === null) return
+  const room = env.DOC_ROOM_DO.get(env.DOC_ROOM_DO.idFromName(docId))
+  const res = await room.fetch('https://doc-room/reset-if-unedited', { method: 'POST' })
+  if (res.ok) await deleteCollabState(env, docId)
 }
 
 /**

@@ -7,11 +7,12 @@ import type * as Y from 'yjs'
 import { DialogProvider } from '../../lib/dialogs'
 
 // Leaving the editor right after an edit sends the last edits, never an empty
-// doc. The editor and its socket are stand-ins; the save flow is the real one.
+// doc; text the editor loads itself is not sent. The editor and its socket are stand-ins; the save flow is the real one.
 
-const { BLOCKS, collab, putDocContent } = vi.hoisted(() => ({
+const { BLOCKS, collab, fetchDocContent, putDocContent } = vi.hoisted(() => ({
   BLOCKS: [{ type: 'paragraph', content: 'last words' }],
   collab: { doc: null as Y.Doc | null },
+  fetchDocContent: vi.fn(),
   putDocContent: vi.fn().mockResolvedValue({})
 }))
 
@@ -25,7 +26,7 @@ vi.mock('../../lib/api', async (original) => ({
     role: 'user',
     idp: 'github'
   }),
-  fetchDocContent: vi.fn().mockResolvedValue({ blocks: [] }),
+  fetchDocContent,
   fetchDoc: vi.fn().mockResolvedValue({
     id: 'd_1',
     title: 'Spec',
@@ -56,7 +57,8 @@ vi.mock('../../lib/yjs-ws-provider', () => ({
     constructor(_url: string, doc: Y.Doc) {
       collab.doc = doc
     }
-    onStatus() {
+    onStatus(cb: (status: string) => void) {
+      cb('connected')
       return () => {}
     }
     destroy() {}
@@ -65,7 +67,10 @@ vi.mock('../../lib/yjs-ws-provider', () => ({
 
 vi.mock('../../components/editor/blocknote-editor', () => ({
   BlockNoteEditor: forwardRef(function FakeEditor(_props, ref) {
-    useImperativeHandle(ref, () => ({ getBlocks: () => BLOCKS }))
+    useImperativeHandle(ref, () => ({
+      getBlocks: () => BLOCKS,
+      replaceBlocks: () => collab.doc?.getMap('any').set('loaded', 1)
+    }))
     return <div>fake editor</div>
   })
 }))
@@ -80,7 +85,8 @@ const Editor = Object.values(editorRoute)[0] as React.ComponentType
 describe('autosave on leaving the editor', () => {
   beforeEach(() => putDocContent.mockClear())
 
-  it('sends the edited content, not an empty doc', async () => {
+  const open = async (blocks: unknown[]) => {
+    fetchDocContent.mockResolvedValue({ blocks })
     const router = createMemoryRouter([{ path: '/docs/:id/edit', element: <Editor /> }], {
       initialEntries: ['/docs/d_1/edit']
     })
@@ -92,9 +98,21 @@ describe('autosave on leaving the editor', () => {
       </MantineProvider>
     )
     await screen.findByText('fake editor')
+    return view
+  }
+
+  it('sends the edited content, not an empty doc', async () => {
+    const view = await open([])
     act(() => collab.doc?.getMap('any').set('edit', 1))
     view.unmount()
     await waitFor(() => expect(putDocContent).toHaveBeenCalled())
     expect(putDocContent.mock.calls.map((call) => call[1])).toEqual([{ blocks: BLOCKS }])
+  })
+  it('sends nothing when the stored text was only loaded', async () => {
+    const view = await open(BLOCKS)
+    await waitFor(() => expect(collab.doc?.getMap('any').get('loaded')).toBe(1))
+    view.unmount()
+    await new Promise((resolve) => setTimeout(resolve, 20))
+    expect(putDocContent).not.toHaveBeenCalled()
   })
 })

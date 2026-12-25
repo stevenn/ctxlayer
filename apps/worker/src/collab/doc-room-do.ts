@@ -27,6 +27,7 @@
  *     per active hour even at heavy typing rates.
  */
 
+import { splitFrontmatter } from '@ctxlayer/shared'
 import { DurableObject } from 'cloudflare:workers'
 import * as Y from 'yjs'
 import * as sync from 'y-protocols/sync'
@@ -36,15 +37,16 @@ import * as decoding from 'lib0/decoding'
 import type { Env } from '../env'
 import { isDocLocked } from '../db/queries/docs'
 import { activeSessionEpochs } from '../db/queries/users'
-import { markGitDocLocallyEdited } from '../db/queries/git-sources'
+import { getDocGitOrigin, markGitDocLocallyEdited } from '../db/queries/git-sources'
 import {
   readYjsSnapshot,
   writeYjsSnapshot,
   readSnapshotHash,
+  readSourceMarkdown,
   writeMaterializedSnapshot,
   hashContent
 } from '../storage/docs-r2'
-import { yDocToBlocks } from './yjs-blocks'
+import { COLLAB_FRAGMENT, yDocToBlocks } from './yjs-blocks'
 
 // How long to trust the cached lock state for. Long enough to amortise
 // the D1 read across rapid Yjs frames, short enough that a lock applied
@@ -106,6 +108,9 @@ export class DocRoomDO extends DurableObject<Env> {
   // re-flags on every fire to cover a mid-session sync reset.
   private gitFlaggedSinceLoad = false
 
+  // Set while the first content of a git doc is being recorded as its seed.
+  private seedNote: Promise<void> | null = null
+
   // Lock-state cache so we don't D1-read on every Yjs frame. The
   // upgrade handler already tags new sockets read-only when the doc
   // is locked, but a peer that connected pre-lock would otherwise
@@ -125,6 +130,13 @@ export class DocRoomDO extends DurableObject<Env> {
     // source.md; the git revert path calls it BEFORE deleting the R2
     // snapshots so a live instance can't rewrite them from memory.
     if (req.method === 'POST' && url.pathname === '/reset-content') {
+      await this.resetContent()
+      return new Response(null, { status: 204 })
+    }
+    // Git sync, before it refreshes a clean doc: drop the live state too, but
+    // only if it still holds just what the editor loaded from the old file.
+    if (req.method === 'POST' && url.pathname === '/reset-if-unedited') {
+      if (!(await this.holdsOnlySeed())) return new Response(null, { status: 409 })
       await this.resetContent()
       return new Response(null, { status: 204 })
     }
@@ -172,7 +184,10 @@ export class DocRoomDO extends DurableObject<Env> {
         if (isWrite && (await this.isLocked())) return // doc was locked while this peer was connected
         const encoder = encoding.createEncoder()
         encoding.writeVarUint(encoder, MESSAGE_SYNC)
+        const wasEmpty = this.doc!.getXmlFragment(COLLAB_FRAGMENT).length === 0
         sync.readSyncMessage(decoder, encoder, this.doc!, ws)
+        // Live updates only: a sync step 2 can carry edits made offline.
+        if (syncSubType === sync.messageYjsUpdate && wasEmpty) this.noteSeed()
         if (encoding.length(encoder) > 1) ws.send(encoding.toUint8Array(encoder))
         // A client that greets us may hold edits it made while disconnected.
         // Ask for them; ours alone would leave its later edits undeliverable.
@@ -239,6 +254,37 @@ export class DocRoomDO extends DurableObject<Env> {
   // ----- internals --------------------------------------------------------
 
   /**
+   * The editor fills an empty room with the text of a git file. That is a
+   * load, not an edit: remember the hash of what it put there, so it does not
+   * mark the doc as edited and stop it from syncing. The content is read
+   * before the next message can change it.
+   */
+  private noteSeed(): void {
+    const { doc, docId } = this
+    if (!doc || !docId) return
+    const blocks = yDocToBlocks(doc)
+    if (blocks.length === 0) return
+    this.seedNote = (async () => {
+      if (!(await getDocGitOrigin(this.env, docId))) return
+      // An empty file has nothing to load, so this was typed.
+      const source = (await readSourceMarkdown(this.env, docId)) ?? ''
+      if (!splitFrontmatter(source).body.trim()) return
+      await this.ctx.storage.put('seedHash', await hashContent({ blocks }))
+    })().catch((err) => console.error('doc-room-do: seed note failed', err))
+  }
+
+  private async isSeed(hash: string): Promise<boolean> {
+    await this.seedNote
+    return hash === (await this.ctx.storage.get<string>('seedHash'))
+  }
+
+  private async holdsOnlySeed(): Promise<boolean> {
+    if ((await this.ctx.storage.get('docId')) === undefined) return false
+    await this.ensureLoaded()
+    return this.isSeed(await hashContent({ blocks: yDocToBlocks(this.doc!) }))
+  }
+
+  /**
    * Forget everything this instance knows about the doc (git revert).
    * Ordering matters: drain the in-flight R2 write first so it can't land
    * after the caller's snapshot delete; kill the pending reindex alarm,
@@ -264,7 +310,9 @@ export class DocRoomDO extends DurableObject<Env> {
     this.lastMaterialisedHash = null
     this.materialisedHashLoaded = false
     this.gitFlaggedSinceLoad = false
-    await this.ctx.storage.delete('reindexPending')
+    await this.seedNote
+    this.seedNote = null
+    await this.ctx.storage.delete(['reindexPending', 'seedHash'])
     await this.ctx.storage.deleteAlarm()
   }
 
@@ -424,8 +472,9 @@ export class DocRoomDO extends DurableObject<Env> {
       // never-seeded doc (git-imported, client hasn't pushed blocks yet)
       // materialises an empty snapshot, and flagging git divergence for
       // that would freeze inbound sync on a pristine doc. The consumer
-      // skips empty bodies anyway.
-      if (blocks.length > 0) await this.afterMaterialisedWrite()
+      // skips empty bodies anyway. Nor does the git text the editor loads:
+      // it is no edit, and search has it from source.md.
+      if (blocks.length > 0 && !(await this.isSeed(hash))) await this.afterMaterialisedWrite()
     } catch (err) {
       console.error('doc-room-do: materialised snapshot write failed', err)
     }
