@@ -424,8 +424,11 @@ function RepoTable({ row }: { row: AdminGitConnectionRow }) {
             <td>
               <Link to={repoPath(r.id)} style={{ fontWeight: 500 }}>
                 {r.displayName}
-              </Link>{' '}
-              <code style={{ fontSize: 12 }}>{[r.owner, r.project, r.repo].filter(Boolean).join('/')}</code>
+              </Link>
+              {/* Own line, unbroken: the table scrolls sideways on a phone. */}
+              <code style={{ display: 'block', fontSize: 12, whiteSpace: 'nowrap' }}>
+                {[r.owner, r.project, r.repo].filter(Boolean).join('/')}
+              </code>
             </td>
             <td className="text-muted">
               {r.lastSyncedAt

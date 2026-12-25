@@ -153,7 +153,7 @@ export function CreateUpstreamModal({
       )}
       <Switch
         label="Private — only visible to me"
-        description="Nobody else sees it: not in their agents, not on their Upstreams page, not on other admins' pages. You can share it with the org later; that can't be undone."
+        description="Nobody else sees it: not in their agents, not on their My connections page, not on other admins' pages. You can share it with the org later; that can't be undone."
         checked={isPrivate}
         onChange={(e) => setIsPrivate(e.currentTarget.checked)}
       />

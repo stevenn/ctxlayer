@@ -49,7 +49,7 @@ export function Tools() {
         <Text c="dimmed" fz="sm">
           Every tool available to your agent — ctxlayer&apos;s built-ins plus the tools of each
           upstream you can see, grouped by family. Manage connections on the{' '}
-          <Link to="/app/upstreams">Upstreams</Link> page.
+          <Link to="/app/upstreams">My connections</Link> page.
         </Text>
       </div>
 
@@ -156,7 +156,7 @@ function UpstreamToolsCard({
 
         {groups.length === 0 ? (
           <Text fz="xs" c="dimmed">
-            No tools cached yet — connect on the <Link to="/app/upstreams">Upstreams</Link> page to
+            No tools cached yet — connect on the <Link to="/app/upstreams">My connections</Link> page to
             populate the catalogue.
           </Text>
         ) : (

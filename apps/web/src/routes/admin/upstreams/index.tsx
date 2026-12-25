@@ -87,7 +87,7 @@ export function AdminUpstreams() {
     <>
       <Group justify="space-between" align="center" mb="md">
         <Title order={2}>
-          Admin · Upstreams
+          Admin · MCP servers
         </Title>
         <Button onClick={() => setCreateOpen(true)}>+ New upstream</Button>
       </Group>

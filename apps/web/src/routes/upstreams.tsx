@@ -19,7 +19,7 @@ export function Upstreams() {
     <Stack gap="md">
       <div>
         <Title order={2}>
-          Connect upstreams
+          My connections
         </Title>
         <Text c="dimmed" fz="sm">
           MCP upstreams an admin has shared with your team or product. Connect via OAuth or paste a
@@ -48,7 +48,7 @@ export function Upstreams() {
       {items && items.length === 0 && (
         <Text c="dimmed">
           No upstreams are visible to you yet. Ask an admin to grant your team or product access on
-          the Admin · Upstreams page.
+          the Admin · MCP servers page.
         </Text>
       )}
 

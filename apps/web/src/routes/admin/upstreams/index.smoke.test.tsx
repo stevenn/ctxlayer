@@ -94,7 +94,7 @@ describe('AdminUpstreams (render smoke)', () => {
 
   it('mounts and renders the title + a row after the list fetch resolves', async () => {
     renderScreen()
-    expect(await screen.findByText('Admin · Upstreams')).toBeInTheDocument()
+    expect(await screen.findByText('Admin · MCP servers')).toBeInTheDocument()
     // The mocked upstream row lands in the table once the fetch resolves.
     expect(await screen.findByText('Notion')).toBeInTheDocument()
     expect(screen.getByText('notion')).toBeInTheDocument()

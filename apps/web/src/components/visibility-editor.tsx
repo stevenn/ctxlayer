@@ -5,7 +5,7 @@ import { Section, SubSection } from './admin-bits'
 import { setsEqual, toggleId } from '../lib/set-utils'
 
 /**
- * Shared "Visibility" rules editor used by both Admin · Upstreams and
+ * Shared "Visibility" rules editor used by both Admin · MCP servers and
  * Admin · Git repos drawers. Additive everyone/team/product (+ optional
  * role) rules; Save is enabled only when the selection is dirty vs the
  * server state. Omit `roles` (leave undefined) to hide the Roles column

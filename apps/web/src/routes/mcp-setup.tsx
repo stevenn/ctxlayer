@@ -159,7 +159,7 @@ export function McpSetup() {
             ctxlayer proxies third-party MCP upstreams (Notion, Linear, etc.) using{' '}
             <em>per-user</em> (OAuth or personal access token) or <em>shared</em> credentials. After connecting, head to{' '}
             <Anchor component={Link} to="/app/upstreams">
-              Upstreams
+              My connections
             </Anchor>{' '}
             to authorise each upstream — OAuth where the upstream supports it, or a paste-in bearer
             token as a fallback.

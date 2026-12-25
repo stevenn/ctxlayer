@@ -6,7 +6,7 @@ import { UserCell } from './user-cell'
  * Async submit→poll analytics (WI-6) for the admin usage dashboard. A summary
  * badge row + the most-recent async jobs, sourced from the `async_jobs` table.
  * A tool opts into async by being on an upstream's `asyncTools` config
- * (Admin · Upstreams → Advanced). Rows are retained 30 days like the other
+ * (Admin · MCP servers → Advanced). Rows are retained 30 days like the other
  * panels; the (heavy) result body is dropped after a day.
  */
 
@@ -79,7 +79,7 @@ export function AsyncJobsTable({
       {jobs.length === 0 ? (
         <Text c="dimmed" fz="sm">
           No async tool jobs in this period. Tools opt in via an upstream&apos;s async-tools config
-          (Admin · Upstreams → the upstream → Advanced).
+          (Admin · MCP servers → the upstream → Advanced).
         </Text>
       ) : (
         <table className="data-table">

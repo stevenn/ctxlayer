@@ -76,7 +76,7 @@ export function UpstreamPage() {
     return () => ctrl.abort()
   }, [reload])
 
-  if (!row) return <DetailPageLoading backTo={LIST} backLabel="Upstreams" error={error} />
+  if (!row) return <DetailPageLoading backTo={LIST} backLabel="MCP servers" error={error} />
 
   /** Run a change, then show the row as the server now has it. */
   const change = (label: string, fn: () => Promise<unknown>) =>
@@ -90,7 +90,7 @@ export function UpstreamPage() {
   return (
     <DetailPage
       backTo={LIST}
-      backLabel="Upstreams"
+      backLabel="MCP servers"
       title={row.displayName}
       badges={
         <>
