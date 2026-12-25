@@ -966,11 +966,13 @@ table:hover .bn-table-cell-handle {
   border-top: none;
 }
 .doc-tree-row {
+  position: relative;
   display: flex;
   align-items: center;
   gap: 4px;
   min-height: 26px;
   padding-right: 6px;
+  padding-left: calc(4px + var(--depth) * 16px);
   border-radius: 4px;
   font-size: 13px;
   cursor: pointer;
@@ -982,15 +984,36 @@ table:hover .bn-table-cell-handle {
   background: color-mix(in srgb, var(--text) 9%, transparent);
   font-weight: 500;
 }
+/* One guide line per level, under the caret of the folder it belongs to. */
+.doc-tree-row::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 11px;
+  width: calc(var(--depth) * 16px);
+  background: repeating-linear-gradient(
+    to right,
+    var(--border) 0 1px,
+    transparent 1px 16px
+  );
+  pointer-events: none;
+}
 .doc-tree-caret {
+  display: flex;
   flex: 0 0 14px;
+  align-items: center;
+  justify-content: center;
   color: var(--text-dim);
-  font-size: 8px;
-  text-align: center;
   transition: transform 120ms ease;
 }
-.doc-tree-caret[data-open="false"] {
-  transform: rotate(-90deg);
+.doc-tree-caret[data-open="true"] {
+  transform: rotate(90deg);
+}
+.doc-tree-icon {
+  flex: none;
+  margin-right: 2px;
+  color: var(--text-dim);
 }
 .doc-tree-label {
   flex: 0 1 auto;

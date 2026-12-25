@@ -80,12 +80,6 @@ export function groupCodeDocsByRepo(docs: DocSummary[]): RepoGroup[] {
     .sort((a, b) => a.tree.label.localeCompare(b.tree.label))
 }
 
-/** Whether a folder and a title say the same thing ("aws-mail-job", "AwsMailJob"). */
-export function isSameName(a: string, b: string): boolean {
-  const key = (s: string) => s.toLowerCase().replace(/[^\p{L}\p{N}]/gu, '')
-  return key(a) === key(b)
-}
-
 export function filterDocs(docs: DocSummary[], query: string): DocSummary[] {
   const q = query.trim().toLowerCase()
   if (!q) return docs
