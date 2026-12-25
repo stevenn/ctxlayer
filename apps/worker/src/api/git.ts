@@ -22,6 +22,7 @@ import { auditFromCtx } from '../audit/log'
 import { canEditDoc, getDocById } from '../db/queries/docs'
 import { deleteCollabState, readSourceMarkdown } from '../storage/docs-r2'
 import {
+  clearDanglingGitSyncIdentities,
   deleteGitUserCredential,
   getDocGitOrigin,
   getGitSourceById,
@@ -261,6 +262,11 @@ gitSourcesUserRoute.delete('/:id/credentials', async (c) => {
   const actor = c.get('user')
   const id = c.req.param('id')
   await deleteGitUserCredential(c.env, actor.userId, id)
-  await auditFromCtx(c, 'git_credential.revoke', id, { scope: 'user' })
+  // A scheduled sync that ran as this user has no token left to run with.
+  const syncIdentitiesCleared = await clearDanglingGitSyncIdentities(c.env)
+  await auditFromCtx(c, 'git_credential.revoke', id, {
+    scope: 'user',
+    ...(syncIdentitiesCleared ? { syncIdentitiesCleared } : {})
+  })
   return new Response(null, { status: 204 })
 })

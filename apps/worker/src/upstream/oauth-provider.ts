@@ -41,6 +41,7 @@ import type {
 import type { Env } from '../env'
 import { openStoredTokens, prepareStoredTokens } from './oauth-tokens'
 import { captureRefreshExpiry } from './token-expiry'
+import { oauthEndpointFetch } from './oauth-fetch'
 import { patchUpstream, type UpstreamServerRow } from '../db/queries/upstreams'
 import {
   clearReauthRequired,
@@ -85,9 +86,15 @@ export class UpstreamOAuthProvider implements OAuthClientProvider {
   private reportedAuthExpiresAt: number | null = null
 
   /** Fetch to hand the SDK so a reported refresh expiry is not lost. */
-  readonly capturingFetch = captureRefreshExpiry((expiresAt) => {
-    this.noteReportedExpiry(expiresAt)
-  })
+  readonly capturingFetch = captureRefreshExpiry(
+    (expiresAt) => {
+      this.noteReportedExpiry(expiresAt)
+    },
+    // Discovered endpoints get the same trust checks as admin-entered ones
+    // (see oauth-fetch.ts). Resolved per call: `env` is a constructor
+    // parameter property, not yet assigned when this initializer runs.
+    (input, init) => oauthEndpointFetch(this.env)(input, init)
+  )
 
   /** Static path's equivalent of the fetch wrapper — it owns its own POST. */
   noteReportedExpiry(expiresAt: number | null): void {

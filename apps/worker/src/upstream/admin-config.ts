@@ -113,7 +113,17 @@ export function preserveDcrClient(
   keep: boolean
 ): UpdateUpstreamRequest['authConfig'] {
   const dcr = current?.oauth
-  if (!cfg || !keep || !dcr?.client_info) return cfg
+  if (!dcr?.client_info) return cfg
+  if (!cfg) {
+    if (keep) return cfg
+    // A URL- or strategy-only edit carries no config, so "send the config
+    // back without client_info" never happens by itself: write the current
+    // config minus the registration, or it would outlive the server it was
+    // made with.
+    const { client_info: _dropped, ...oauth } = dcr
+    return { ...current, oauth } as UpdateUpstreamRequest['authConfig']
+  }
+  if (!keep) return cfg
   if (isStaticOAuthConfig(cfg)) return cfg
   return {
     ...cfg,
@@ -139,4 +149,58 @@ export function oauthEndpointSelfLoop(
   return [oauth.authorizeUrl, oauth.tokenUrl].some(
     (u) => typeof u === 'string' && isSameOrigin(u, env.PUBLIC_BASE_URL)
   )
+}
+
+/** Origin of a URL, or null when absent/unparseable. */
+function originOf(url: string | undefined | null): string | null {
+  if (!url) return null
+  try {
+    return new URL(url).origin
+  } catch {
+    return null
+  }
+}
+
+/**
+ * Where a config's token requests go: the admin-entered token endpoint's
+ * origin in pre-registered (static) mode, null in DCR mode (discovered).
+ */
+function tokenEndpointOrigin(cfg: UpstreamAuthConfig | undefined | null): string | null {
+  return isStaticOAuthConfig(cfg) ? originOf(cfg?.oauth?.tokenUrl) : null
+}
+
+export interface CredentialTarget {
+  url: string | null
+  authStrategy: string
+  authConfig: UpstreamAuthConfig | undefined
+}
+
+/**
+ * True when an edit changes WHO stored credentials would be sent to: a new
+ * upstream origin, a different auth strategy, or a different token endpoint
+ * (including a switch between DCR and a pre-registered client). Stored tokens
+ * were issued for the old target; the caller must drop them rather than let
+ * the next call or refresh hand them to the new one. A path-only URL change
+ * on the same origin does not count.
+ */
+export function credentialTargetChanged(before: CredentialTarget, after: CredentialTarget): boolean {
+  if (originOf(before.url) !== originOf(after.url)) return true
+  if (before.authStrategy !== after.authStrategy) return true
+  if (after.authStrategy !== 'user_oauth') return false
+  return tokenEndpointOrigin(before.authConfig) !== tokenEndpointOrigin(after.authConfig)
+}
+
+/**
+ * True when a static-OAuth edit moves the token endpoint to another origin
+ * without supplying the client secret again. The sealed secret is write-only
+ * by design; carrying it forward here would post it to the new endpoint — an
+ * admin who can no longer read the secret could exfiltrate it by repointing
+ * the URL. Shared with the git OAuth config route.
+ */
+export function clientSecretNeedsReentry(
+  current: { tokenUrl?: string; clientSecretCiphertext?: string } | undefined,
+  next: { tokenUrl?: string; clientSecret?: string } | undefined
+): boolean {
+  if (!current?.clientSecretCiphertext || !next?.tokenUrl || next.clientSecret) return false
+  return originOf(current.tokenUrl) !== originOf(next.tokenUrl)
 }

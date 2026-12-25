@@ -20,6 +20,7 @@ import type {
   GitProviderClient,
   GitRepoConfig,
   GitTreeEntry,
+  GitTreeListing,
   NewPrUrlInput,
   OpenedPr,
   OpenOrUpdatePrInput
@@ -75,12 +76,14 @@ export class AzureDevOpsProvider implements GitProviderClient {
     return typeof b === 'string' && b ? b.replace(/^refs\/heads\//, '') : null
   }
 
-  async listMarkdownTree(ref: string, pathPrefix: string): Promise<GitTreeEntry[]> {
+  async listMarkdownTree(ref: string, pathPrefix: string): Promise<GitTreeListing> {
     const prefix = normalizePrefix(pathPrefix)
     // Scope the listing server-side when a prefix is set — ADO then only
     // sends that subtree instead of the whole repo.
     const rootScope = prefix ? `/${prefix.replace(/\/$/, '')}` : '/'
-    return this.listMarkdownUnder(rootScope, ref, prefix, 0)
+    // Never partial: a listing that cannot be fetched whole (even after the
+    // per-directory fan-out) throws, it does not come back short.
+    return { entries: await this.listMarkdownUnder(rootScope, ref, prefix, 0), complete: true }
   }
 
   /**

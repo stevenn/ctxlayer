@@ -122,9 +122,11 @@ export const CreateGitSourceRequest = z.object({
 })
 export type CreateGitSourceRequest = z.infer<typeof CreateGitSourceRequest>
 
+// No `baseUrl`: the host belongs to the connection, whose stored credentials
+// were issued for it. Repointing one repo at another host would send them
+// there — change of host means a new connection.
 export const UpdateGitSourceRequest = z.object({
   displayName: z.string().min(1).max(120).optional(),
-  baseUrl: GitBaseUrl.nullable().optional(),
   owner: z.string().max(200).optional(),
   project: z.string().max(200).optional(),
   repo: z.string().min(1).max(200).optional(),

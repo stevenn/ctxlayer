@@ -21,6 +21,17 @@ export interface GitTreeEntry {
   size: number
 }
 
+/**
+ * A markdown listing plus whether it is the WHOLE tree. `complete: false`
+ * means the provider cut the listing short (GitHub's truncated recursive
+ * tree, GitLab's page cap): the entries are real, but a path missing from
+ * them is not evidence the file is gone — the sync must not delete on it.
+ */
+export interface GitTreeListing {
+  entries: GitTreeEntry[]
+  complete: boolean
+}
+
 export interface GitFileContent {
   blobSha: string
   /** Decoded UTF-8 markdown. */
@@ -67,7 +78,7 @@ export interface GitProviderClient {
    */
   getDefaultBranch(): Promise<string | null>
   /** List *.md blobs on `ref`, optionally restricted to `pathPrefix`. */
-  listMarkdownTree(ref: string, pathPrefix: string): Promise<GitTreeEntry[]>
+  listMarkdownTree(ref: string, pathPrefix: string): Promise<GitTreeListing>
   /** Read one file's decoded content + blob sha at `ref`. */
   readFile(path: string, ref: string): Promise<GitFileContent>
   /** Web deep-link to the file on the host. */

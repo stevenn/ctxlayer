@@ -34,6 +34,7 @@ import {
   type UpstreamServerRow
 } from '../db/queries/upstreams'
 import {
+  acquireRefreshLease,
   getSharedCredential,
   getUserCredential,
   getUserCredentialStatus,
@@ -41,7 +42,7 @@ import {
 } from '../db/queries/upstream-credentials'
 import { recordGrantDeath } from '../db/queries/grant-observations'
 import { UpstreamOAuthProvider } from './oauth-provider'
-import { singleFlightRefresh } from './oauth-refresh'
+import { REFRESH_LEASE_TTL_S, singleFlightRefresh } from './oauth-refresh'
 import { refreshStaticDetailed, staticOAuth } from './oauth-static'
 import { errMessage } from '../util/errors'
 import { scrubErrorForStorage } from '../usage/error-detail'
@@ -148,13 +149,16 @@ export async function resolveUserUpstreamBearer(
       return null
     }
 
+    const acquireLease = () => acquireRefreshLease(env, userId, row.id, REFRESH_LEASE_TTL_S)
+
     if (staticCfg) {
       // Only the lease winner runs the refresh; capture whether it failed
       // PERMANENTLY (invalid_grant) so we flag reauth only then — a transient
       // network / 5xx failure must keep retrying, not lock the user out.
       let permanent = false
       let reason: string | undefined
-      const token = await singleFlightRefresh(env, userId, row.id, {
+      const token = await singleFlightRefresh({
+        acquireLease,
         refresh: async () => {
           const r = await refreshStaticDetailed(env, provider, staticCfg)
           permanent = r.reauth
@@ -175,7 +179,8 @@ export async function resolveUserUpstreamBearer(
     // the user out. Mirrors the static path's invalid_grant-only rule.
     let permanent = false
     let failure: string | undefined
-    const token = await singleFlightRefresh(env, userId, row.id, {
+    const token = await singleFlightRefresh({
+      acquireLease,
       refresh: async () => {
         const r = await refreshViaSdk(provider, conn, !!existing?.refresh_token)
         permanent = r.permanent
@@ -235,7 +240,8 @@ async function refreshViaSdk(
     if (result === 'AUTHORIZED') {
       return { token: (await provider.tokens())?.access_token ?? null, permanent: false }
     }
-    const redirect = provider.capturedRedirect?.toString() ?? '<none>'
+    // Origin only: the full URL carries the state token and PKCE challenge.
+    const redirect = provider.capturedRedirect?.origin ?? '<none>'
     console.warn(
       `[oauth] ${conn.slug}: refresh failed, SDK wants new authz flow (redirect=${redirect})`
     )

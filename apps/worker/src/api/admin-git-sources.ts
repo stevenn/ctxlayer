@@ -21,7 +21,9 @@ import type { Env } from '../env'
 import { requireAdmin, type AuthedVariables } from '../auth/middleware'
 import { requireCsrf } from '../auth/csrf'
 import {
+  clearDanglingGitSyncIdentities,
   createGitSource,
+  deleteGitOAuthCredentialsForConnection,
   deleteGitSharedCredential,
   deleteGitSource,
   getGitSourceById,
@@ -32,7 +34,8 @@ import {
   patchGitSource,
   replaceGitSourceVisibility,
   setGitSyncIdentity,
-  upsertGitSharedCredential
+  upsertGitSharedCredential,
+  type GitSourceRow
 } from '../db/queries/git-sources'
 import {
   getGitConnectionById,
@@ -40,6 +43,7 @@ import {
   setGitConnectionAuthConfig
 } from '../db/queries/git-connections'
 import { parseGitAuthConfig } from '../git/git-oauth'
+import { clientSecretNeedsReentry } from '../upstream/admin-config'
 import { setDocProductTag } from '../db/queries/doc-tags'
 import { seal, sealedToString } from '../crypto/aead'
 import { audit } from '../audit/log'
@@ -84,6 +88,11 @@ adminGitSourcesRoute.post('/', async (c) => {
       return c.json({ error: 'provider_mismatch', message: `connection is ${connection.provider}` }, 400)
     }
     input.baseUrl = connection.base_url ?? undefined
+    // …and its credential strategies: the stored tokens are the connection's,
+    // so a repo defaulting to `shared_bearer` on a per-user-OAuth connection
+    // could never read (`no_read_token`).
+    input.readStrategy ??= connection.read_strategy
+    input.writeStrategy ??= connection.write_strategy
   }
   try {
     const row = await createGitSource(c.env, { ...input, createdBy: c.get('user').userId })
@@ -107,9 +116,6 @@ adminGitSourcesRoute.patch('/:id', async (c) => {
   if (!before) return notFound(c)
   const parsed = await parseJsonBody(c, UpdateGitSourceRequest)
   if (!parsed.ok) return parsed.res
-  if (parsed.data.baseUrl && isSameOrigin(parsed.data.baseUrl, c.env.PUBLIC_BASE_URL)) {
-    return c.json({ error: 'self_loop', message: 'URL must not point at this ctxlayer instance' }, 400)
-  }
   await patchGitSource(c.env, id, parsed.data)
   await audit(c.env, {
     actorId: c.get('user').userId,
@@ -117,6 +123,22 @@ adminGitSourcesRoute.patch('/:id', async (c) => {
     target: id,
     meta: { fields: Object.keys(parsed.data) }
   })
+
+  // The scheduled sync runs with ONE admin's personal token, which they
+  // offered for this repo as it was. If someone else changes what is read
+  // (another repo, branch, path, or how it authenticates), that consent no
+  // longer covers it: the cron would import whatever the designee can see as
+  // org-readable docs. Drop the designation; they can re-arm it.
+  const actorId = c.get('user').userId
+  if (before.sync_as_user_id && before.sync_as_user_id !== actorId && readTargetChanged(before, parsed.data)) {
+    await setGitSyncIdentity(c.env, id, null)
+    await audit(c.env, {
+      actorId,
+      action: 'git_source.sync_identity_clear',
+      target: id,
+      meta: { slug: before.slug, reason: 'read_target_changed', designee: before.sync_as_user_id }
+    })
+  }
 
   // Product changed → re-tag every synced doc + reindex so search scope
   // reflects the new product. Done in the background; the admin gets 204
@@ -235,7 +257,7 @@ adminGitSourcesRoute.put('/:id/oauth', async (c) => {
   const parsed = await parseJsonBody(c, GitOAuthConfigRequest)
   if (!parsed.ok) return parsed.res
   const input = parsed.data
-  if (isSameOrigin(input.tokenUrl, c.env.PUBLIC_BASE_URL)) {
+  if ([input.tokenUrl, input.authorizeUrl].some((u) => isSameOrigin(u, c.env.PUBLIC_BASE_URL))) {
     return c.json({ error: 'self_loop', message: 'URL must not point at this ctxlayer instance' }, 400)
   }
 
@@ -243,6 +265,15 @@ adminGitSourcesRoute.put('/:id/oauth', async (c) => {
   const connection = await getGitConnectionForSource(c.env, id)
   if (!connection) return notFound(c)
   const current = parseGitAuthConfig(connection.auth_config)
+  if (clientSecretNeedsReentry(current.oauth, input)) {
+    return c.json(
+      {
+        error: 'client_secret_required',
+        message: 'The token URL moved to another host — enter the client secret again'
+      },
+      400
+    )
+  }
   let clientSecretCiphertext = current.oauth?.clientSecretCiphertext
   if (input.clientSecret) {
     clientSecretCiphertext = sealedToString(await seal(input.clientSecret, c.env.ENCRYPTION_KEY))
@@ -258,11 +289,20 @@ adminGitSourcesRoute.put('/:id/oauth', async (c) => {
     }
   }
   await setGitConnectionAuthConfig(c.env, connection.id, JSON.stringify(authConfig))
+  // Refresh tokens issued by the old token endpoint must not be posted to a
+  // new one: drop every user's OAuth bundle (PATs are untouched) and any
+  // scheduled sync that was running on one.
+  const priorTokenUrl = current.oauth?.tokenUrl
+  const moved = !!priorTokenUrl && !isSameOrigin(priorTokenUrl, input.tokenUrl)
+  const credentialsCleared = moved
+    ? await deleteGitOAuthCredentialsForConnection(c.env, connection.id)
+    : 0
+  if (moved) await clearDanglingGitSyncIdentities(c.env)
   await audit(c.env, {
     actorId: c.get('user').userId,
     action: 'git_source.oauth_config',
     target: id,
-    meta: { slug: row.slug, clientId: input.clientId }
+    meta: { slug: row.slug, clientId: input.clientId, ...(moved ? { credentialsCleared } : {}) }
   })
   return new Response(null, { status: 204 })
 })
@@ -336,3 +376,21 @@ adminGitSourcesRoute.post('/:id/sync', async (c) => {
   await c.env.GIT_SYNC_QUEUE.send({ sourceId: id, userId: c.get('user').userId })
   return c.json({ queued: true }, 202)
 })
+
+/** Fields that decide WHAT a sync reads and with which credential. */
+const READ_TARGET_FIELDS = [
+  ['owner', 'owner'],
+  ['project', 'project'],
+  ['repo', 'repo'],
+  ['branch', 'branch'],
+  ['pathPrefix', 'path_prefix'],
+  ['readStrategy', 'read_strategy']
+] as const
+
+/** True when a PATCH actually changes one of them (not merely re-sends it). */
+function readTargetChanged(before: GitSourceRow, patch: UpdateGitSourceRequest): boolean {
+  return READ_TARGET_FIELDS.some(([key, column]) => {
+    const next = patch[key]
+    return next !== undefined && next !== before[column]
+  })
+}

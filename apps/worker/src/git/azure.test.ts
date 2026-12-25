@@ -41,7 +41,7 @@ describe('AzureDevOpsProvider read path', () => {
       })
     )
     const az = new AzureDevOpsProvider(config, 'pat')
-    const entries = await az.listMarkdownTree('main', 'docs')
+    const { entries } = await az.listMarkdownTree('main', 'docs')
     expect(entries.map((e) => e.path)).toEqual(['docs/guide.md'])
     expect(entries[0]?.blobSha).toBe('b')
   })
@@ -82,7 +82,7 @@ describe('AzureDevOpsProvider read path', () => {
       })
     )
     const az = new AzureDevOpsProvider(config, 'pat')
-    const entries = await az.listMarkdownTree('main', '')
+    const { entries } = await az.listMarkdownTree('main', '')
     expect(entries.map((e) => e.path)).toEqual(['README.md', 'apps/a.md', 'docs/guide.md'])
   })
 

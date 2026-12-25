@@ -24,6 +24,8 @@ export function gitSyncErrorMessage(code: string): string {
     return 'No credential connected. Add a read token, or configure OAuth and click Connect.'
   if (c === 'repo_no_default_branch')
     return 'The repo has no commits yet — there is no default branch to sync.'
+  if (c === 'tree_listing_truncated')
+    return 'The repo is too large to list in full, so only part of it was synced and nothing was removed. Narrow the folder (path prefix) to the docs you need.'
   if (c === 'source_disabled') return 'This source is disabled — enable it to sync.'
   if (c === 'source_not_found') return 'This source no longer exists.'
 

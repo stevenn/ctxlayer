@@ -19,7 +19,7 @@ import type { UpstreamAuthConfig } from '@ctxlayer/shared'
 import type { Env } from '../env'
 import { parseRefreshExpiry } from './token-expiry'
 import { open as openSecret, sealedFromString } from '../crypto/aead'
-import { assertSafeFetchUrl } from '../util/safe-fetch'
+import { oauthEndpointFetch } from './oauth-fetch'
 import { pkceChallenge, pkceVerifier } from '../util/pkce'
 
 export type StaticOAuth = NonNullable<UpstreamAuthConfig['oauth']>
@@ -232,9 +232,9 @@ async function postToken(
   if (secret) body.set('client_secret', secret)
   const tokenUrl = requireField(oauth.tokenUrl, 'tokenUrl')
   // Dial-site re-check: the code + client_secret + refresh token travel in
-  // this POST — never let them go out over cleartext http.
-  assertSafeFetchUrl(tokenUrl, 'oauth-static')
-  const res = await fetch(tokenUrl, {
+  // this POST — never let them go out over cleartext http, to this
+  // deployment itself, or onward through a redirect (oauth-fetch.ts).
+  const res = await oauthEndpointFetch(env)(tokenUrl, {
     method: 'POST',
     headers: {
       'content-type': 'application/x-www-form-urlencoded',

@@ -133,6 +133,25 @@ export async function deleteUserCredential(
     .run()
 }
 
+/**
+ * Drop EVERY stored credential for an upstream — each user's token and the
+ * shared one. For when the upstream stops being the server those credentials
+ * were issued for (its origin, auth strategy or token endpoint changed):
+ * keeping them would send them to the new target. Returns how many rows went.
+ */
+export async function deleteAllCredentialsForUpstream(
+  env: Env,
+  upstreamId: string
+): Promise<number> {
+  const [users, shared] = await env.DB.batch([
+    env.DB.prepare(`DELETE FROM user_credentials WHERE upstream_id = ?1`).bind(upstreamId),
+    env.DB.prepare(`DELETE FROM upstream_shared_credentials WHERE upstream_id = ?1`).bind(
+      upstreamId
+    )
+  ])
+  return (users?.meta?.changes ?? 0) + (shared?.meta?.changes ?? 0)
+}
+
 // ----- refresh lease + reauth flag ----------------------------------------
 
 /**

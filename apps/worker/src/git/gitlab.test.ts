@@ -36,7 +36,7 @@ describe('GitLabProvider read path', () => {
       })
     )
     const gl = new GitLabProvider(config, 't')
-    const entries = await gl.listMarkdownTree('main', 'docs')
+    const { entries } = await gl.listMarkdownTree('main', 'docs')
     expect(entries.map((e) => e.path)).toEqual(['docs/guide.md'])
     expect(entries[0]?.blobSha).toBe('b')
   })

@@ -38,9 +38,21 @@ describe('GitHubProvider read path', () => {
       })
     )
     const gh = new GitHubProvider(config, 't')
-    const entries = await gh.listMarkdownTree('main', 'docs')
+    const { entries } = await gh.listMarkdownTree('main', 'docs')
     expect(entries.map((e) => e.path)).toEqual(['docs/guide.md'])
     expect(entries[0]?.blobSha).toBe('b')
+  })
+
+  it('reports a truncated tree as incomplete, so the sync does not delete on it', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () =>
+        jsonResponse({ truncated: true, tree: [{ path: 'a.md', type: 'blob', sha: 'a', size: 1 }] })
+      )
+    )
+    const listing = await new GitHubProvider(config, 't').listMarkdownTree('main', '')
+    expect(listing.complete).toBe(false)
+    expect(listing.entries).toHaveLength(1)
   })
 
   it('decodes base64 file content', async () => {
