@@ -27,7 +27,7 @@ import {
   type GitSourceRow
 } from '../db/queries/git-sources'
 import { findById as findUserById } from '../db/queries/users'
-import { createDoc, getDocById, patchDoc, softDeleteDoc } from '../db/queries/docs'
+import { createDoc, getDocById, patchDoc } from '../db/queries/docs'
 import { removeDocTags, setDocProductTag } from '../db/queries/doc-tags'
 import {
   deleteCollabState,
@@ -35,6 +35,7 @@ import {
   readSourceMarkdown,
   writeSourceMarkdown
 } from '../storage/docs-r2'
+import { deleteDoc } from '../docs/delete-doc'
 import { createGitProvider } from './provider'
 import type { GitRepoConfig } from './provider-types'
 import { resolveGitReadToken } from './credentials'
@@ -204,7 +205,7 @@ export async function runGitSync(
     for (const e of existing) {
       if (seen.has(e.git_path)) continue
       if (e.git_sync_state === null || e.git_sync_state === 'clean') {
-        await softDeleteDoc(env, e.id)
+        await deleteDoc(env, e.id)
         counts.deleted++
       }
     }

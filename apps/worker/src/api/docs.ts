@@ -33,12 +33,12 @@ import {
   patchDoc,
   recordRevision,
   setDocLock,
-  softDeleteDoc,
   type DocumentWithUsersRow,
   type RevisionRow
 } from '../db/queries/docs'
 import { addDocTags } from '../db/queries/doc-tags'
 import { getIncomingLinkDocs, getOutgoingLinkTargets } from '../db/queries/doc-links'
+import { deleteDoc } from '../docs/delete-doc'
 import { composeOkfExport } from '../docs/okf'
 import { audit } from '../audit/log'
 import { saveDocContent } from './docs-save-content'
@@ -125,7 +125,7 @@ docsRoute.delete('/:id', async (c) => {
   const { userId } = c.get('user')
   const blocked = await gateEdit(c, userId, id)
   if (blocked) return blocked
-  await softDeleteDoc(c.env, id)
+  await deleteDoc(c.env, id)
   return new Response(null, { status: 204 })
 })
 

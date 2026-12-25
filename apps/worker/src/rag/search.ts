@@ -38,7 +38,7 @@ import {
   type QueryUnderstanding
 } from './query-understanding'
 import { resolveUserScope } from '../db/queries/doc-tags'
-import { gitDocIdsAmong, listDocRefs } from '../db/queries/docs'
+import { listDocRefs, liveDocsAmong } from '../db/queries/docs'
 import { searchableArtifacts } from '../db/queries/artifacts'
 import { listTeams } from '../db/queries/teams'
 import { listProducts } from '../db/queries/products'
@@ -265,16 +265,20 @@ export async function retrieveCandidates(
   for (const m of lexResults) foldMatch(map, m, 'lex')
 
   const merged = [...map.values()]
-  // Git-synced docs are always searchable regardless of their team/product
-  // tag (the tag organizes, it doesn't gate search).
-  const [gitDocIds, live] = await Promise.all([
-    gitDocIdsAmong(env, [...new Set(merged.map((c) => c.metadata.docId))]),
+  const docIds = merged.filter((c) => !isArtifact(c.metadata)).map((c) => c.metadata.docId)
+  const [liveDocs, liveArtifacts] = await Promise.all([
+    liveDocsAmong(env, [...new Set(docIds)]),
     liveArtifactMatches(env, merged)
   ])
 
+  // The index can still hold a deleted doc. Git-synced docs are always
+  // searchable regardless of their team/product tag (the tag organizes, it
+  // doesn't gate search).
   const allowed = merged
-    .filter((c) => !isArtifact(c.metadata) || live.has(c))
-    .filter((c) => gitDocIds.has(c.metadata.docId) || passesScope(c.metadata, opts.effective))
+    .filter((c) => (isArtifact(c.metadata) ? liveArtifacts.has(c) : liveDocs.has(c.metadata.docId)))
+    .filter(
+      (c) => liveDocs.get(c.metadata.docId) === true || passesScope(c.metadata, opts.effective)
+    )
 
   return fuseByRank(allowed)
     .slice(0, limit)

@@ -270,20 +270,20 @@ export async function listDocRefs(
 }
 
 /**
- * Of the supplied doc ids, which are git-synced. Lets the search layer
- * keep git docs visible regardless of their team/product tag (search is
- * otherwise scope-filtered) without a chunk-metadata reindex. Empty
- * input → empty set (no query).
+ * Of the supplied ids, the docs that still exist, each with whether it is
+ * git-synced. Search needs both: the index can still hold a deleted doc, and
+ * git docs stay visible regardless of their team/product tag.
  */
-export async function gitDocIdsAmong(env: Env, docIds: string[]): Promise<Set<string>> {
-  if (docIds.length === 0) return new Set()
-  const placeholders = docIds.map((_, i) => `?${i + 1}`).join(', ')
+export async function liveDocsAmong(env: Env, docIds: string[]): Promise<Map<string, boolean>> {
+  if (docIds.length === 0) return new Map()
+  // One JSON bind: D1 allows 100 parameters, and a search can yield more ids.
   const res = await env.DB.prepare(
-    `SELECT id FROM documents WHERE git_source_id IS NOT NULL AND id IN (${placeholders})`
+    `SELECT id, git_source_id IS NOT NULL AS is_git FROM documents
+     WHERE deleted_at IS NULL AND id IN (SELECT value FROM json_each(?1))`
   )
-    .bind(...docIds)
-    .all<{ id: string }>()
-  return new Set((res.results ?? []).map((r) => r.id))
+    .bind(JSON.stringify(docIds))
+    .all<{ id: string; is_git: number }>()
+  return new Map((res.results ?? []).map((r) => [r.id, r.is_git === 1]))
 }
 
 /**
@@ -440,9 +440,38 @@ export async function listDocIdsInFolder(env: Env, path: string): Promise<string
   return (res.results ?? []).map((r) => r.id)
 }
 
+/** Only hides the row. Call `deleteDoc` (docs/delete-doc.ts), which also clears search. */
 export async function softDeleteDoc(env: Env, id: string): Promise<void> {
   const now = Math.floor(Date.now() / 1000)
   await env.DB.prepare(`UPDATE documents SET deleted_at = ?1 WHERE id = ?2`).bind(now, id).run()
+}
+
+/** How many vectors a deleted doc may still have; null when it is not deleted. */
+export async function getDeletedDocChunkCount(env: Env, id: string): Promise<number | null> {
+  return env.DB.prepare(
+    `SELECT chunk_count FROM documents WHERE id = ?1 AND deleted_at IS NOT NULL`
+  )
+    .bind(id)
+    .first<number>('chunk_count')
+}
+
+/** Record that a doc has nothing in the search index, so it can be indexed anew. */
+export async function clearDocIndexedState(env: Env, id: string): Promise<void> {
+  await env.DB.prepare(
+    `UPDATE documents SET chunk_count = 0, last_indexed_hash = NULL WHERE id = ?1`
+  )
+    .bind(id)
+    .run()
+}
+
+export async function listDeletedDocsInIndex(env: Env, limit: number): Promise<string[]> {
+  const res = await env.DB.prepare(
+    `SELECT id FROM documents WHERE deleted_at IS NOT NULL AND chunk_count > 0
+     ORDER BY deleted_at LIMIT ?1`
+  )
+    .bind(limit)
+    .all<{ id: string }>()
+  return (res.results ?? []).map((r) => r.id)
 }
 
 export interface RecordRevisionInput {

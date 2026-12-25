@@ -16,6 +16,7 @@ import { sweepIdleGrants } from './oauth/grant-sweep'
 import { MCP_LOGIN_IDLE_DAYS } from './oauth/login-activity'
 import { listDueGitSyncs } from './git/sync'
 import { purgeDeletedArtifacts } from './artifacts/purge'
+import { queueDeletedDocCleanup } from './docs/delete-doc'
 import { audit } from './audit/log'
 import { notify } from './ops/alert'
 import { LAST_CRON_KV_KEY } from './ops/cron-heartbeat'
@@ -344,6 +345,19 @@ const worker: ExportedHandler<Env> = {
           const m = errMessage(err)
           console.error(`[cron] artifact purge failed: ${m}`)
           await notify(env, { level: 'error', event: 'cron.artifact_purge_failed', detail: m })
+        }
+      })()
+    )
+
+    // 5a. Deleted docs whose text is still in the search index.
+    ctx.waitUntil(
+      (async () => {
+        try {
+          await recordJobRun(env, 'deleted-doc-cleanup', () => queueDeletedDocCleanup(env))
+        } catch (err) {
+          const m = errMessage(err)
+          console.error(`[cron] deleted doc cleanup failed: ${m}`)
+          await notify(env, { level: 'error', event: 'cron.deleted_doc_cleanup_failed', detail: m })
         }
       })()
     )
