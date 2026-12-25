@@ -1145,8 +1145,33 @@ table:hover .bn-table-cell-handle {
 .bn-block-content[data-content-type="codeBlock"],
 .bn-block-content[data-content-type="codeBlock"] pre,
 .bn-block-content[data-content-type="codeBlock"] code {
-  font-size: 12px !important;
-  line-height: 1.45;
+  font-size: 11px !important;
+  line-height: 1.5;
+}
+
+/* Code: BlockNote's black slab, on our paper instead. */
+.bn-editor .bn-block-content[data-content-type="codeBlock"] {
+  margin-block: 8px;
+  padding: 0;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--bg-elevated);
+  color: var(--text);
+}
+.bn-editor .bn-block-content[data-content-type="codeBlock"] > pre {
+  padding: 7px 12px;
+}
+.bn-editor .bn-block-content[data-content-type="codeBlock"] code,
+.bn-editor .bn-inline-content code {
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+}
+.bn-editor .bn-inline-content :not(pre) > code,
+.bn-editor .bn-inline-content > code {
+  padding: 1px 4px;
+  border-radius: 4px;
+  background: color-mix(in srgb, var(--text) 6%, transparent);
+  /* Monospace runs large: this looks level with the 14px text around it. */
+  font-size: 0.857em;
 }
 
 /*
