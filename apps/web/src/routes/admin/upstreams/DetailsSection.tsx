@@ -32,6 +32,7 @@ import {
   oauthFieldsFromConfig,
   type OAuthClientFieldValues
 } from './OAuthClientFields'
+import { AuthorizationServerRow } from './AuthorizationServerRow'
 
 // Advanced-field conversions (WI-1/WI-4). The drawer edits seconds / KB;
 // the wire format is ms / bytes. Blank / non-positive ⇒ undefined ⇒ the
@@ -254,6 +255,20 @@ export function DetailsSection({
           allowDeselect={false}
           description={AUTH_OPTIONS.find((o) => o.value === authStrategy)?.description}
         />
+        {authStrategy === 'user_oauth' && row.authStrategy === 'user_oauth' && (
+          <AuthorizationServerRow
+            row={row}
+            busy={busy}
+            onApprove={(authorizationServer) =>
+              onSave({
+                authConfig: {
+                  ...row.authConfig,
+                  oauth: { ...(row.authConfig.oauth ?? {}), authorizationServer }
+                }
+              })
+            }
+          />
+        )}
         {authStrategy === OAUTH_STATIC && (
           <OAuthClientFields
             values={oauthFields}

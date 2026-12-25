@@ -85,6 +85,45 @@ export const UpdateUpstreamRequest = z.object({
 })
 export type UpdateUpstreamRequest = z.infer<typeof UpdateUpstreamRequest>
 
+// "Check this URL" before registering: what the server at `url` is and how
+// ctxlayer should connect to it. Every string that originated upstream is
+// sanitised + capped server-side (see worker `upstream/probe.ts`).
+export const ProbeUpstreamRequest = z.object({ url: UpstreamUrl })
+export type ProbeUpstreamRequest = z.infer<typeof ProbeUpstreamRequest>
+
+export const ProbeUpstreamResponse = z.object({
+  /** An MCP endpoint answered (with or without asking for credentials). */
+  reachable: z.boolean(),
+  transport: SupportedTransport.nullable(),
+  auth: z.enum(['none', 'required', 'unknown']),
+  serverName: z.string().nullable(),
+  /** Present when the server asks for credentials AND publishes OAuth metadata. */
+  oauth: z
+    .object({
+      authorizationServer: z.string(),
+      /** ctxlayer can register itself (RFC 7591) — nothing to set up by hand. */
+      dynamicRegistration: z.boolean(),
+      authorizeUrl: z.string().nullable(),
+      tokenUrl: z.string().nullable(),
+      scopes: z.array(z.string())
+    })
+    .nullable(),
+  /** The setup this result points to, or null when nothing usable answered. */
+  recommended: z
+    .object({
+      transport: SupportedTransport,
+      authStrategy: AuthStrategy,
+      oauthMode: z.enum(['dcr', 'static']).nullable()
+    })
+    .nullable(),
+  /** Callback to allow when registering an app by hand at the provider. */
+  redirectUri: z.string(),
+  problem: z
+    .enum(['unreachable', 'timeout', 'not_mcp', 'login_redirect', 'forbidden'])
+    .nullable()
+})
+export type ProbeUpstreamResponse = z.infer<typeof ProbeUpstreamResponse>
+
 // Visibility PUT: replace the entire rule set for one upstream.
 export const VisibilityRulePayload = z.object({
   scopeKind: VisibilityScopeKind,

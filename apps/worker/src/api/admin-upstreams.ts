@@ -12,6 +12,7 @@ import { Hono, type Context } from 'hono'
 import {
   CreateUpstreamRequest,
   PasteBearerRequest,
+  ProbeUpstreamRequest,
   ReplaceToolAccessRequest,
   ReplaceVisibilityRequest,
   UpdateUpstreamRequest,
@@ -45,6 +46,7 @@ import {
 } from '../db/queries/upstream-credentials'
 import { refreshCatalogueForConnection, warmCatalogueAndLog } from '../upstream/catalogue'
 import { resolveUserUpstreamBearer } from '../upstream/bearer'
+import { probeUpstream } from '../upstream/probe'
 import {
   clampTimeouts,
   clientSecretNeedsReentry,
@@ -52,7 +54,8 @@ import {
   dropLegacyDcrMirror,
   oauthEndpointSelfLoop,
   prepareOAuthSecret,
-  preserveDcrClient
+  preserveDcrClient,
+  carryAuthorizationServerPin
 } from '../upstream/admin-config'
 import { seal } from '../crypto/aead'
 import { audit } from '../audit/log'
@@ -86,6 +89,34 @@ adminUpstreamsRoute.get('/:id', async (c) => {
   const row = await adminRowFor(c.env, c.req.param('id'), userId)
   if (!row) return notFound(c)
   return c.json(row)
+})
+
+/**
+ * "Check this URL": probe a not-yet-registered upstream for its transport,
+ * whether it wants credentials, and its OAuth metadata, so the form can fill
+ * itself in. Read-only against the target and attaches nothing stored — the
+ * trust rules live in `upstream/probe.ts`. Audited (host only): it makes this
+ * deployment fetch a URL an admin typed.
+ */
+adminUpstreamsRoute.post('/probe', async (c) => {
+  const parsed = await parseJsonBody(c, ProbeUpstreamRequest)
+  if (!parsed.ok) return parsed.res
+  if (isSameOrigin(parsed.data.url, c.env.PUBLIC_BASE_URL)) {
+    return c.json({ error: 'self_loop', message: 'URL must not point at this ctxlayer instance' }, 400)
+  }
+  const result = await probeUpstream(c.env, parsed.data.url)
+  await audit(c.env, {
+    actorId: c.get('user').userId,
+    action: 'upstream.probe',
+    target: null,
+    meta: {
+      host: new URL(parsed.data.url).host,
+      transport: result.transport,
+      auth: result.auth,
+      problem: result.problem
+    }
+  })
+  return c.json(result)
 })
 
 adminUpstreamsRoute.post('/', async (c) => {
@@ -181,11 +212,15 @@ adminUpstreamsRoute.patch('/:id', async (c) => {
   const keepDcrClient =
     (parsed.data.authStrategy ?? current.auth_strategy) === 'user_oauth' &&
     (parsed.data.url === undefined || parsed.data.url === current.url)
-  const nextConfig = preserveDcrClient(
-    await prepareOAuthSecret(
-      dropLegacyDcrMirror(clampTimeouts(parsed.data.authConfig)),
-      c.env,
-      currentConfig
+  const nextConfig = carryAuthorizationServerPin(
+    preserveDcrClient(
+      await prepareOAuthSecret(
+        dropLegacyDcrMirror(clampTimeouts(parsed.data.authConfig)),
+        c.env,
+        currentConfig
+      ),
+      currentConfig,
+      keepDcrClient
     ),
     currentConfig,
     keepDcrClient

@@ -8,12 +8,14 @@
 import {
   isSameOrigin,
   isStaticOAuthConfig,
+  sameAuthorizationServer,
   type UpdateUpstreamRequest,
   type UpstreamAuthConfig
 } from '@ctxlayer/shared'
 import type { Env } from '../env'
 import { seal, sealedToString } from '../crypto/aead'
 import { UPSTREAM_TIMEOUT_CLAMP_MS } from './http-client'
+import { pinnedAuthorizationServer } from './authorization-server-pin'
 
 /**
  * Defensive clamp on per-upstream timeout overrides before they hit D1.
@@ -135,6 +137,34 @@ export function preserveDcrClient(
 }
 
 /**
+ * Carry the authorization-server pin across an admin edit, the same way the
+ * registration is carried: kept while the upstream stays the same server
+ * under `user_oauth`, dropped with it otherwise (a new URL legitimately has
+ * a new authorization server, to be pinned afresh). An edit that names a
+ * DIFFERENT server than the current pin is an admin approving a change and
+ * is left as sent.
+ */
+export function carryAuthorizationServerPin(
+  cfg: UpdateUpstreamRequest['authConfig'],
+  current: UpstreamAuthConfig | undefined,
+  keep: boolean
+): UpdateUpstreamRequest['authConfig'] {
+  const pinned = pinnedAuthorizationServer(current)
+  if (!pinned) return cfg
+  if (keep) {
+    if (!cfg || isStaticOAuthConfig(cfg) || cfg.oauth?.authorizationServer) return cfg
+    return { ...cfg, oauth: { ...(cfg.oauth ?? {}), authorizationServer: pinned } }
+  }
+  // A URL- or strategy-only edit carries no config: write the current one
+  // without the pin, or it would outlive the server it was approved for.
+  const base = cfg ?? current
+  const sent = base?.oauth?.authorizationServer
+  if (!base?.oauth || !sent || !sameAuthorizationServer(sent, pinned)) return cfg
+  const { authorizationServer: _dropped, ...oauth } = base.oauth
+  return { ...base, oauth } as UpdateUpstreamRequest['authConfig']
+}
+
+/**
  * Self-loop guard for admin-supplied static-OAuth endpoints — same rule as
  * the upstream URL itself (and as `admin-git-sources.ts` applies to its
  * `tokenUrl`): the worker must never POST the authorization code + sealed
@@ -146,7 +176,7 @@ export function oauthEndpointSelfLoop(
 ): boolean {
   const oauth = cfg?.oauth
   if (!oauth) return false
-  return [oauth.authorizeUrl, oauth.tokenUrl].some(
+  return [oauth.authorizeUrl, oauth.tokenUrl, oauth.authorizationServer].some(
     (u) => typeof u === 'string' && isSameOrigin(u, env.PUBLIC_BASE_URL)
   )
 }

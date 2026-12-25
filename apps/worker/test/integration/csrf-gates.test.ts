@@ -83,6 +83,7 @@ const CASES: GateCase[] = [
   { method: 'DELETE', path: '/api/admin/roles/r1' },
   // --- admin: upstreams
   { method: 'POST', path: '/api/admin/upstreams' },
+  { method: 'POST', path: '/api/admin/upstreams/probe' },
   { method: 'PATCH', path: '/api/admin/upstreams/up1' },
   { method: 'DELETE', path: '/api/admin/upstreams/up1' },
   { method: 'POST', path: '/api/admin/upstreams/up1/share' },
