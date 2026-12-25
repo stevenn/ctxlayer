@@ -63,12 +63,11 @@ const CANDIDATE_FLOOR = 0.3
 const LEXICAL_FLOOR = 0.1
 // Reciprocal rank fusion constant; 60 is the customary value.
 const RRF_K = 60
-// Final gate on the reranker's sigmoid score. 0.5 is the neutral decision
-// boundary (logit ≥ 0 → "more relevant than not"). Tuned up from an initial
-// permissive 0.15 after observing live distributions: bge-reranker-base
-// emits small-magnitude logits on long code/doc passages, so scores cluster
-// just above 0.5 and a higher floor would clip relevant borderline hits.
-const RERANK_FLOOR = 0.5
+// Final gate on the reranker's [0,1] score. Deliberately low: on live queries
+// (2026-12) relevant chunks scored from 0.046 up when the question was worded
+// unlike the doc, while a query with no answer in the library topped out at
+// 0.023. A stricter floor would start dropping real answers.
+const RERANK_FLOOR = 0.03
 // When the reranker is unavailable (dev / failure) we fall back to dense
 // order and gate on cosine, preserving the pre-rerank behaviour.
 const DENSE_FALLBACK_FLOOR = 0.5

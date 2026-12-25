@@ -184,4 +184,24 @@ describe('retrieveCandidates', () => {
     })
     expect(hits.map((h) => h.docId)).toEqual(['dense0', 'dense1', 'dense2'])
   })
+
+  it('drops chunks the reranker scores as unrelated, even if that leaves none', async () => {
+    const run = async (scores: number[]) => {
+      const env = makeEnv(denseMatches.slice(0, scores.length))
+      const embed = env.AI.run.bind(env.AI)
+      env.AI.run = (async (model: string, input: never) =>
+        model.includes('reranker')
+          ? { response: scores.map((score, id) => ({ id, score })) }
+          : embed(model as never, input)) as never
+      const { hits } = await searchDocs(env, {
+        query: 'peppol',
+        k: 8,
+        effective: all,
+        available: { teams: [], products: [] }
+      })
+      return hits.map((h) => h.docId)
+    }
+    expect(await run([0.00004, 0.05, 0.02])).toEqual(['dense1'])
+    expect(await run([0.00004, 0.02])).toEqual([])
+  })
 })

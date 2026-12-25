@@ -19,8 +19,8 @@ function cand(docId: string, denseScore = 0.5): Candidate {
 
 describe('parseRerankResponse', () => {
   it('parses the documented { response: [{id,score}] } shape', () => {
-    const items = parseRerankResponse({ response: [{ id: 1, score: 2.5 }, { id: 0, score: -1 }] })
-    expect(items).toEqual([{ id: 1, score: 2.5 }, { id: 0, score: -1 }])
+    const items = parseRerankResponse({ response: [{ id: 1, score: 0.9 }, { id: 0, score: 0.1 }] })
+    expect(items).toEqual([{ id: 1, score: 0.9 }, { id: 0, score: 0.1 }])
   })
 
   it('returns null for a missing/non-array response (→ caller falls back)', () => {
@@ -41,22 +41,22 @@ describe('parseRerankResponse', () => {
 describe('applyRerank', () => {
   const candidates = [cand('a'), cand('b'), cand('c')]
 
-  it('maps ids→candidates, floors on sigmoid, sorts desc, slices k', () => {
-    // sigmoid: 2 → 0.88 (keep), -2 → 0.12 (drop @floor 0.5), 0 → 0.5 (keep)
+  it('maps ids→candidates, floors, sorts desc, slices k', () => {
     const out = applyRerank(
       candidates,
-      [{ id: 0, score: 2 }, { id: 1, score: -2 }, { id: 2, score: 0 }],
-      { k: 5, floor: 0.5 }
+      [{ id: 0, score: 0.05 }, { id: 1, score: 0.00004 }, { id: 2, score: 0.9 }],
+      { k: 5, floor: 0.03 }
     )
-    expect(out.map((r) => r.candidate.metadata.docId)).toEqual(['a', 'c'])
-    expect(out[0]?.rerankScore).toBeGreaterThan(out[1]?.rerankScore ?? 1)
+    expect(out.map((r) => r.candidate.metadata.docId)).toEqual(['c', 'a'])
+    // The binding already returns [0,1]; the score must pass through untouched.
+    expect(out.map((r) => r.rerankScore)).toEqual([0.9, 0.05])
   })
 
   it('reorders against the dense order (rerank wins)', () => {
     // dense order is a,b,c; reranker prefers c, then a, then b
     const out = applyRerank(
       candidates,
-      [{ id: 0, score: 0.2 }, { id: 1, score: -0.5 }, { id: 2, score: 3 }],
+      [{ id: 0, score: 0.2 }, { id: 1, score: 0.1 }, { id: 2, score: 0.8 }],
       { k: 3, floor: 0 }
     )
     expect(out.map((r) => r.candidate.metadata.docId)).toEqual(['c', 'a', 'b'])
@@ -65,7 +65,7 @@ describe('applyRerank', () => {
   it('respects k', () => {
     const out = applyRerank(
       candidates,
-      [{ id: 0, score: 1 }, { id: 1, score: 2 }, { id: 2, score: 3 }],
+      [{ id: 0, score: 0.1 }, { id: 1, score: 0.2 }, { id: 2, score: 0.3 }],
       { k: 1, floor: 0 }
     )
     expect(out).toHaveLength(1)
@@ -73,7 +73,7 @@ describe('applyRerank', () => {
   })
 
   it('ignores ids out of range', () => {
-    const out = applyRerank(candidates, [{ id: 9, score: 5 }, { id: 0, score: 1 }], {
+    const out = applyRerank(candidates, [{ id: 9, score: 0.5 }, { id: 0, score: 0.1 }], {
       k: 5,
       floor: 0
     })

@@ -29,7 +29,7 @@ export const McpSearchHit = z.object({
   // `rerankScore` when present (the cross-encoder ran), else by `score`.
   score: z.number(),
   headings: z.array(z.string()),
-  // Cross-encoder relevance in [0,1] (sigmoid of the reranker logit).
+  // Cross-encoder relevance in [0,1] (as returned by the reranker).
   // Absent when the reranker was skipped / fell back to dense order.
   rerankScore: z.number().optional(),
   snippet: z.string()
