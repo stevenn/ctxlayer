@@ -1,8 +1,8 @@
 import { useState } from 'react'
-import { Select, Switch, TextInput } from '@mantine/core'
-import type { SupportedTransport } from '@ctxlayer/shared'
+import { Button, Group, Select, Switch, TextInput } from '@mantine/core'
+import type { ProbeUpstreamResponse, SupportedTransport } from '@ctxlayer/shared'
 import { FormModalShell } from '../../../components/form-modal-shell'
-import { adminCreateUpstream } from '../../../lib/api'
+import { adminCreateUpstream, adminProbeUpstream } from '../../../lib/api'
 import { useBusyAction } from '../../../lib/use-busy'
 import { useSlugSuggest } from '../../../lib/use-slug-suggest'
 import {
@@ -19,6 +19,8 @@ import {
   buildStaticOAuth,
   type OAuthClientFieldValues
 } from './OAuthClientFields'
+import { ProbeResult } from './ProbeResult'
+import { recommendedFormStrategy } from './probe-summary'
 
 // Conditionally mounted by the caller (`{createOpen && …}`), so all state
 // resets for free on close — no `opened` prop / reset effect.
@@ -37,10 +39,43 @@ export function CreateUpstreamModal({
   const [oauthFields, setOauthFields] = useState<OAuthClientFieldValues>(EMPTY_OAUTH_FIELDS)
   const [isPrivate, setIsPrivate] = useState(false)
   const { busy, error, run: withBusy } = useBusyAction({ explain })
+  // The last check, with the URL it was run for: a result stops applying the
+  // moment the URL is edited.
+  const [probe, setProbe] = useState<{ url: string; result: ProbeUpstreamResponse } | null>(null)
+  const checked = probe && probe.url === url.trim() ? probe.result : null
+
+  // Check the URL and fill in what the server itself says about transport
+  // and sign-in. Everything stays editable afterwards.
+  const check = () =>
+    withBusy(async () => {
+      const target = url.trim()
+      const result = await adminProbeUpstream(target)
+      setProbe({ url: target, result })
+      const strategy = recommendedFormStrategy(result)
+      if (!result.recommended || !strategy) return
+      setTransport(result.recommended.transport)
+      setAuthStrategy(strategy)
+      if (result.serverName && !displayName.trim()) setDisplayName(result.serverName)
+      if (strategy === OAUTH_STATIC && result.oauth) {
+        const found = result.oauth
+        setOauthFields((v) => ({
+          ...v,
+          authorizeUrl: found.authorizeUrl ?? v.authorizeUrl,
+          tokenUrl: found.tokenUrl ?? v.tokenUrl,
+          scope: found.scopes.length ? found.scopes.join('\n') : v.scope
+        }))
+      }
+    }, 'Check')
 
   const submit = () =>
     withBusy(async () => {
-      const oauth = authStrategy === OAUTH_STATIC ? buildStaticOAuth(oauthFields) : undefined
+      const oauth =
+        authStrategy === OAUTH_STATIC
+          ? buildStaticOAuth(oauthFields)
+          : authStrategy === 'user_oauth' && checked?.oauth
+            ? // Record the sign-in service the check found as the approved one.
+              { authorizationServer: checked.oauth.authorizationServer }
+            : undefined
       const created = await adminCreateUpstream({
         slug: slugField.slug.trim(),
         displayName: displayName.trim(),
@@ -65,6 +100,20 @@ export function CreateUpstreamModal({
       onSubmit={submit}
       onClose={onClose}
     >
+      <Group align="flex-end" gap="xs" wrap="nowrap">
+        <TextInput
+          label="Upstream MCP URL"
+          placeholder="https://mcp.notion.com/mcp"
+          description="Paste the address and press Check — ctxlayer works out the transport and sign-in for you."
+          style={{ flex: 1 }}
+          value={url}
+          onChange={(e) => setUrl(e.currentTarget.value)}
+        />
+        <Button variant="default" onClick={check} loading={busy} disabled={!url.trim()}>
+          Check
+        </Button>
+      </Group>
+      {checked && <ProbeResult result={checked} />}
       <TextInput
         label="Display name"
         placeholder="Notion"
@@ -84,12 +133,6 @@ export function CreateUpstreamModal({
         value={transport}
         onChange={(v) => v && setTransport(v as SupportedTransport)}
         allowDeselect={false}
-      />
-      <TextInput
-        label="Upstream MCP URL"
-        placeholder="https://mcp.notion.com/mcp"
-        value={url}
-        onChange={(e) => setUrl(e.currentTarget.value)}
       />
       <Select
         label="Auth strategy"

@@ -19,6 +19,7 @@ import type {
 } from '@ctxlayer/shared'
 import { resolveGrantExpiry, type AuthStrategy, type UpstreamAuthConfig } from '@ctxlayer/shared'
 import { DIALABLE_TRANSPORTS, isDialableTransport } from '../../upstream/upstream-client'
+import { pinnedAuthorizationServer } from '../../upstream/authorization-server-pin'
 import { buildPatchUpdate, newId } from './util'
 import { countToolsForUpstream, countToolsForUpstreams, getToolsCachedAt } from './upstream-tools'
 import {
@@ -89,7 +90,11 @@ function redactOAuthSecrets(cfg: UpstreamAuthConfig): UpstreamAuthConfig {
   void clientSecret
   void client_secret
   void client_info
-  return { ...cfg, oauth: safe }
+  // The registration is redacted, and with it the authorization server it was
+  // made with — surface the approved one so the admin can see (and re-check)
+  // where users are sent to sign in.
+  const pinned = pinnedAuthorizationServer(cfg)
+  return { ...cfg, oauth: pinned ? { ...safe, authorizationServer: pinned } : safe }
 }
 
 export function toUpstreamConnection(row: UpstreamServerRow): UpstreamConnection {

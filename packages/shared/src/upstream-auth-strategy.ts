@@ -39,6 +39,11 @@ const OauthAuthConfig = z
     authorizeUrl: OAuthEndpointUrl.optional(),
     tokenUrl: OAuthEndpointUrl.optional(),
     scopes: z.array(z.string()).optional(),
+    // DCR mode: the authorization server this upstream was approved against
+    // (from the registration-time check, else the first registration). An
+    // upstream's metadata naming a DIFFERENT one later is refused until an
+    // admin approves it — see `UpstreamOAuthProvider.saveDiscoveryState`.
+    authorizationServer: OAuthEndpointUrl.optional(),
     clientId: z.string().optional(),
     clientSecretCiphertext: z.string().optional(),
     // Write-only input from the admin form. The admin handler SEALS this

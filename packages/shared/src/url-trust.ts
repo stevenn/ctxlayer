@@ -61,3 +61,20 @@ export function isSameOrigin(a: string, b: string): boolean {
   const y = authorityOf(b)
   return x.host !== '' && x.host === y.host && x.port === y.port
 }
+
+/**
+ * Whether two authorization-server (issuer) URLs name the same server:
+ * same scheme, host, port and path, ignoring host case and trailing slashes.
+ * The path counts — one host can serve many tenants, each its own issuer.
+ * Regex-parsed like the rest of this file (no `URL` global here).
+ */
+export function sameAuthorizationServer(a: string, b: string): boolean {
+  const norm = (u: string): string | null => {
+    const m = u.match(/^([a-z]+):\/\/[^/?#]+([^?#]*)/i)
+    const { host, port } = authorityOf(u)
+    if (!m || host === '') return null
+    return `${(m[1] ?? '').toLowerCase()}://${host}:${port}${(m[2] ?? '').replace(/\/+$/, '')}`
+  }
+  const na = norm(a)
+  return na !== null && na === norm(b)
+}

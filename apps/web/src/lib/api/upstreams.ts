@@ -2,6 +2,8 @@ import {
   AdminUpstreamRow,
   CreateUpstreamRequest,
   PasteBearerRequest,
+  ProbeUpstreamRequest,
+  ProbeUpstreamResponse,
   RefreshToolsResponse,
   ReplaceToolAccessRequest,
   ReplaceVisibilityRequest,
@@ -34,6 +36,14 @@ export function adminCreateUpstream(input: CreateUpstreamRequest): Promise<Admin
   return request('/api/admin/upstreams', (b) => AdminUpstreamRow.parse(b), {
     method: 'POST',
     body: JSON.stringify(CreateUpstreamRequest.parse(input))
+  })
+}
+
+/** "Check this URL": what answers there and how to connect to it. */
+export function adminProbeUpstream(url: string): Promise<ProbeUpstreamResponse> {
+  return request('/api/admin/upstreams/probe', (b) => ProbeUpstreamResponse.parse(b), {
+    method: 'POST',
+    body: JSON.stringify(ProbeUpstreamRequest.parse({ url }))
   })
 }
 

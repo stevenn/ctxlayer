@@ -218,6 +218,37 @@ describe('UpstreamOAuthProvider', () => {
     expect(info?.client_id).toBe('cid')
   })
 
+  it('pins the authorization server with the first registration, and keeps an approved one', async () => {
+    const state = makeUpstream()
+    const env = makeEnv(state, makeKv().kv)
+    const provider = new UpstreamOAuthProvider(env, state.row, 'user-1')
+    await provider.saveDiscoveryState({ authorizationServerUrl: 'https://auth.notion.example' })
+    await provider.saveClientInformation({ client_id: 'c1', redirect_uris: ['https://x/cb'] })
+    expect(JSON.parse(state.row.auth_config).oauth.authorizationServer).toBe(
+      'https://auth.notion.example'
+    )
+    // A later registration never overwrites what was approved.
+    const again = new UpstreamOAuthProvider(env, state.row, 'user-2')
+    await again.saveDiscoveryState({ authorizationServerUrl: 'https://auth.notion.example/' })
+    await again.saveClientInformation({ client_id: 'c2', redirect_uris: ['https://x/cb'] })
+    expect(JSON.parse(state.row.auth_config).oauth.authorizationServer).toBe(
+      'https://auth.notion.example'
+    )
+  })
+
+  it('refuses a different authorization server before anything is sent to it', async () => {
+    const state = makeUpstream()
+    state.row.auth_config = JSON.stringify({
+      oauth: { client_info: { client_id: 'c1', issuer: 'https://auth.notion.example' } }
+    })
+    const provider = new UpstreamOAuthProvider(makeEnv(state, makeKv().kv), state.row, 'user-1')
+    const before = state.row.auth_config
+    await expect(
+      provider.saveDiscoveryState({ authorizationServerUrl: 'https://auth.attacker.example' })
+    ).rejects.toThrow(/different authorization server/)
+    expect(state.row.auth_config).toBe(before)
+  })
+
   it('redirectToAuthorization captures the URL for the route layer to 302 to', () => {
     const up = makeUpstream()
     const env = makeEnv(up, makeKv().kv)

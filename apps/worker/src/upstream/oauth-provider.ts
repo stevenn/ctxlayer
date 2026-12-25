@@ -31,7 +31,10 @@
  *     tokens are stale, then returns the current access token.
  */
 
-import type { OAuthClientProvider } from '@modelcontextprotocol/sdk/client/auth.js'
+import type {
+  OAuthClientProvider,
+  OAuthDiscoveryState
+} from '@modelcontextprotocol/sdk/client/auth.js'
 import type {
   OAuthClientInformationFull,
   OAuthClientInformationMixed,
@@ -42,6 +45,7 @@ import type { Env } from '../env'
 import { openStoredTokens, prepareStoredTokens } from './oauth-tokens'
 import { captureRefreshExpiry } from './token-expiry'
 import { oauthEndpointFetch } from './oauth-fetch'
+import { assertAuthorizationServerPinned } from './authorization-server-pin'
 import { patchUpstream, type UpstreamServerRow } from '../db/queries/upstreams'
 import {
   clearReauthRequired,
@@ -71,6 +75,8 @@ interface StoredVerifier {
 interface OAuthAuthConfig {
   /** Persisted full DCR response so re-running auth() restores all metadata. */
   client_info?: OAuthClientInformationFull
+  /** The approved authorization server — see authorization-server-pin.ts. */
+  authorizationServer?: string
 }
 
 export class UpstreamOAuthProvider implements OAuthClientProvider {
@@ -192,6 +198,26 @@ export class UpstreamOAuthProvider implements OAuthClientProvider {
     return parsed.verifier
   }
 
+  // ----- authorization-server pin --------------------------------------
+
+  /** What this run's discovery named; recorded with the first registration. */
+  private discoveredAuthorizationServer: string | null = null
+
+  /**
+   * The SDK calls this right after discovery and before it registers,
+   * exchanges a code or refreshes — the one point where a changed
+   * authorization server can be refused before anything is sent to it.
+   * Nothing is persisted here (see `saveClientInformation`): this runs on
+   * every refresh, and a config write per refresh would race registration.
+   */
+  async saveDiscoveryState(state: OAuthDiscoveryState): Promise<void> {
+    assertAuthorizationServerPinned(
+      parseAuthConfig(this.upstream.auth_config),
+      state.authorizationServerUrl
+    )
+    this.discoveredAuthorizationServer = state.authorizationServerUrl
+  }
+
   // ----- client info (DCR) ---------------------------------------------
 
   async clientInformation(): Promise<OAuthClientInformationMixed | undefined> {
@@ -210,6 +236,10 @@ export class UpstreamOAuthProvider implements OAuthClientProvider {
     const { client_id: _staleId, client_secret: _staleSecret, ...priorOauth } = cfg.oauth ?? {}
     const nextOauth: OAuthAuthConfig = {
       ...priorOauth,
+      // First registration pins the authorization server it was made with.
+      ...(priorOauth.authorizationServer || !this.discoveredAuthorizationServer
+        ? {}
+        : { authorizationServer: this.discoveredAuthorizationServer }),
       client_info: info
     }
     const nextConfig: UpstreamAuthConfig = {

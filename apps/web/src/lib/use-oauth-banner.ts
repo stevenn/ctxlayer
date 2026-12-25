@@ -21,7 +21,10 @@ export function useOAuthFlashBanner(): { banner: OAuthFlash | null; clear: () =>
       const desc = params.get('desc') ?? ''
       setBanner({
         kind: 'err',
-        message: `OAuth failed: ${errCode}${desc ? ` — ${desc}` : ''}`
+        message:
+          errCode === 'authorization_server_changed'
+            ? `This server now points to a different sign-in service than the one that was approved. An admin has to check and approve it first${desc ? ` (${desc})` : ''}.`
+            : `OAuth failed: ${errCode}${desc ? ` — ${desc}` : ''}`
       })
     }
     if (connected || errCode) {

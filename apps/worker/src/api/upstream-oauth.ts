@@ -48,6 +48,7 @@ import {
 import { refreshCatalogueByUpstreamId, warmCatalogueAndLog } from '../upstream/catalogue'
 import { notFound } from './respond'
 import { errMessage } from '../util/errors'
+import { AuthorizationServerChangedError } from '../upstream/authorization-server-pin'
 import { newCorrelationId } from '../mcp/upstream-error'
 
 // SPA paths we're allowed to bounce the user back to after the OAuth
@@ -115,10 +116,10 @@ upstreamOauthStartRoute.get('/:id/oauth/start', async (c) => {
       try {
         return await runStart(c, upstream, userId, returnTo)
       } catch (retryErr) {
-        return oauthStartFailed(c, upstream.slug, retryErr, 'retry after wipe failed')
+        return oauthStartFailed(c, upstream.slug, retryErr, 'retry after wipe failed', returnTo)
       }
     }
-    return oauthStartFailed(c, upstream.slug, err, 'start failed')
+    return oauthStartFailed(c, upstream.slug, err, 'start failed', returnTo)
   }
 })
 
@@ -128,8 +129,17 @@ upstreamOauthStartRoute.get('/:id/oauth/start', async (c) => {
  * correlation id and the real message stays in the server log — the same
  * stance `git-oauth.ts` and the agent-facing `formatUpstreamError` take.
  */
-function oauthStartFailed(c: StartCtx, slug: string, err: unknown, what: string): Response {
+function oauthStartFailed(
+  c: StartCtx,
+  slug: string,
+  err: unknown,
+  what: string,
+  returnTo: OAuthReturnTarget
+): Response {
   const ref = newCorrelationId()
+  if (err instanceof AuthorizationServerChangedError) {
+    return authorizationServerChanged(c, slug, err, returnTo)
+  }
   console.error(`[oauth] [ref=${ref}] ${slug}: ${what}: ${errMessage(err)}`)
   return c.json(
     { error: 'oauth_start_failed', hint: `OAuth start failed upstream (ref=${ref}).` },
@@ -138,6 +148,27 @@ function oauthStartFailed(c: StartCtx, slug: string, err: unknown, what: string)
 }
 
 type StartCtx = Context<{ Bindings: Env; Variables: AuthedVariables }>
+
+/**
+ * The upstream names a sign-in service nobody approved. Not an outage, and
+ * reconnecting cannot fix it, so send the user back with a message that says
+ * who can — the hosts stay in the server log.
+ */
+function authorizationServerChanged(
+  c: StartCtx,
+  slug: string,
+  err: AuthorizationServerChangedError,
+  returnTo: OAuthReturnTarget
+): Response {
+  const ref = newCorrelationId()
+  console.error(
+    `[oauth] [ref=${ref}] ${slug}: authorization server changed: approved ${err.pinned}, now ${err.found}`
+  )
+  return c.redirect(
+    `${spaReturnUrl(c.env, returnTo)}?oauth_error=authorization_server_changed&desc=${encodeURIComponent(`ref:${ref}`)}`,
+    302
+  )
+}
 
 async function runStart(
   c: StartCtx,
@@ -281,6 +312,9 @@ upstreamOauthCallbackRoute.get('/callback', async (c) => {
     // Generic code + ref in the URL; exception text (SDK internals, endpoint
     // URLs) stays server-side. The SPA banner renders "OAuth failed:
     // exchange — ref:XXXX", enough to correlate with the log line.
+    if (err instanceof AuthorizationServerChangedError) {
+      return authorizationServerChanged(c, upstream.slug, err, returnTo)
+    }
     const ref = newCorrelationId()
     console.error(`[oauth] [ref=${ref}] callback exchange failed for ${upstream.slug}:`, err)
     return c.redirect(
