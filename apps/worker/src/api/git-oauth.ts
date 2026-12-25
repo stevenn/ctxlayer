@@ -34,14 +34,17 @@ function returnUrl(
   env: Env,
   ret: GitOAuthReturn | undefined,
   params: string,
-  // The source the dance was for, when known: an admin lands back on its page.
-  sourceId?: string
+  // The repo the dance was for, when known: an admin lands back on the page
+  // they started from. Ids are ours, never taken from the request.
+  source?: { id: string; connection_id: string }
 ): string {
   const path = ret?.docId
     ? `/app/docs/${encodeURIComponent(ret.docId)}`
-    : ret?.admin
-      ? `/app/admin/git-sources${sourceId ? `/${encodeURIComponent(sourceId)}` : ''}`
-      : '/app/docs'
+    : ret?.connection
+      ? `/app/admin/git-connections${source ? `/${encodeURIComponent(source.connection_id)}` : ''}`
+      : ret?.admin
+        ? `/app/admin/git-sources${source ? `/${encodeURIComponent(source.id)}` : ''}`
+        : '/app/docs'
   return `${new URL(path, env.PUBLIC_BASE_URL).toString()}?${params}`
 }
 
@@ -64,14 +67,15 @@ gitOauthStartRoute.get('/:id/oauth/start', async (c) => {
 
   const ret: GitOAuthReturn = {
     docId: c.req.query('doc') || undefined,
-    admin: c.req.query('return_to') === 'admin'
+    admin: c.req.query('return_to') === 'admin',
+    connection: c.req.query('return_to') === 'connection'
   }
   const provider = new GitOAuthFlowProvider(c.env, source, userId, undefined, ret)
   try {
     // Already connected with a still-valid (or refreshable) token → done.
     const access = await refreshStatic(c.env, provider, oauth)
     if (access) {
-      return c.redirect(returnUrl(c.env, ret, `git_oauth_connected=${encodeURIComponent(source.slug)}`, source.id), 302)
+      return c.redirect(returnUrl(c.env, ret, `git_oauth_connected=${encodeURIComponent(source.slug)}`, source), 302)
     }
     return c.redirect(await buildAuthorizeRedirect(provider, oauth), 302)
   } catch (err) {
@@ -118,13 +122,13 @@ gitOauthCallbackRoute.get('/callback', async (c) => {
     await exchangeCode(c.env, provider, oauth, code)
   } catch (err) {
     console.error(`[git-oauth] callback exchange failed for ${source.slug}: ${msg(err)}`)
-    return c.redirect(returnUrl(c.env, stored.return, 'git_oauth_error=exchange', source.id), 302)
+    return c.redirect(returnUrl(c.env, stored.return, 'git_oauth_error=exchange', source), 302)
   } finally {
     // One-shot — drop the verifier even on error so a replay can't reuse it.
     await deleteGitVerifierState(c.env, state)
   }
   return c.redirect(
-    returnUrl(c.env, stored.return, `git_oauth_connected=${encodeURIComponent(source.slug)}`, source.id),
+    returnUrl(c.env, stored.return, `git_oauth_connected=${encodeURIComponent(source.slug)}`, source),
     302
   )
 })

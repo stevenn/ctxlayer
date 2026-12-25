@@ -10,10 +10,12 @@ import {
   getGitSourceById,
   hasGitUserCredential,
   setGitSyncIdentity,
-  upsertGitSharedCredential,
   upsertGitUserCredential
 } from '../../src/db/queries/git-sources'
-import { getGitConnectionById } from '../../src/db/queries/git-connections'
+import {
+  getGitConnectionById,
+  upsertGitConnectionSharedCredential
+} from '../../src/db/queries/git-connections'
 import { revokeAllUserCredentials } from '../../src/db/queries/users'
 
 /**
@@ -192,7 +194,7 @@ describe('git — repos, connections and credentials', () => {
   it('deleting one repo keeps its siblings, their connection and its credentials', async () => {
     const a = await seedRepo('repo-rt-a')
     const b = await seedRepo('repo-rt-b', a.connection_id)
-    await upsertGitSharedCredential(testEnv, a.id, { ...sealed, createdBy: 'rt-alice' })
+    await upsertGitConnectionSharedCredential(testEnv, a.connection_id, { ...sealed, createdBy: 'rt-alice' })
 
     expect((await call('rt-alice', 'DELETE', `/api/admin/git-sources/${a.id}`)).status).toBe(204)
     expect(await getGitSourceById(testEnv, a.id)).toBeNull()
@@ -258,18 +260,18 @@ describe('git — repos, connections and credentials', () => {
       scopes: ['repo'],
       clientSecret: 's3cret'
     }
-    expect((await call('rt-alice', 'PUT', `/api/admin/git-sources/${a.id}/oauth`, cfg)).status).toBe(204)
+    expect((await call('rt-alice', 'PUT', `/api/admin/git-connections/${a.connection_id}/oauth`, cfg)).status).toBe(204)
     await upsertGitUserCredential(testEnv, 'rt-bob', a.id, { ...sealed, kind: 'oauth' })
     await upsertGitUserCredential(testEnv, 'rt-alice', a.id, { ...sealed, kind: 'bearer' })
     await setGitSyncIdentity(testEnv, a.id, 'rt-bob')
 
     const { clientSecret: _omit, ...withoutSecret } = cfg
     const moved = { ...withoutSecret, tokenUrl: 'https://attacker.rt.test/token' }
-    const refused = await call('rt-alice', 'PUT', `/api/admin/git-sources/${a.id}/oauth`, moved)
+    const refused = await call('rt-alice', 'PUT', `/api/admin/git-connections/${a.connection_id}/oauth`, moved)
     expect(refused.status).toBe(400)
     expect(await hasGitUserCredential(testEnv, 'rt-bob', a.id)).toBe(true)
 
-    const ok = await call('rt-alice', 'PUT', `/api/admin/git-sources/${a.id}/oauth`, {
+    const ok = await call('rt-alice', 'PUT', `/api/admin/git-connections/${a.connection_id}/oauth`, {
       ...moved,
       clientSecret: 'new-secret'
     })
@@ -281,7 +283,7 @@ describe('git — repos, connections and credentials', () => {
 
   it('rejects an OAuth authorize URL that points back at this deployment', async () => {
     const a = await seedRepo('repo-rt-a')
-    const res = await call('rt-alice', 'PUT', `/api/admin/git-sources/${a.id}/oauth`, {
+    const res = await call('rt-alice', 'PUT', `/api/admin/git-connections/${a.connection_id}/oauth`, {
       clientId: 'app-1',
       authorizeUrl: `${BASE}/oauth/authorize`,
       tokenUrl: 'https://github.com/login/oauth/access_token'

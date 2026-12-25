@@ -1,6 +1,11 @@
 import {
+  AdminGitConnectionRow,
   AdminGitSourceRow,
   CreateGitSourceRequest,
+  GitAcknowledgeReposRequest,
+  GitAddReposRequest,
+  GitAddReposResponse,
+  GitDiscoverResponse,
   CreatePullRequestRequest,
   CreatePullRequestResult,
   GitDocStatus,
@@ -8,6 +13,7 @@ import {
   GitReviewUrlResult,
   GitSetCredentialRequest,
   ReplaceVisibilityRequest,
+  UpdateGitConnectionRequest,
   UpdateGitSourceRequest
 } from '@ctxlayer/shared'
 import { z } from 'zod'
@@ -44,37 +50,92 @@ export function adminDeleteGitSource(id: string): Promise<void> {
   return request(gitSourcePath(id), () => undefined, { method: 'DELETE' })
 }
 
-export function adminPutGitSourceVisibility(
+// ----- admin: git connections (how a group of repos signs in) -------------
+
+const gitConnectionPath = (id: string) => `/api/admin/git-connections/${encodeURIComponent(id)}`
+
+export function fetchAdminGitConnections(signal?: AbortSignal): Promise<AdminGitConnectionRow[]> {
+  return request('/api/admin/git-connections', (b) => z.array(AdminGitConnectionRow).parse(b), {
+    signal
+  })
+}
+
+export function fetchAdminGitConnection(
+  id: string,
+  signal?: AbortSignal
+): Promise<AdminGitConnectionRow> {
+  return request(gitConnectionPath(id), (b) => AdminGitConnectionRow.parse(b), { signal })
+}
+
+export function adminPatchGitConnection(
+  id: string,
+  patch: UpdateGitConnectionRequest
+): Promise<void> {
+  return request(gitConnectionPath(id), () => undefined, {
+    method: 'PATCH',
+    body: JSON.stringify(UpdateGitConnectionRequest.parse(patch))
+  })
+}
+
+/** List what the connection's credential can reach — also its "test" call. */
+export function adminDiscoverGitRepos(id: string): Promise<GitDiscoverResponse> {
+  return request(`${gitConnectionPath(id)}/discover`, (b) => GitDiscoverResponse.parse(b), {
+    method: 'POST'
+  })
+}
+
+export function adminAddGitRepos(id: string, body: GitAddReposRequest): Promise<GitAddReposResponse> {
+  return request(`${gitConnectionPath(id)}/repos`, (b) => GitAddReposResponse.parse(b), {
+    method: 'POST',
+    body: JSON.stringify(GitAddReposRequest.parse(body))
+  })
+}
+
+export function adminAcknowledgeGitRepos(
+  id: string,
+  body: GitAcknowledgeReposRequest
+): Promise<void> {
+  return request(`${gitConnectionPath(id)}/discovered/acknowledge`, () => undefined, {
+    method: 'POST',
+    body: JSON.stringify(GitAcknowledgeReposRequest.parse(body))
+  })
+}
+
+export function adminPutGitConnectionVisibility(
   id: string,
   payload: ReplaceVisibilityRequest
 ): Promise<void> {
-  return request(`${gitSourcePath(id)}/visibility`, () => undefined, {
+  return request(`${gitConnectionPath(id)}/visibility`, () => undefined, {
     method: 'PUT',
     body: JSON.stringify(ReplaceVisibilityRequest.parse(payload))
   })
 }
 
 export function adminPutGitSharedCredential(id: string, body: { token: string }): Promise<void> {
-  return request(`${gitSourcePath(id)}/shared-credentials`, () => undefined, {
+  return request(`${gitConnectionPath(id)}/shared-credentials`, () => undefined, {
     method: 'PUT',
     body: JSON.stringify(GitSetCredentialRequest.parse(body))
   })
 }
 
 export function adminDeleteGitSharedCredential(id: string): Promise<void> {
-  return request(`${gitSourcePath(id)}/shared-credentials`, () => undefined, { method: 'DELETE' })
+  return request(`${gitConnectionPath(id)}/shared-credentials`, () => undefined, {
+    method: 'DELETE'
+  })
 }
 
-export function adminPutGitSourceOAuth(id: string, body: GitOAuthConfigRequest): Promise<void> {
-  return request(`${gitSourcePath(id)}/oauth`, () => undefined, {
+export function adminPutGitConnectionOAuth(id: string, body: GitOAuthConfigRequest): Promise<void> {
+  return request(`${gitConnectionPath(id)}/oauth`, () => undefined, {
     method: 'PUT',
     body: JSON.stringify(GitOAuthConfigRequest.parse(body))
   })
 }
 
-export function adminDeleteGitSourceOAuth(id: string): Promise<void> {
-  return request(`${gitSourcePath(id)}/oauth`, () => undefined, { method: 'DELETE' })
+export function adminDeleteGitConnectionOAuth(id: string): Promise<void> {
+  return request(`${gitConnectionPath(id)}/oauth`, () => undefined, { method: 'DELETE' })
 }
+
+// ----- admin: git sources, continued --------------------------------------
 
 export function adminSyncGitSource(id: string): Promise<void> {
   return request(`${gitSourcePath(id)}/sync`, () => undefined, { method: 'POST' })

@@ -11,7 +11,6 @@ import { DialogProvider } from '../../../lib/dialogs'
 const { api, server } = vi.hoisted(() => ({
   server: { row: {} as Record<string, unknown> },
   api: {
-    adminPutGitSharedCredential: vi.fn(),
     adminSyncGitSource: vi.fn(),
     fetchAdminGitSource: vi.fn()
   }
@@ -51,6 +50,7 @@ const FAILED: AdminGitSourceRow = {
   oauth: null,
   clientSecretConfigured: false,
   oauthRedirectUri: 'https://ctx.test/api/git-sources/oauth/callback',
+  connectionName: 'Acme GitHub',
   visibility: [],
   docCount: 0,
   createdAt: 1,
@@ -81,18 +81,13 @@ beforeEach(() => {
   server.row = { ...FAILED }
   api.fetchAdminGitSource.mockImplementation(async () => ({ ...server.row }))
   api.adminSyncGitSource.mockResolvedValue(undefined)
-  api.adminPutGitSharedCredential.mockImplementation(async () => {
-    server.row.sharedCredentialConfigured = true
-  })
 })
 afterEach(() => vi.useRealTimers())
 
-it('replaces the old error once the sync started by a new token has finished', async () => {
+it('replaces the old error once a sync has finished, then stops asking', async () => {
   await open()
   expect(screen.getByText(ERROR)).toBeTruthy()
-  // The token lives on the Credentials tab; its panel is mounted but hidden.
-  fireEvent.change(screen.getByLabelText(/Shared token/), { target: { value: 'a-token' } })
-  fireEvent.click(screen.getByRole('button', { name: 'Set token', hidden: true }))
+  fireEvent.click(screen.getByRole('button', { name: 'Sync now' }))
   await wait(4_000)
   expect(screen.getByText('Syncing…')).toBeTruthy()
   expect(screen.queryByText(ERROR)).toBeNull()
@@ -105,6 +100,13 @@ it('replaces the old error once the sync started by a new token has finished', a
   const calls = api.fetchAdminGitSource.mock.calls.length
   await wait(30_000)
   expect(api.fetchAdminGitSource).toHaveBeenCalledTimes(calls)
+})
+
+it('sends the admin to the connection for what is missing there', async () => {
+  await open()
+  expect(screen.getByText(/Its connection has no shared token yet/)).toBeTruthy()
+  const link = screen.getByRole('link', { name: /Open the connection Acme GitHub/ })
+  expect(link.getAttribute('href')).toBe('/app/admin/git-connections/c1?tab=sign-in')
 })
 
 it('does not take an earlier sync for the one just started', async () => {

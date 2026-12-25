@@ -97,10 +97,144 @@ export const AdminGitSourceRow = z.object({
   currentUserConnected: z.boolean(),
   // The redirect URL to allow in the provider's OAuth app for this deployment.
   oauthRedirectUri: z.string().default(''),
+  // Display name of the connection this repo authenticates through.
+  connectionName: z.string().default(''),
   createdAt: z.number().int(),
   updatedAt: z.number().int()
 })
 export type AdminGitSourceRow = z.infer<typeof AdminGitSourceRow>
+
+// ----- connections --------------------------------------------------------
+
+// A repo as listed under its connection.
+export const GitConnectionRepo = z.object({
+  id: z.string(),
+  slug: GitSourceSlug,
+  displayName: z.string(),
+  owner: z.string(),
+  project: z.string(),
+  repo: z.string(),
+  enabled: z.boolean(),
+  lastSyncedAt: z.number().int().nullable(),
+  lastSyncStatus: GitSyncStatus.nullable(),
+  // Whose connection the scheduled check of THIS repo runs with (consent is
+  // given per repo), or null.
+  syncAsUser: z.object({ userId: z.string(), email: z.string() }).nullable()
+})
+export type GitConnectionRepo = z.infer<typeof GitConnectionRepo>
+
+// One repository as a provider listing reports it. `repo` is the GitLab full
+// path, or the plain name on GitHub / Azure DevOps.
+export const GitRepoRef = z.object({
+  owner: z.string().max(200).default(''),
+  project: z.string().max(200).default(''),
+  repo: z.string().min(1).max(200)
+})
+export type GitRepoRef = z.infer<typeof GitRepoRef>
+
+export const GitListedRepo = GitRepoRef.extend({
+  defaultBranch: z.string(),
+  private: z.boolean(),
+  archived: z.boolean(),
+  // Already mirrored through this connection.
+  added: z.boolean()
+})
+export type GitListedRepo = z.infer<typeof GitListedRepo>
+
+// Why a connection could not be checked. Codes only — the provider's own
+// words stay in the server log.
+export const GitDiscoveryFailure = z.enum([
+  'no_credential',
+  'scope_required',
+  'auth_failed',
+  'forbidden',
+  'not_found',
+  'unreachable'
+])
+export type GitDiscoveryFailure = z.infer<typeof GitDiscoveryFailure>
+
+// POST …/git-connections/:id/discover — doubles as "test this connection".
+export const GitDiscoverResponse = z.discriminatedUnion('ok', [
+  z.object({
+    ok: z.literal(true),
+    // Whose token did the listing: the shared one, or the caller's own.
+    via: z.enum(['shared', 'user']),
+    account: z.string().nullable(),
+    repos: z.array(GitListedRepo),
+    complete: z.boolean()
+  }),
+  z.object({ ok: z.literal(false), reason: GitDiscoveryFailure })
+])
+export type GitDiscoverResponse = z.infer<typeof GitDiscoverResponse>
+
+export const GitAddReposRequest = z.object({
+  repos: z.array(GitRepoRef).min(1).max(50),
+  productId: z.string().nullable().optional()
+})
+export type GitAddReposRequest = z.infer<typeof GitAddReposRequest>
+
+export const GitAddReposResponse = z.object({
+  added: z.array(z.object({ id: z.string(), slug: z.string(), repo: z.string() })),
+  skipped: z.array(GitRepoRef)
+})
+export type GitAddReposResponse = z.infer<typeof GitAddReposResponse>
+
+export const GitAcknowledgeReposRequest = z.object({ repos: z.array(GitRepoRef).min(1).max(200) })
+export type GitAcknowledgeReposRequest = z.infer<typeof GitAcknowledgeReposRequest>
+
+// The hourly check for new repositories, as the connection page shows it.
+export const GitConnectionDiscovery = z.object({
+  orgScope: z.string(),
+  enabled: z.boolean(),
+  lastRunAt: z.number().int().nullable(),
+  lastError: GitDiscoveryFailure.nullable(),
+  // Seen by a stored run, not yet added and not dismissed.
+  newRepos: z.array(GitRepoRef.extend({ defaultBranch: z.string(), firstSeenAt: z.number().int() }))
+})
+export type GitConnectionDiscovery = z.infer<typeof GitConnectionDiscovery>
+
+// A connection: one provider host plus everything about signing in to it —
+// the strategies, the shared token, the sign-in app and who may use it. Its
+// repos share all of that.
+export const AdminGitConnectionRow = z.object({
+  id: z.string(),
+  slug: z.string(),
+  displayName: z.string(),
+  provider: GitProvider,
+  baseUrl: z.string().nullable(),
+  readStrategy: GitCredStrategy,
+  writeStrategy: GitCredStrategy,
+  visibility: z.array(VisibilityRulePayload),
+  sharedCredentialConfigured: z.boolean(),
+  oauth: GitOAuthPublic.nullable(),
+  clientSecretConfigured: z.boolean(),
+  oauthRedirectUri: z.string(),
+  currentUserConnected: z.boolean(),
+  repos: z.array(GitConnectionRepo),
+  discovery: GitConnectionDiscovery.default({
+    orgScope: '',
+    enabled: false,
+    lastRunAt: null,
+    lastError: null,
+    newRepos: []
+  }),
+  createdAt: z.number().int(),
+  updatedAt: z.number().int()
+})
+export type AdminGitConnectionRow = z.infer<typeof AdminGitConnectionRow>
+
+// No host or provider: stored credentials were issued for them. Another host
+// means another connection.
+export const UpdateGitConnectionRequest = z.object({
+  displayName: z.string().min(1).max(120).optional(),
+  readStrategy: GitCredStrategy.optional(),
+  writeStrategy: GitCredStrategy.optional(),
+  // Discovery: the one account it is limited to, and whether the hourly job
+  // looks for new repositories there.
+  orgScope: z.string().max(200).optional(),
+  discoverNewRepos: z.boolean().optional()
+})
+export type UpdateGitConnectionRequest = z.infer<typeof UpdateGitConnectionRequest>
 
 export const CreateGitSourceRequest = z.object({
   // `repo-` prefix enforced on new sources. The base `GitSourceSlug`
@@ -127,6 +261,7 @@ export const CreateGitSourceRequest = z.object({
 })
 export type CreateGitSourceRequest = z.infer<typeof CreateGitSourceRequest>
 
+// No credential strategies: they are the connection's (UpdateGitConnectionRequest).
 // No `baseUrl`: the host belongs to the connection, whose stored credentials
 // were issued for it. Repointing one repo at another host would send them
 // there — change of host means a new connection.
@@ -139,8 +274,6 @@ export const UpdateGitSourceRequest = z.object({
   branch: z.string().max(200).optional(),
   pathPrefix: z.string().max(200).optional(),
   productId: z.string().nullable().optional(),
-  readStrategy: GitCredStrategy.optional(),
-  writeStrategy: GitCredStrategy.optional(),
   folderRoot: GitFolderRoot.optional(),
   syncInterval: GitSyncInterval.optional(),
   enabled: z.boolean().optional()

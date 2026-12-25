@@ -1,6 +1,8 @@
 /**
- * Admin REST for `git_sources` (+ visibility, shared read credential,
- * manual sync). Mirrors admin-upstreams.ts: requireAdmin + requireCsrf
+ * Admin REST for `git_sources` — the repos (+ scheduled-sync identity,
+ * manual sync). How a repo authenticates is its connection's business:
+ * tokens, the sign-in app, strategies and visibility are edited through
+ * admin-git-connections.ts. Mirrors admin-upstreams.ts: requireAdmin + requireCsrf
  * on every route, slug-unique → 409, hydrate via gitAdminRowFor.
  *
  * Sync is enqueued (not run inline) so a large repo can't time out the
@@ -11,9 +13,6 @@
 import { Hono } from 'hono'
 import {
   CreateGitSourceRequest,
-  GitOAuthConfigRequest,
-  GitSetCredentialRequest,
-  ReplaceVisibilityRequest,
   UpdateGitSourceRequest,
   isSameOrigin
 } from '@ctxlayer/shared'
@@ -21,10 +20,7 @@ import type { Env } from '../env'
 import { requireAdmin, type AuthedVariables } from '../auth/middleware'
 import { requireCsrf } from '../auth/csrf'
 import {
-  clearDanglingGitSyncIdentities,
   createGitSource,
-  deleteGitOAuthCredentialsForConnection,
-  deleteGitSharedCredential,
   deleteGitSource,
   getGitSourceById,
   gitAdminRowFor,
@@ -32,20 +28,11 @@ import {
   listGitDocPaths,
   listGitSources,
   patchGitSource,
-  replaceGitSourceVisibility,
   setGitSyncIdentity,
-  upsertGitSharedCredential,
   type GitSourceRow
 } from '../db/queries/git-sources'
-import {
-  getGitConnectionById,
-  getGitConnectionForSource,
-  setGitConnectionAuthConfig
-} from '../db/queries/git-connections'
-import { parseGitAuthConfig } from '../git/git-oauth'
-import { clientSecretNeedsReentry } from '../upstream/admin-config'
+import { getGitConnectionById } from '../db/queries/git-connections'
 import { setDocProductTag } from '../db/queries/doc-tags'
-import { seal, sealedToString } from '../crypto/aead'
 import { audit } from '../audit/log'
 import { notFound, parseJsonBody } from './respond'
 import { isUniqueViolation } from '../db/queries/util'
@@ -88,11 +75,9 @@ adminGitSourcesRoute.post('/', async (c) => {
       return c.json({ error: 'provider_mismatch', message: `connection is ${connection.provider}` }, 400)
     }
     input.baseUrl = connection.base_url ?? undefined
-    // …and its credential strategies: the stored tokens are the connection's,
-    // so a repo defaulting to `shared_bearer` on a per-user-OAuth connection
-    // could never read (`no_read_token`).
-    input.readStrategy ??= connection.read_strategy
-    input.writeStrategy ??= connection.write_strategy
+    // …and its credential strategies, which are the connection's alone.
+    input.readStrategy = connection.read_strategy
+    input.writeStrategy = connection.write_strategy
   }
   try {
     const row = await createGitSource(c.env, { ...input, createdBy: c.get('user').userId })
@@ -126,7 +111,7 @@ adminGitSourcesRoute.patch('/:id', async (c) => {
 
   // The scheduled sync runs with ONE admin's personal token, which they
   // offered for this repo as it was. If someone else changes what is read
-  // (another repo, branch, path, or how it authenticates), that consent no
+  // (another repo, branch or path), that consent no
   // longer covers it: the cron would import whatever the designee can see as
   // org-readable docs. Drop the designation; they can re-arm it.
   const actorId = c.get('user').userId
@@ -175,149 +160,6 @@ adminGitSourcesRoute.delete('/:id', async (c) => {
       meta: { slug: row.slug }
     })
   }
-  return new Response(null, { status: 204 })
-})
-
-adminGitSourcesRoute.put('/:id/visibility', async (c) => {
-  const id = c.req.param('id')
-  if (!(await getGitSourceById(c.env, id))) return notFound(c)
-  const parsed = await parseJsonBody(c, ReplaceVisibilityRequest)
-  if (!parsed.ok) return parsed.res
-  await replaceGitSourceVisibility(c.env, id, parsed.data.rules)
-  await audit(c.env, {
-    actorId: c.get('user').userId,
-    action: 'git_source.visibility_set',
-    target: id,
-    meta: { rules: parsed.data.rules.length }
-  })
-  return new Response(null, { status: 204 })
-})
-
-/**
- * Set / replace the org-level read PAT. After storing it, kick a sync
- * (when read_strategy is shared_bearer) so the admin sees docs appear
- * without a separate click. Never logs the token.
- */
-adminGitSourcesRoute.put('/:id/shared-credentials', async (c) => {
-  const id = c.req.param('id')
-  const row = await getGitSourceById(c.env, id)
-  if (!row) return notFound(c)
-  const parsed = await parseJsonBody(c, GitSetCredentialRequest)
-  if (!parsed.ok) return parsed.res
-  const actor = c.get('user')
-  const sealed = await seal(parsed.data.token, c.env.ENCRYPTION_KEY)
-  await upsertGitSharedCredential(c.env, id, {
-    ciphertext: sealed.ciphertext,
-    iv: sealed.iv,
-    keyVersion: sealed.keyVersion,
-    createdBy: actor.userId
-  })
-  await audit(c.env, {
-    actorId: actor.userId,
-    action: 'git_source.shared_token_set',
-    target: id,
-    meta: { slug: row.slug }
-  })
-  if (row.read_strategy === 'shared_bearer') {
-    c.executionCtx.waitUntil(
-      c.env.GIT_SYNC_QUEUE.send({ sourceId: id }).catch((err) =>
-        console.error('git-sync enqueue (post-credential) failed', err)
-      )
-    )
-  }
-  return new Response(null, { status: 204 })
-})
-
-adminGitSourcesRoute.delete('/:id/shared-credentials', async (c) => {
-  const id = c.req.param('id')
-  const row = await getGitSourceById(c.env, id)
-  if (!row) return notFound(c)
-  const actor = c.get('user')
-  await deleteGitSharedCredential(c.env, id)
-  await audit(c.env, {
-    actorId: actor.userId,
-    action: 'git_source.shared_token_clear',
-    target: id,
-    meta: { slug: row.slug }
-  })
-  return new Response(null, { status: 204 })
-})
-
-/**
- * Configure the source's static (pre-registered) OAuth client so users can
- * connect via OAuth instead of pasting a PAT. The write-only `clientSecret` is
- * sealed into `clientSecretCiphertext` and stripped; on edit with no new
- * secret the existing sealed value is carried forward. The whole auth_config
- * column is replaced, and the read path redacts the ciphertext.
- */
-adminGitSourcesRoute.put('/:id/oauth', async (c) => {
-  const id = c.req.param('id')
-  const row = await getGitSourceById(c.env, id)
-  if (!row) return notFound(c)
-  const parsed = await parseJsonBody(c, GitOAuthConfigRequest)
-  if (!parsed.ok) return parsed.res
-  const input = parsed.data
-  if ([input.tokenUrl, input.authorizeUrl].some((u) => isSameOrigin(u, c.env.PUBLIC_BASE_URL))) {
-    return c.json({ error: 'self_loop', message: 'URL must not point at this ctxlayer instance' }, 400)
-  }
-
-  // OAuth client config lives on the CONNECTION (shared by all its repos).
-  const connection = await getGitConnectionForSource(c.env, id)
-  if (!connection) return notFound(c)
-  const current = parseGitAuthConfig(connection.auth_config)
-  if (clientSecretNeedsReentry(current.oauth, input)) {
-    return c.json(
-      {
-        error: 'client_secret_required',
-        message: 'The token URL moved to another host — enter the client secret again'
-      },
-      400
-    )
-  }
-  let clientSecretCiphertext = current.oauth?.clientSecretCiphertext
-  if (input.clientSecret) {
-    clientSecretCiphertext = sealedToString(await seal(input.clientSecret, c.env.ENCRYPTION_KEY))
-  }
-  const authConfig = {
-    ...current,
-    oauth: {
-      clientId: input.clientId,
-      authorizeUrl: input.authorizeUrl,
-      tokenUrl: input.tokenUrl,
-      scopes: input.scopes,
-      ...(clientSecretCiphertext ? { clientSecretCiphertext } : {})
-    }
-  }
-  await setGitConnectionAuthConfig(c.env, connection.id, JSON.stringify(authConfig))
-  // Refresh tokens issued by the old token endpoint must not be posted to a
-  // new one: drop every user's OAuth bundle (PATs are untouched) and any
-  // scheduled sync that was running on one.
-  const priorTokenUrl = current.oauth?.tokenUrl
-  const moved = !!priorTokenUrl && !isSameOrigin(priorTokenUrl, input.tokenUrl)
-  const credentialsCleared = moved
-    ? await deleteGitOAuthCredentialsForConnection(c.env, connection.id)
-    : 0
-  if (moved) await clearDanglingGitSyncIdentities(c.env)
-  await audit(c.env, {
-    actorId: c.get('user').userId,
-    action: 'git_source.oauth_config',
-    target: id,
-    meta: { slug: row.slug, clientId: input.clientId, ...(moved ? { credentialsCleared } : {}) }
-  })
-  return new Response(null, { status: 204 })
-})
-
-adminGitSourcesRoute.delete('/:id/oauth', async (c) => {
-  const id = c.req.param('id')
-  const row = await getGitSourceById(c.env, id)
-  if (!row) return notFound(c)
-  await setGitConnectionAuthConfig(c.env, row.connection_id, null)
-  await audit(c.env, {
-    actorId: c.get('user').userId,
-    action: 'git_source.oauth_clear',
-    target: id,
-    meta: { slug: row.slug }
-  })
   return new Response(null, { status: 204 })
 })
 
@@ -377,14 +219,13 @@ adminGitSourcesRoute.post('/:id/sync', async (c) => {
   return c.json({ queued: true }, 202)
 })
 
-/** Fields that decide WHAT a sync reads and with which credential. */
+/** Fields that decide WHAT a sync reads. (HOW is the connection's: see its PATCH.) */
 const READ_TARGET_FIELDS = [
   ['owner', 'owner'],
   ['project', 'project'],
   ['repo', 'repo'],
   ['branch', 'branch'],
-  ['pathPrefix', 'path_prefix'],
-  ['readStrategy', 'read_strategy']
+  ['pathPrefix', 'path_prefix']
 ] as const
 
 /** True when a PATCH actually changes one of them (not merely re-sends it). */

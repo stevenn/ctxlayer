@@ -60,7 +60,8 @@ const ADMIN_NAV: NavSpec[] = [
   {
     to: '/app/admin/git-sources',
     label: 'Git repos',
-    matches: (p) => p.startsWith('/app/admin/git-sources')
+    matches: (p) =>
+      p.startsWith('/app/admin/git-sources') || p.startsWith('/app/admin/git-connections')
   },
   { to: '/app/admin/skills', label: 'Skills', matches: (p) => p.startsWith('/app/admin/skills') },
   { to: ADMIN_ARTIFACTS_PATH, label: 'Artifacts' },

@@ -1,5 +1,5 @@
 import type {
-  AdminGitSourceRow,
+  AdminGitConnectionRow,
   ProductRef,
   TeamRef,
   VisibilityRulePayload
@@ -13,7 +13,7 @@ export function VisibilitySection({
   busy,
   onSave
 }: {
-  row: AdminGitSourceRow
+  row: AdminGitConnectionRow
   teams: TeamRef[] | null
   products: ProductRef[] | null
   busy: boolean
@@ -24,7 +24,7 @@ export function VisibilitySection({
       rules={row.visibility}
       teams={teams}
       products={products}
-      description="Who can connect / write-back through this source. Synced docs are open-read like all docs; this gates the write surface. Empty = admins only."
+      description="Who may connect their own account here and send changes back through its repositories. Mirrored docs stay readable by everyone, like all docs. With no rule, only admins can."
       busy={busy}
       onSave={onSave}
     />

@@ -15,6 +15,7 @@ import { pruneOrphanOAuthClients } from './oauth/prune-clients'
 import { sweepIdleGrants } from './oauth/grant-sweep'
 import { MCP_LOGIN_IDLE_DAYS } from './oauth/login-activity'
 import { listDueGitSyncs } from './git/sync'
+import { runScheduledDiscovery } from './git/discovery'
 import { purgeDeletedArtifacts } from './artifacts/purge'
 import { queueDeletedDocCleanup } from './docs/delete-doc'
 import { audit } from './audit/log'
@@ -130,6 +131,27 @@ const worker: ExportedHandler<Env> = {
             const m = errMessage(err)
             console.error(`[cron] git-sync due-check failed: ${m}`)
             await notify(env, { level: 'error', event: 'cron.git_sync_failed', detail: m })
+          }
+        })()
+      )
+      // Same tick: look for new repositories on connections that opted in.
+      // Its own waitUntil + ledger row, so a slow provider cannot hold up or
+      // fail the sync due-check above.
+      ctx.waitUntil(
+        (async () => {
+          try {
+            await recordJobRun(env, 'git-repo-discovery', async () => {
+              const summary = await runScheduledDiscovery(env)
+              console.log(
+                `[cron] git-discovery: ${summary.connections} connection(s), ${summary.failed} failed, ${summary.newRepos} new repo(s) waiting`
+              )
+              return {
+                status: summary.failed > 0 ? 'partial' : 'ok',
+                summary: { ...summary }
+              }
+            })
+          } catch (err) {
+            console.error(`[cron] git-discovery failed: ${errMessage(err)}`)
           }
         })()
       )

@@ -1,16 +1,21 @@
 import { useState } from 'react'
 import { Badge, Button, Text } from '@mantine/core'
-import { useNavigate } from 'react-router-dom'
+import { Fragment } from 'react'
+import { Link, useNavigate } from 'react-router-dom'
 import type { AdminGitSourceRow } from '@ctxlayer/shared'
 import { ListPageShell } from '../../../components/list-page-shell'
 import { clickableRow } from '../../../lib/a11y'
-import { fetchAdminGitSources, fetchProducts } from '../../../lib/api'
+import { fetchAdminGitConnections, fetchAdminGitSources, fetchProducts } from '../../../lib/api'
 import { useLoad } from '../../../lib/use-load'
-import { PROVIDER_LABELS, explain, repoLabel } from './helpers'
+import { PROVIDER_LABELS, explain, repoLabel, strategyLabel } from './helpers'
 import { CreateGitSourceModal } from './CreateGitSourceModal'
 
 export function AdminGitSources() {
   const { data: items, error } = useLoad(fetchAdminGitSources, [], { explain })
+  // Only for the "new repositories found" hint; the list works without it.
+  const { data: connections } = useLoad(fetchAdminGitConnections, [], { explain })
+  const newCount = (connectionId: string) =>
+    connections?.find((c) => c.id === connectionId)?.discovery.newRepos.length ?? 0
   // Product names are cosmetic in the list — load failures are swallowed.
   const { data: products } = useLoad(fetchProducts, [], { onError: () => {} })
   const [createOpen, setCreateOpen] = useState(false)
@@ -52,7 +57,33 @@ export function AdminGitSources() {
               </tr>
             </thead>
             <tbody>
-              {items.map((g) => (
+              {groupByConnection(items).map((group) => (
+                <Fragment key={group.connectionId}>
+                  {/* The connection: how the repos under it sign in. */}
+                  <tr style={{ background: 'var(--surface-2, transparent)' }}>
+                    <td colSpan={9}>
+                      <Text fz="xs" c="dimmed" span>
+                        Connection{' '}
+                      </Text>
+                      <Link
+                        to={`/app/admin/git-connections/${encodeURIComponent(group.connectionId)}`}
+                        style={{ fontWeight: 500 }}
+                      >
+                        {group.name}
+                      </Link>
+                      <Text fz="xs" c="dimmed" span>
+                        {' '}
+                        · {PROVIDER_LABELS[group.repos[0].provider]} ·{' '}
+                        {strategyLabel(group.repos[0].readStrategy)}
+                      </Text>
+                      {newCount(group.connectionId) > 0 && (
+                        <Badge ml="xs" size="sm" color="blue" variant="light">
+                          {newCount(group.connectionId)} new to add
+                        </Badge>
+                      )}
+                    </td>
+                  </tr>
+                  {group.repos.map((g) => (
                 <tr key={g.id} {...clickableRow(() => open(g.id))}>
                   <td style={{ fontWeight: 500 }}>{g.displayName}</td>
                   <td className="text-muted">
@@ -74,6 +105,8 @@ export function AdminGitSources() {
                     </Badge>
                   </td>
                 </tr>
+                  ))}
+                </Fragment>
               ))}
             </tbody>
           </table>
@@ -93,6 +126,29 @@ export function AdminGitSources() {
 
     </>
   )
+}
+
+interface ConnectionGroup {
+  connectionId: string
+  name: string
+  repos: [AdminGitSourceRow, ...AdminGitSourceRow[]]
+}
+
+/** Repos under their connection, connections in order of first appearance. */
+export function groupByConnection(rows: AdminGitSourceRow[]): ConnectionGroup[] {
+  const groups = new Map<string, ConnectionGroup>()
+  for (const row of rows) {
+    const group = groups.get(row.connectionId)
+    if (group) group.repos.push(row)
+    else {
+      groups.set(row.connectionId, {
+        connectionId: row.connectionId,
+        name: row.connectionName || row.displayName,
+        repos: [row]
+      })
+    }
+  }
+  return [...groups.values()]
 }
 
 function SyncBadge({ row }: { row: AdminGitSourceRow }) {
