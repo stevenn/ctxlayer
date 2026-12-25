@@ -83,6 +83,7 @@ describe('admin git connections', () => {
     await testEnv.DB.batch([
       testEnv.DB.prepare(`DELETE FROM git_connections`),
       testEnv.DB.prepare(`DELETE FROM git_sources`),
+      testEnv.DB.prepare(`DELETE FROM audit_log WHERE actor_id LIKE 'gc-%'`),
       testEnv.DB.prepare(`DELETE FROM users WHERE id LIKE 'gc-%'`)
     ])
   })
@@ -157,6 +158,114 @@ describe('admin git connections', () => {
     expect((await call('gc-alice', 'DELETE', `${path}/shared-credentials`)).status).toBe(204)
     const after = (await (await call('gc-alice', 'GET', path)).json()) as AdminGitConnectionRow
     expect(after.sharedCredentialConfigured).toBe(false)
+  })
+
+  it('makes a connection on its own, with no repository', async () => {
+    const res = await call('gc-alice', 'POST', '/api/admin/git-connections', {
+      displayName: 'Acme on GitHub',
+      provider: 'github',
+      readStrategy: 'shared_bearer',
+      writeStrategy: 'user_oauth',
+      orgScope: '/acme/'
+    })
+    expect(res.status).toBe(201)
+    const row = (await res.json()) as AdminGitConnectionRow
+    expect(row).toMatchObject({
+      slug: 'conn-acme-on-github',
+      displayName: 'Acme on GitHub',
+      provider: 'github',
+      baseUrl: null,
+      readStrategy: 'shared_bearer',
+      writeStrategy: 'user_oauth',
+      repos: [],
+      sharedCredentialConfigured: false
+    })
+    expect(row.discovery.orgScope).toBe('acme')
+    const listed = (await (
+      await call('gc-alice', 'GET', '/api/admin/git-connections')
+    ).json()) as AdminGitConnectionRow[]
+    expect(listed.map((c) => c.id)).toEqual([row.id])
+
+    // The same name again gets the next free slug.
+    const again = await call('gc-alice', 'POST', '/api/admin/git-connections', {
+      displayName: 'Acme on GitHub',
+      provider: 'github'
+    })
+    expect(((await again.json()) as AdminGitConnectionRow).slug).toBe('conn-acme-on-github-2')
+  })
+
+  it('refuses a connection whose host is this deployment', async () => {
+    const res = await call('gc-alice', 'POST', '/api/admin/git-connections', {
+      displayName: 'Loop',
+      provider: 'gitlab',
+      baseUrl: BASE
+    })
+    expect(res.status).toBe(400)
+    expect(await res.json()).toMatchObject({ error: 'self_loop' })
+  })
+
+  it('a repo can be added to a connection made on its own', async () => {
+    const made = (await (
+      await call('gc-alice', 'POST', '/api/admin/git-connections', {
+        displayName: 'Empty',
+        provider: 'github',
+        readStrategy: 'user_oauth'
+      })
+    ).json()) as AdminGitConnectionRow
+    const res = await call('gc-alice', 'POST', '/api/admin/git-sources', {
+      slug: 'repo-gc-first',
+      displayName: 'First',
+      provider: 'github',
+      owner: 'acme',
+      repo: 'first',
+      connectionId: made.id
+    })
+    expect(res.status).toBe(201)
+    const repo = (await res.json()) as { id: string }
+    expect(await getGitSourceById(testEnv, repo.id)).toMatchObject({
+      connection_id: made.id,
+      read_strategy: 'user_oauth'
+    })
+  })
+
+  it('deletes an empty connection, and one with repos only when told to', async () => {
+    const a = await seedRepo('repo-gc-a')
+    const b = await seedRepo('repo-gc-b', a.connection_id)
+    const path = `/api/admin/git-connections/${a.connection_id}`
+    await call('gc-alice', 'PUT', `${path}/shared-credentials`, { token: 't' })
+    await upsertGitUserCredential(testEnv, 'gc-bob', a.id, { ...sealed, kind: 'bearer' })
+
+    // A bare DELETE cannot take the repositories down by accident.
+    const refused = await call('gc-alice', 'DELETE', path)
+    expect(refused.status).toBe(409)
+    expect(await refused.json()).toEqual({ error: 'has_repos', repos: 2 })
+    expect(await getGitSourceById(testEnv, a.id)).not.toBeNull()
+
+    expect((await call('gc-alice', 'DELETE', `${path}?repos=delete`)).status).toBe(204)
+    expect((await call('gc-alice', 'GET', path)).status).toBe(404)
+    expect(await getGitSourceById(testEnv, a.id)).toBeNull()
+    expect(await getGitSourceById(testEnv, b.id)).toBeNull()
+    // Tokens go with it: the shared one and every person's.
+    const left = await testEnv.DB.prepare(
+      `SELECT (SELECT COUNT(*) FROM git_shared_credentials) +
+              (SELECT COUNT(*) FROM git_user_credentials) AS n`
+    ).first<{ n: number }>()
+    expect(left?.n).toBe(0)
+    const actions = await testEnv.DB.prepare(
+      `SELECT action FROM audit_log WHERE actor_id = 'gc-alice' AND target = ?1`
+    )
+      .bind(a.connection_id)
+      .all<{ action: string }>()
+    expect(actions.results.map((r) => r.action)).toContain('git_connection.delete')
+
+    const empty = (await (
+      await call('gc-alice', 'POST', '/api/admin/git-connections', {
+        displayName: 'Empty',
+        provider: 'github'
+      })
+    ).json()) as AdminGitConnectionRow
+    expect((await call('gc-alice', 'DELETE', `/api/admin/git-connections/${empty.id}`)).status).toBe(204)
+    expect((await call('gc-alice', 'DELETE', `/api/admin/git-connections/${empty.id}`)).status).toBe(404)
   })
 
   it('answers 404 for a connection that does not exist', async () => {

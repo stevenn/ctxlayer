@@ -201,9 +201,9 @@ describe('git — repos, connections and credentials', () => {
     expect(await getGitSourceById(testEnv, b.id)).not.toBeNull()
     expect(await getGitSharedCredential(testEnv, b.id)).not.toBeNull()
 
-    // The last repo takes the connection (and its credentials) with it.
+    // The last repo leaves the connection standing: it is deleted on its own.
     await call('rt-alice', 'DELETE', `/api/admin/git-sources/${b.id}`)
-    expect(await getGitConnectionById(testEnv, a.connection_id)).toBeNull()
+    expect(await getGitConnectionById(testEnv, a.connection_id)).not.toBeNull()
   })
 
   it('a repo attached to a connection inherits its credential strategies', async () => {

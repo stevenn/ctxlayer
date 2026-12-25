@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { Badge, Button, Text } from '@mantine/core'
+import { Badge, Button, Group, Text } from '@mantine/core'
 import { Fragment } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import type { AdminGitSourceRow } from '@ctxlayer/shared'
@@ -8,7 +8,10 @@ import { clickableRow } from '../../../lib/a11y'
 import { fetchAdminGitConnections, fetchAdminGitSources, fetchProducts } from '../../../lib/api'
 import { useLoad } from '../../../lib/use-load'
 import { PROVIDER_LABELS, explain, repoLabel, strategyLabel } from './helpers'
+import { CreateConnectionModal } from '../git-connections/CreateConnectionModal'
 import { CreateGitSourceModal } from './CreateGitSourceModal'
+
+const connectionPath = (id: string) => `/app/admin/git-connections/${encodeURIComponent(id)}`
 
 export function AdminGitSources() {
   const { data: items, error } = useLoad(fetchAdminGitSources, [], { explain })
@@ -19,6 +22,9 @@ export function AdminGitSources() {
   // Product names are cosmetic in the list — load failures are swallowed.
   const { data: products } = useLoad(fetchProducts, [], { onError: () => {} })
   const [createOpen, setCreateOpen] = useState(false)
+  const [newConnectionOpen, setNewConnectionOpen] = useState(false)
+  // Connections without a repository have no row of their own to hang under.
+  const emptyConnections = (connections ?? []).filter((c) => c.repos.length === 0)
   const nav = useNavigate()
   const open = (id: string) => nav(`/app/admin/git-sources/${encodeURIComponent(id)}`)
 
@@ -29,19 +35,27 @@ export function AdminGitSources() {
     <>
       <ListPageShell
         title="Admin · Git repos"
-        action={<Button onClick={() => setCreateOpen(true)}>+ New git source</Button>}
+        action={
+          <Group gap="sm">
+            <Button variant="default" onClick={() => setNewConnectionOpen(true)}>
+              + New connection
+            </Button>
+            <Button onClick={() => setCreateOpen(true)}>+ New git source</Button>
+          </Group>
+        }
         error={error}
         loading={!items && !error}
         empty={
-          items && items.length === 0 ? (
+          items && items.length === 0 && emptyConnections.length === 0 ? (
             <Text c="dimmed">
               No git sources yet. Click <strong>+ New git source</strong> to mirror a repo's
-              markdown into the doc library.
+              markdown into the doc library, or <strong>+ New connection</strong> to set up the
+              sign-in first and pick repositories from a list.
             </Text>
           ) : null
         }
       >
-        {items && items.length > 0 && (
+        {items && (items.length > 0 || emptyConnections.length > 0) && (
           <table className="data-table">
             <thead>
               <tr>
@@ -66,7 +80,7 @@ export function AdminGitSources() {
                         Connection{' '}
                       </Text>
                       <Link
-                        to={`/app/admin/git-connections/${encodeURIComponent(group.connectionId)}`}
+                        to={connectionPath(group.connectionId)}
                         style={{ fontWeight: 500 }}
                       >
                         {group.name}
@@ -108,11 +122,37 @@ export function AdminGitSources() {
                   ))}
                 </Fragment>
               ))}
+              {emptyConnections.map((c) => (
+                <tr key={c.id} style={{ background: 'var(--surface-2, transparent)' }}>
+                  <td colSpan={9}>
+                    <Text fz="xs" c="dimmed" span>
+                      Connection{' '}
+                    </Text>
+                    <Link to={connectionPath(c.id)} style={{ fontWeight: 500 }}>
+                      {c.displayName}
+                    </Link>
+                    <Text fz="xs" c="dimmed" span>
+                      {' '}
+                      · {PROVIDER_LABELS[c.provider]} · {strategyLabel(c.readStrategy)} · no
+                      repositories yet
+                    </Text>
+                  </td>
+                </tr>
+              ))}
             </tbody>
           </table>
         )}
       </ListPageShell>
 
+      {newConnectionOpen && (
+        <CreateConnectionModal
+          onClose={() => setNewConnectionOpen(false)}
+          onCreated={(id) => {
+            setNewConnectionOpen(false)
+            nav(connectionPath(id))
+          }}
+        />
+      )}
       {createOpen && (
         <CreateGitSourceModal
           products={products}

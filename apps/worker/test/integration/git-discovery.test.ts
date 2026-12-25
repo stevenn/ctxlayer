@@ -134,6 +134,46 @@ describe('git repo discovery', () => {
     expect(authSeen.every((a) => a === `Bearer ${TOKEN}`)).toBe(true)
   })
 
+  it('a connection with no repositories yet lists with its shared token', async () => {
+    const made = (await (
+      await call('POST', '/api/admin/git-connections', {
+        displayName: 'Acme',
+        provider: 'github',
+        orgScope: 'acme'
+      })
+    ).json()) as AdminGitConnectionRow
+    const path = `/api/admin/git-connections/${made.id}`
+    // No token yet: nothing to list with, and the provider is not called.
+    expect(await (await call('POST', `${path}/discover`)).json()).toEqual({
+      ok: false,
+      reason: 'no_credential'
+    })
+    expect(authSeen).toEqual([])
+
+    expect((await call('PUT', `${path}/shared-credentials`, { token: TOKEN })).status).toBe(204)
+    const out = (await (await call('POST', `${path}/discover`)).json()) as GitDiscoverResponse
+    if (!out.ok) throw new Error(`expected a listing, got ${out.reason}`)
+    expect(out.via).toBe('shared')
+    expect(out.repos.map((r) => [r.repo, r.added])).toEqual([
+      ['handbook', false],
+      ['runbooks', false]
+    ])
+    expect(authSeen.every((a) => a === `Bearer ${TOKEN}`)).toBe(true)
+  })
+
+  it('a personal-sign-in connection with no repositories has nothing to list with', async () => {
+    const made = (await (
+      await call('POST', '/api/admin/git-connections', {
+        displayName: 'Personal',
+        provider: 'github',
+        readStrategy: 'user_oauth'
+      })
+    ).json()) as AdminGitConnectionRow
+    const out = await (await call('POST', `/api/admin/git-connections/${made.id}/discover`)).json()
+    expect(out).toEqual({ ok: false, reason: 'no_credential' })
+    expect(authSeen).toEqual([])
+  })
+
   it('reports a refused token as a code, without the provider’s words', async () => {
     const id = await seedConnection()
     providerStatus = 401

@@ -236,6 +236,18 @@ export const UpdateGitConnectionRequest = z.object({
 })
 export type UpdateGitConnectionRequest = z.infer<typeof UpdateGitConnectionRequest>
 
+// A connection made on its own, before any repository: where to sign in and
+// how. The slug is derived from the name by the server.
+export const CreateGitConnectionRequest = z.object({
+  displayName: z.string().min(1).max(120),
+  provider: GitProvider,
+  baseUrl: GitBaseUrl.optional(),
+  readStrategy: GitCredStrategy.optional(),
+  writeStrategy: GitCredStrategy.optional(),
+  orgScope: z.string().max(200).optional()
+})
+export type CreateGitConnectionRequest = z.infer<typeof CreateGitConnectionRequest>
+
 export const CreateGitSourceRequest = z.object({
   // `repo-` prefix enforced on new sources. The base `GitSourceSlug`
   // (used by AdminGitSourceRow) stays permissive so existing sources read.

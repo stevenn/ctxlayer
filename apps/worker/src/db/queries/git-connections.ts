@@ -93,6 +93,58 @@ export async function listGitConnections(env: Env): Promise<GitConnectionRow[]> 
   return res.results ?? []
 }
 
+export interface CreateGitConnectionInput {
+  slug: string
+  displayName: string
+  provider: GitProvider
+  baseUrl?: string | null
+  readStrategy?: GitCredStrategy
+  writeStrategy?: GitCredStrategy
+  orgScope?: string
+  createdBy: string
+}
+
+/** A connection with no repositories yet. Throws on a taken slug. */
+export async function createGitConnection(
+  env: Env,
+  input: CreateGitConnectionInput
+): Promise<GitConnectionRow> {
+  const id = `conn_${crypto.randomUUID().replace(/-/g, '')}`
+  const now = Math.floor(Date.now() / 1000)
+  await env.DB.prepare(
+    `INSERT INTO git_connections
+       (id, slug, display_name, provider, base_url, read_strategy, write_strategy,
+        auth_config, org_scope, created_by, created_at, updated_at)
+     VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, NULL, ?8, ?9, ?10, ?10)`
+  )
+    .bind(
+      id,
+      input.slug,
+      input.displayName,
+      input.provider,
+      input.baseUrl ?? null,
+      input.readStrategy ?? 'shared_bearer',
+      input.writeStrategy ?? 'user_bearer',
+      input.orgScope ?? '',
+      input.createdBy,
+      now
+    )
+    .run()
+  const row = await getGitConnectionById(env, id)
+  if (!row) throw new Error('git_connection_insert_lost')
+  return row
+}
+
+/**
+ * Delete a connection and everything that hangs under it (CASCADE): its
+ * repos, the shared token, every person's token, the access rules and what
+ * discovery remembered. Docs mirrored from its repos stay as ordinary docs
+ * (`documents.git_source_id` is SET NULL).
+ */
+export async function deleteGitConnection(env: Env, id: string): Promise<void> {
+  await env.DB.prepare(`DELETE FROM git_connections WHERE id = ?1`).bind(id).run()
+}
+
 export interface PatchGitConnectionInput {
   displayName?: string
   readStrategy?: GitCredStrategy
@@ -190,6 +242,30 @@ export async function upsertGitConnectionSharedCredential(
   )
     .bind(connectionId, input.ciphertext, input.iv, input.keyVersion, input.createdBy, now)
     .run()
+}
+
+/** The sealed shared token of a connection, by connection id. */
+export async function getGitConnectionSharedCredential(
+  env: Env,
+  connectionId: string
+): Promise<{ ciphertext: Uint8Array; iv: Uint8Array; key_version: number } | null> {
+  const row = await env.DB.prepare(
+    `SELECT ciphertext, iv, key_version FROM git_shared_credentials WHERE connection_id = ?1`
+  )
+    .bind(connectionId)
+    .first<{ ciphertext: unknown; iv: unknown; key_version: number }>()
+  if (!row) return null
+  return {
+    ciphertext: toUint8Array(row.ciphertext),
+    iv: toUint8Array(row.iv),
+    key_version: row.key_version
+  }
+}
+
+function toUint8Array(v: unknown): Uint8Array {
+  if (v instanceof Uint8Array) return v
+  if (v instanceof ArrayBuffer) return new Uint8Array(v)
+  return new Uint8Array(v as ArrayLike<number>)
 }
 
 export async function deleteGitConnectionSharedCredential(

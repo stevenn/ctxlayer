@@ -4,24 +4,28 @@
  * OAuth client and who may use it. Every repo on the connection shares these,
  * so they are edited here and nowhere else.
  *
- * A connection is made with its first repo and removed with its last (see
- * `createGitSource` / `deleteGitSource`), so there is no create or delete
- * here: an empty connection would be a stored token nobody is looking at.
+ * A connection can be made on its own (POST) or along with its first repo
+ * (`createGitSource`). It is only ever removed here (DELETE), which takes its
+ * repos, tokens and access rules with it; deleting a repo leaves it alone.
  */
 
 import { Hono } from 'hono'
 import {
+  CreateGitConnectionRequest,
   GitOAuthConfigRequest,
   GitSetCredentialRequest,
   ReplaceVisibilityRequest,
   UpdateGitConnectionRequest,
-  isSameOrigin
+  isSameOrigin,
+  slugifyBody
 } from '@ctxlayer/shared'
 import type { Env } from '../env'
 import { requireAdmin, type AuthedVariables } from '../auth/middleware'
 import { requireCsrf } from '../auth/csrf'
 import {
   clearOtherGitSyncIdentities,
+  createGitConnection,
+  deleteGitConnection,
   deleteGitConnectionSharedCredential,
   getGitConnectionById,
   gitConnectionAdminRow,
@@ -33,6 +37,7 @@ import {
   upsertGitConnectionSharedCredential
 } from '../db/queries/git-connections'
 import { resetGitDiscovery } from '../db/queries/git-discovery'
+import { isUniqueViolation } from '../db/queries/util'
 import {
   clearDanglingGitSyncIdentities,
   deleteGitOAuthCredentialsForConnection
@@ -58,6 +63,82 @@ adminGitConnectionsRoute.get('/:id', async (c) => {
   const row = await gitConnectionAdminRow(c.env, c.req.param('id'), c.get('user').userId)
   if (!row) return notFound(c)
   return c.json(row)
+})
+
+const SLUG_TRIES = 9
+
+/**
+ * Make a connection with no repositories. Nothing is contacted: the token or
+ * sign-in app is added on its page, and "Test connection" checks it there.
+ */
+adminGitConnectionsRoute.post('/', async (c) => {
+  const parsed = await parseJsonBody(c, CreateGitConnectionRequest)
+  if (!parsed.ok) return parsed.res
+  const input = parsed.data
+  // Self-loop guard: base URL must not be this ctxlayer deployment.
+  if (input.baseUrl && isSameOrigin(input.baseUrl, c.env.PUBLIC_BASE_URL)) {
+    return c.json({ error: 'self_loop', message: 'URL must not point at this ctxlayer instance' }, 400)
+  }
+  const actorId = c.get('user').userId
+  const body = slugifyBody(input.displayName, 80)
+  // `conn-<name>`, then `conn-<name>-2` … when the slug is taken.
+  for (let n = 1; n <= SLUG_TRIES; n++) {
+    try {
+      const row = await createGitConnection(c.env, {
+        slug: n === 1 ? `conn-${body}` : `conn-${body}-${n}`,
+        displayName: input.displayName.trim(),
+        provider: input.provider,
+        baseUrl: input.baseUrl ?? null,
+        readStrategy: input.readStrategy,
+        writeStrategy: input.writeStrategy,
+        orgScope: (input.orgScope ?? '').trim().replace(/^\/+|\/+$/g, ''),
+        createdBy: actorId
+      })
+      await audit(c.env, {
+        actorId,
+        action: 'git_connection.create',
+        target: row.id,
+        meta: { slug: row.slug, provider: row.provider }
+      })
+      return c.json(await gitConnectionAdminRow(c.env, row.id, actorId), 201)
+    } catch (err) {
+      if (!isUniqueViolation(err)) throw err
+    }
+  }
+  return c.json({ error: 'slug_taken' }, 409)
+})
+
+/**
+ * Delete a connection with its repos, tokens and access rules. Docs mirrored
+ * from those repos stay in the library as ordinary docs. A connection that
+ * still has repos needs `?repos=delete`, so a bare DELETE cannot take a
+ * mirror down by accident.
+ */
+adminGitConnectionsRoute.delete('/:id', async (c) => {
+  const id = c.req.param('id')
+  const row = await getGitConnectionById(c.env, id)
+  if (!row) return notFound(c)
+  const repos = await listGitConnectionRepos(c.env, id)
+  if (repos.length > 0 && c.req.query('repos') !== 'delete') {
+    return c.json({ error: 'has_repos', repos: repos.length }, 409)
+  }
+  await deleteGitConnection(c.env, id)
+  const actorId = c.get('user').userId
+  for (const r of repos) {
+    await audit(c.env, {
+      actorId,
+      action: 'git_source.delete',
+      target: r.id,
+      meta: { slug: r.slug, reason: 'connection_deleted' }
+    })
+  }
+  await audit(c.env, {
+    actorId,
+    action: 'git_connection.delete',
+    target: id,
+    meta: { slug: row.slug, repos: repos.length }
+  })
+  return new Response(null, { status: 204 })
 })
 
 adminGitConnectionsRoute.patch('/:id', async (c) => {

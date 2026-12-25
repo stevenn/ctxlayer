@@ -16,7 +16,10 @@ import {
   getGitUserCredential,
   type GitSourceRow
 } from '../db/queries/git-sources'
-import { getGitConnectionForSource } from '../db/queries/git-connections'
+import {
+  getGitConnectionForSource,
+  getGitConnectionSharedCredential
+} from '../db/queries/git-connections'
 import { GitOAuthFlowProvider, gitStaticOAuth } from './git-oauth'
 import { refreshStatic } from '../upstream/oauth-static'
 import { REFRESH_LEASE_TTL_S, singleFlightRefresh } from '../upstream/oauth-refresh'
@@ -108,6 +111,20 @@ export async function resolveGitReadToken(
   }
   if (!opts.userId) return null
   return resolveGitUserToken(env, source, opts.userId)
+}
+
+/**
+ * The shared token of a connection, without going through one of its repos.
+ * For connection-level work (listing repositories) on a connection that has
+ * none yet. A person's token is stored against a repo's connection and still
+ * needs a repo to resolve.
+ */
+export async function resolveGitConnectionSharedToken(
+  env: Env,
+  connectionId: string
+): Promise<string | null> {
+  const c = await getGitConnectionSharedCredential(env, connectionId)
+  return c ? openToken(env, c, 'bearer') : null
 }
 
 export interface ResolvedWriteToken {
