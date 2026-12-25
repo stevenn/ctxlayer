@@ -1,10 +1,11 @@
 import { act, fireEvent, render, screen } from '@testing-library/react'
 import { MantineProvider } from '@mantine/core'
+import { RouterProvider, createMemoryRouter } from 'react-router-dom'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import type { AdminGitSourceRow } from '@ctxlayer/shared'
 import { DialogProvider } from '../../../lib/dialogs'
 
-// A sync runs in the background. The open panel follows it, so an old error
+// A sync runs in the background. The repo's page follows it, so an old error
 // never looks like the outcome of the sync that was just started.
 
 const { api, server } = vi.hoisted(() => ({
@@ -21,7 +22,7 @@ vi.mock('../../../lib/api', () => ({
   fetchProducts: vi.fn().mockResolvedValue([])
 }))
 
-import { GitSourceDrawer } from './GitSourceDrawer'
+import { GitSourcePage } from './GitSourcePage'
 
 const FAILED: AdminGitSourceRow = {
   id: 'gs1',
@@ -49,6 +50,7 @@ const FAILED: AdminGitSourceRow = {
   syncAsUser: null,
   oauth: null,
   clientSecretConfigured: false,
+  oauthRedirectUri: 'https://ctx.test/api/git-sources/oauth/callback',
   visibility: [],
   docCount: 0,
   createdAt: 1,
@@ -57,18 +59,16 @@ const FAILED: AdminGitSourceRow = {
 const SYNCED = { lastSyncedAt: 200, lastSyncStatus: 'ok', lastSyncError: null, docCount: 82 }
 const ERROR = /No credential connected/
 
-const onChanged = vi.fn()
 const wait = (ms: number) => act(() => vi.advanceTimersByTimeAsync(ms))
 async function open() {
+  const router = createMemoryRouter(
+    [{ path: '/app/admin/git-sources/:id', element: <GitSourcePage /> }],
+    { initialEntries: ['/app/admin/git-sources/gs1'] }
+  )
   render(
     <MantineProvider>
       <DialogProvider>
-        <GitSourceDrawer
-          sourceId="gs1"
-          onClose={() => {}}
-          onChanged={onChanged}
-          onDeleted={() => {}}
-        />
+        <RouterProvider router={router} />
       </DialogProvider>
     </MantineProvider>
   )
@@ -90,19 +90,17 @@ afterEach(() => vi.useRealTimers())
 it('replaces the old error once the sync started by a new token has finished', async () => {
   await open()
   expect(screen.getByText(ERROR)).toBeTruthy()
-  fireEvent.change(screen.getByLabelText(/Read token/), { target: { value: 'a-token' } })
-  fireEvent.click(screen.getByRole('button', { name: 'Set token' }))
+  // The token lives on the Credentials tab; its panel is mounted but hidden.
+  fireEvent.change(screen.getByLabelText(/Shared token/), { target: { value: 'a-token' } })
+  fireEvent.click(screen.getByRole('button', { name: 'Set token', hidden: true }))
   await wait(4_000)
   expect(screen.getByText('Syncing…')).toBeTruthy()
   expect(screen.queryByText(ERROR)).toBeNull()
 
   Object.assign(server.row, SYNCED)
-  onChanged.mockClear()
   await wait(3_000)
   expect(screen.queryByText('Syncing…')).toBeNull()
   expect(screen.getByText(/· ok$/)).toBeTruthy()
-  // The list behind the panel is refreshed too.
-  expect(onChanged).toHaveBeenCalledOnce()
 
   const calls = api.fetchAdminGitSource.mock.calls.length
   await wait(30_000)

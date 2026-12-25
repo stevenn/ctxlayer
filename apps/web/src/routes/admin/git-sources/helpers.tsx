@@ -6,9 +6,9 @@ import { explain as explainBase } from '../../../lib/explain'
 export { Section } from '../../../components/admin-bits'
 
 export const STRATEGY_OPTIONS: { value: GitCredStrategy; label: string }[] = [
-  { value: 'shared_bearer', label: 'Shared org token (PAT)' },
-  { value: 'user_bearer', label: 'Per-user token (PAT)' },
-  { value: 'user_oauth', label: 'Per-user OAuth' }
+  { value: 'shared_bearer', label: 'One shared token for everyone' },
+  { value: 'user_bearer', label: 'Each person pastes their own token' },
+  { value: 'user_oauth', label: 'Each person signs in at the provider' }
 ]
 
 export const INTERVAL_OPTIONS: { value: GitSyncInterval; label: string }[] = [
@@ -18,6 +18,16 @@ export const INTERVAL_OPTIONS: { value: GitSyncInterval; label: string }[] = [
   { value: 'daily', label: 'Daily' },
   { value: 'weekly', label: 'Weekly' }
 ]
+
+export const PROVIDER_LABELS: Record<AdminGitSourceRow['provider'], string> = {
+  github: 'GitHub',
+  gitlab: 'GitLab',
+  azure: 'Azure DevOps'
+}
+
+export function strategyLabel(s: GitCredStrategy): string {
+  return STRATEGY_OPTIONS.find((o) => o.value === s)?.label ?? s
+}
 
 export function repoLabel(g: AdminGitSourceRow): string {
   return g.owner ? `${g.owner}/${g.repo}` : g.repo

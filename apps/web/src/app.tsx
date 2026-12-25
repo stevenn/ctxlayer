@@ -17,7 +17,9 @@ import { Usage } from './routes/usage'
 import { Errors } from './routes/errors'
 import {
   AdminUpstreams,
+  UpstreamPage,
   AdminGitSources,
+  GitSourcePage,
   AdminUsers,
   AdminInvites,
   AdminJoinCodes,
@@ -112,7 +114,9 @@ export function appRoutes() {
           <Route path="usage" element={<Usage />} />
           <Route path="errors" element={<Errors />} />
           <Route path="admin/upstreams" element={<AdminUpstreams />} />
+          <Route path="admin/upstreams/:id" element={<UpstreamPage />} />
           <Route path="admin/git-sources" element={<AdminGitSources />} />
+          <Route path="admin/git-sources/:id" element={<GitSourcePage />} />
           <Route path="admin/users" element={<AdminUsers />} />
           <Route path="admin/invites" element={<AdminInvites />} />
           <Route path="admin/join-codes" element={<AdminJoinCodes />} />

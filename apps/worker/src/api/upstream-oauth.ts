@@ -63,8 +63,16 @@ function parseReturnTo(raw: string | undefined): OAuthReturnTarget {
   return raw === 'admin' ? 'admin' : 'user'
 }
 
-function spaReturnUrl(env: Env, target: OAuthReturnTarget): string {
-  return new URL(RETURN_PATHS[target], env.PUBLIC_BASE_URL).toString()
+/**
+ * Where the round-trip ends. An admin who started it from an upstream's own
+ * page lands back on that page; the id is ours, never taken from the request.
+ */
+function spaReturnUrl(env: Env, target: OAuthReturnTarget, upstreamId?: string): string {
+  const path =
+    target === 'admin' && upstreamId
+      ? `${RETURN_PATHS.admin}/${encodeURIComponent(upstreamId)}`
+      : RETURN_PATHS[target]
+  return new URL(path, env.PUBLIC_BASE_URL).toString()
 }
 
 export const upstreamOauthStartRoute = new Hono<{
@@ -116,10 +124,10 @@ upstreamOauthStartRoute.get('/:id/oauth/start', async (c) => {
       try {
         return await runStart(c, upstream, userId, returnTo)
       } catch (retryErr) {
-        return oauthStartFailed(c, upstream.slug, retryErr, 'retry after wipe failed', returnTo)
+        return oauthStartFailed(c, upstream, retryErr, 'retry after wipe failed', returnTo)
       }
     }
-    return oauthStartFailed(c, upstream.slug, err, 'start failed', returnTo)
+    return oauthStartFailed(c, upstream, err, 'start failed', returnTo)
   }
 })
 
@@ -131,16 +139,16 @@ upstreamOauthStartRoute.get('/:id/oauth/start', async (c) => {
  */
 function oauthStartFailed(
   c: StartCtx,
-  slug: string,
+  upstream: UpstreamServerRow,
   err: unknown,
   what: string,
   returnTo: OAuthReturnTarget
 ): Response {
   const ref = newCorrelationId()
   if (err instanceof AuthorizationServerChangedError) {
-    return authorizationServerChanged(c, slug, err, returnTo)
+    return authorizationServerChanged(c, upstream, err, returnTo)
   }
-  console.error(`[oauth] [ref=${ref}] ${slug}: ${what}: ${errMessage(err)}`)
+  console.error(`[oauth] [ref=${ref}] ${upstream.slug}: ${what}: ${errMessage(err)}`)
   return c.json(
     { error: 'oauth_start_failed', hint: `OAuth start failed upstream (ref=${ref}).` },
     502
@@ -156,16 +164,16 @@ type StartCtx = Context<{ Bindings: Env; Variables: AuthedVariables }>
  */
 function authorizationServerChanged(
   c: StartCtx,
-  slug: string,
+  upstream: UpstreamServerRow,
   err: AuthorizationServerChangedError,
   returnTo: OAuthReturnTarget
 ): Response {
   const ref = newCorrelationId()
   console.error(
-    `[oauth] [ref=${ref}] ${slug}: authorization server changed: approved ${err.pinned}, now ${err.found}`
+    `[oauth] [ref=${ref}] ${upstream.slug}: authorization server changed: approved ${err.pinned}, now ${err.found}`
   )
   return c.redirect(
-    `${spaReturnUrl(c.env, returnTo)}?oauth_error=authorization_server_changed&desc=${encodeURIComponent(`ref:${ref}`)}`,
+    `${spaReturnUrl(c.env, returnTo, upstream.id)}?oauth_error=authorization_server_changed&desc=${encodeURIComponent(`ref:${ref}`)}`,
     302
   )
 }
@@ -240,7 +248,7 @@ async function runStart(
     )
   }
   return c.redirect(
-    `${spaReturnUrl(c.env, returnTo)}?oauth_connected=${encodeURIComponent(upstream.slug)}`,
+    `${spaReturnUrl(c.env, returnTo, upstream.id)}?oauth_connected=${encodeURIComponent(upstream.slug)}`,
     302
   )
 }
@@ -313,12 +321,12 @@ upstreamOauthCallbackRoute.get('/callback', async (c) => {
     // URLs) stays server-side. The SPA banner renders "OAuth failed:
     // exchange — ref:XXXX", enough to correlate with the log line.
     if (err instanceof AuthorizationServerChangedError) {
-      return authorizationServerChanged(c, upstream.slug, err, returnTo)
+      return authorizationServerChanged(c, upstream, err, returnTo)
     }
     const ref = newCorrelationId()
     console.error(`[oauth] [ref=${ref}] callback exchange failed for ${upstream.slug}:`, err)
     return c.redirect(
-      `${spaReturnUrl(c.env, returnTo)}?oauth_error=exchange&desc=${encodeURIComponent(`ref:${ref}`)}`,
+      `${spaReturnUrl(c.env, returnTo, upstream.id)}?oauth_error=exchange&desc=${encodeURIComponent(`ref:${ref}`)}`,
       302
     )
   } finally {
@@ -341,7 +349,7 @@ upstreamOauthCallbackRoute.get('/callback', async (c) => {
   )
 
   return c.redirect(
-    `${spaReturnUrl(c.env, returnTo)}?oauth_connected=${encodeURIComponent(upstream.slug)}`,
+    `${spaReturnUrl(c.env, returnTo, upstream.id)}?oauth_connected=${encodeURIComponent(upstream.slug)}`,
     302
   )
 })

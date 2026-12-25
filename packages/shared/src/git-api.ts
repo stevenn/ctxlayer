@@ -54,6 +54,9 @@ export const GitOAuthPublic = z.object({
 })
 export type GitOAuthPublic = z.infer<typeof GitOAuthPublic>
 
+/** Where a git OAuth round-trip lands — what the provider's OAuth app must allow. */
+export const GIT_OAUTH_CALLBACK_PATH = '/api/git-sources/oauth/callback'
+
 export const AdminGitSourceRow = z.object({
   id: z.string(),
   slug: GitSourceSlug,
@@ -92,6 +95,8 @@ export const AdminGitSourceRow = z.object({
   // itself is never returned; this drives the "secret set" placeholder.
   clientSecretConfigured: z.boolean().default(false),
   currentUserConnected: z.boolean(),
+  // The redirect URL to allow in the provider's OAuth app for this deployment.
+  oauthRedirectUri: z.string().default(''),
   createdAt: z.number().int(),
   updatedAt: z.number().int()
 })

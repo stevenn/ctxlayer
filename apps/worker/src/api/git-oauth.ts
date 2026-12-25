@@ -30,11 +30,17 @@ import { notFound } from './respond'
 import { errMessage } from '../util/errors'
 
 /** Build the SPA URL to bounce back to — always from a fixed prefix (no open redirect). */
-function returnUrl(env: Env, ret: GitOAuthReturn | undefined, params: string): string {
+function returnUrl(
+  env: Env,
+  ret: GitOAuthReturn | undefined,
+  params: string,
+  // The source the dance was for, when known: an admin lands back on its page.
+  sourceId?: string
+): string {
   const path = ret?.docId
     ? `/app/docs/${encodeURIComponent(ret.docId)}`
     : ret?.admin
-      ? '/app/admin/git-sources'
+      ? `/app/admin/git-sources${sourceId ? `/${encodeURIComponent(sourceId)}` : ''}`
       : '/app/docs'
   return `${new URL(path, env.PUBLIC_BASE_URL).toString()}?${params}`
 }
@@ -65,7 +71,7 @@ gitOauthStartRoute.get('/:id/oauth/start', async (c) => {
     // Already connected with a still-valid (or refreshable) token → done.
     const access = await refreshStatic(c.env, provider, oauth)
     if (access) {
-      return c.redirect(returnUrl(c.env, ret, `git_oauth_connected=${encodeURIComponent(source.slug)}`), 302)
+      return c.redirect(returnUrl(c.env, ret, `git_oauth_connected=${encodeURIComponent(source.slug)}`, source.id), 302)
     }
     return c.redirect(await buildAuthorizeRedirect(provider, oauth), 302)
   } catch (err) {
@@ -112,13 +118,13 @@ gitOauthCallbackRoute.get('/callback', async (c) => {
     await exchangeCode(c.env, provider, oauth, code)
   } catch (err) {
     console.error(`[git-oauth] callback exchange failed for ${source.slug}: ${msg(err)}`)
-    return c.redirect(returnUrl(c.env, stored.return, 'git_oauth_error=exchange'), 302)
+    return c.redirect(returnUrl(c.env, stored.return, 'git_oauth_error=exchange', source.id), 302)
   } finally {
     // One-shot — drop the verifier even on error so a replay can't reuse it.
     await deleteGitVerifierState(c.env, state)
   }
   return c.redirect(
-    returnUrl(c.env, stored.return, `git_oauth_connected=${encodeURIComponent(source.slug)}`),
+    returnUrl(c.env, stored.return, `git_oauth_connected=${encodeURIComponent(source.slug)}`, source.id),
     302
   )
 })

@@ -14,8 +14,8 @@ import { bodyMessage, explain as explainBase } from '../../../lib/explain'
 export { Section, SubSection } from '../../../components/admin-bits'
 
 export const TRANSPORT_OPTIONS: { value: SupportedTransport; label: string }[] = [
-  { value: 'streamable_http', label: 'Streamable HTTP (current MCP spec)' },
-  { value: 'sse', label: 'SSE (legacy)' }
+  { value: 'streamable_http', label: 'Streamable HTTP (most servers)' },
+  { value: 'sse', label: 'SSE (older servers)' }
 ]
 
 /**
@@ -51,32 +51,39 @@ export const AUTH_OPTIONS: {
 }[] = [
   {
     value: 'none',
-    label: 'None',
-    description: 'Upstream needs no credentials. Admin can refresh tools immediately.'
-  },
-  {
-    value: 'user_bearer',
-    label: 'User bearer (personal token)',
-    description: 'Each user pastes their own token on /upstreams.'
-  },
-  {
-    value: 'shared_bearer',
-    label: 'Shared bearer',
-    description: 'One token used for all users. Admin sets it here; users see no per-user setup.'
+    label: 'No sign-in',
+    description: 'The server is open. Everyone you give access can use it straight away.'
   },
   {
     value: 'user_oauth',
-    label: 'User OAuth — DCR (auto-register)',
+    label: 'Each person signs in — set up automatically',
     description:
-      'Each user authorises at the upstream; ctxlayer auto-registers via dynamic client registration (RFC 7591) and refreshes transparently. For modern MCP servers that support DCR.'
+      'Each person signs in at the server with their own account. ctxlayer registers itself there, so there is nothing to set up by hand. Works with most current MCP servers.'
   },
   {
     value: 'user_oauth_static',
-    label: 'User OAuth — pre-registered (non-DCR)',
+    label: 'Each person signs in — with an app you register',
     description:
-      "For IdPs that don't support dynamic client registration: you register one app in the IdP and supply its client id/secret + endpoints. Each user still authorises individually."
+      'For a sign-in service that does not let ctxlayer register itself (GitHub, Microsoft Entra, …): you register one app there and enter its client ID and addresses here. Each person still signs in with their own account.'
+  },
+  {
+    value: 'user_bearer',
+    label: 'Each person pastes their own token',
+    description: 'Each person creates a personal token at the server and pastes it on their Upstreams page.'
+  },
+  {
+    value: 'shared_bearer',
+    label: 'One shared token for everyone',
+    description:
+      'You set one token here and every call uses it. People set up nothing — and the server cannot tell them apart.'
   }
 ]
+
+/** The sign-in type of a row, in the words the form uses. */
+export function signInLabel(authStrategy: AuthStrategy, authConfig: UpstreamAuthConfig): string {
+  const value = formStrategy(authStrategy, authConfig)
+  return AUTH_OPTIONS.find((o) => o.value === value)?.label ?? authStrategy
+}
 
 export type ToolsState =
   | { kind: 'loading' }

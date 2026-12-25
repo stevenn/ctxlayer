@@ -52,8 +52,16 @@ const ACTIVITY_NAV: NavSpec[] = [
 ]
 
 const ADMIN_NAV: NavSpec[] = [
-  { to: '/app/admin/upstreams', label: 'Upstreams' },
-  { to: '/app/admin/git-sources', label: 'Git repos' },
+  {
+    to: '/app/admin/upstreams',
+    label: 'Upstreams',
+    matches: (p) => p.startsWith('/app/admin/upstreams')
+  },
+  {
+    to: '/app/admin/git-sources',
+    label: 'Git repos',
+    matches: (p) => p.startsWith('/app/admin/git-sources')
+  },
   { to: '/app/admin/skills', label: 'Skills', matches: (p) => p.startsWith('/app/admin/skills') },
   { to: ADMIN_ARTIFACTS_PATH, label: 'Artifacts' },
   { to: '/app/admin/users', label: 'Users' },

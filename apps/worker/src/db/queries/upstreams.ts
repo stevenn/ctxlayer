@@ -10,6 +10,7 @@
  * credentials in `upstream-credentials.ts`.
  */
 
+import { publicUrl } from '../../util/public-url'
 import type { Env } from '../../env'
 import type {
   AdminUpstreamRow,
@@ -17,7 +18,12 @@ import type {
   UserUpstreamSummary,
   VisibilityRulePayload
 } from '@ctxlayer/shared'
-import { resolveGrantExpiry, type AuthStrategy, type UpstreamAuthConfig } from '@ctxlayer/shared'
+import {
+  UPSTREAM_OAUTH_CALLBACK_PATH,
+  resolveGrantExpiry,
+  type AuthStrategy,
+  type UpstreamAuthConfig
+} from '@ctxlayer/shared'
 import { DIALABLE_TRANSPORTS, isDialableTransport } from '../../upstream/upstream-client'
 import { pinnedAuthorizationServer } from '../../upstream/authorization-server-pin'
 import { buildPatchUpdate, newId } from './util'
@@ -479,6 +485,7 @@ export async function adminRowFor(
     currentUserConnected: connectedForCaller,
     sharedCredentialConfigured: sharedConfigured,
     clientSecretConfigured: Boolean(fullConfig.oauth?.clientSecretCiphertext),
+    oauthRedirectUri: publicUrl(env, UPSTREAM_OAUTH_CALLBACK_PATH),
     observedGrantDays: row.observed_grant_days,
     private: row.owner_user_id !== null,
     createdAt: row.created_at,

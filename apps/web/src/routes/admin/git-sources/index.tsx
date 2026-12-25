@@ -1,20 +1,21 @@
 import { useState } from 'react'
 import { Badge, Button, Text } from '@mantine/core'
+import { useNavigate } from 'react-router-dom'
 import type { AdminGitSourceRow } from '@ctxlayer/shared'
 import { ListPageShell } from '../../../components/list-page-shell'
 import { clickableRow } from '../../../lib/a11y'
 import { fetchAdminGitSources, fetchProducts } from '../../../lib/api'
 import { useLoad } from '../../../lib/use-load'
-import { explain, repoLabel } from './helpers'
+import { PROVIDER_LABELS, explain, repoLabel } from './helpers'
 import { CreateGitSourceModal } from './CreateGitSourceModal'
-import { GitSourceDrawer } from './GitSourceDrawer'
 
 export function AdminGitSources() {
-  const { data: items, error, reload } = useLoad(fetchAdminGitSources, [], { explain })
+  const { data: items, error } = useLoad(fetchAdminGitSources, [], { explain })
   // Product names are cosmetic in the list — load failures are swallowed.
   const { data: products } = useLoad(fetchProducts, [], { onError: () => {} })
   const [createOpen, setCreateOpen] = useState(false)
-  const [editingId, setEditingId] = useState<string | null>(null)
+  const nav = useNavigate()
+  const open = (id: string) => nav(`/app/admin/git-sources/${encodeURIComponent(id)}`)
 
   const productName = (id: string | null) =>
     id ? (products?.find((p) => p.id === id)?.displayName ?? id) : '—'
@@ -52,12 +53,12 @@ export function AdminGitSources() {
             </thead>
             <tbody>
               {items.map((g) => (
-                <tr key={g.id} {...clickableRow(() => setEditingId(g.id))}>
+                <tr key={g.id} {...clickableRow(() => open(g.id))}>
                   <td style={{ fontWeight: 500 }}>{g.displayName}</td>
                   <td className="text-muted">
                     <code>{g.slug}</code>
                   </td>
-                  <td className="text-muted">{g.provider}</td>
+                  <td className="text-muted">{PROVIDER_LABELS[g.provider]}</td>
                   <td className="text-muted">
                     <code style={{ fontSize: 12 }}>{repoLabel(g)}</code>
                   </td>
@@ -85,23 +86,11 @@ export function AdminGitSources() {
           onClose={() => setCreateOpen(false)}
           onCreated={(id) => {
             setCreateOpen(false)
-            reload()
-            setEditingId(id)
+            open(id)
           }}
         />
       )}
 
-      {editingId && (
-        <GitSourceDrawer
-          sourceId={editingId}
-          onClose={() => setEditingId(null)}
-          onChanged={() => reload()}
-          onDeleted={() => {
-            setEditingId(null)
-            reload()
-          }}
-        />
-      )}
     </>
   )
 }

@@ -94,7 +94,7 @@ export function ToolsExpansion({
 
       {state.tools.length === 0 ? (
         <Text c="dimmed" fz="xs">
-          No tools cached yet. Open the upstream drawer and click <strong>Refresh tools</strong> to
+          No tools cached yet. Open the upstream and click <strong>Refresh tools</strong> on its Tools tab to
           populate.
         </Text>
       ) : (

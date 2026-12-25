@@ -31,6 +31,7 @@ const { upstreams } = vi.hoisted(() => {
       clientSecretConfigured: false,
     observedGrantDays: null,
     private: false,
+    oauthRedirectUri: 'https://ctx.test/api/upstreams/oauth/callback',
       createdAt: 1_700_000_000,
       updatedAt: 1_700_000_500
     },
@@ -51,6 +52,7 @@ const { upstreams } = vi.hoisted(() => {
       clientSecretConfigured: false,
     observedGrantDays: null,
     private: false,
+    oauthRedirectUri: 'https://ctx.test/api/upstreams/oauth/callback',
       createdAt: 1_700_000_000,
       updatedAt: 1_700_000_500
     }
@@ -81,6 +83,13 @@ function renderScreen() {
 }
 
 describe('AdminUpstreams (render smoke)', () => {
+  it('names the sign-in type in plain words, not by its enum', async () => {
+    renderScreen()
+    await screen.findByText('Notion')
+    expect(screen.queryByText('user_oauth')).toBeNull()
+    expect(screen.getAllByText(/Each person signs in/).length).toBeGreaterThan(0)
+  })
+
   beforeEach(() => vi.clearAllMocks())
 
   it('mounts and renders the title + a row after the list fetch resolves', async () => {

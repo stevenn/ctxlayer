@@ -25,7 +25,7 @@ import {
   extractWWWAuthenticateParams
 } from '@modelcontextprotocol/sdk/client/auth.js'
 import type { ProbeUpstreamResponse, SupportedTransport } from '@ctxlayer/shared'
-import { isHttpsOrLoopback, isSameOrigin } from '@ctxlayer/shared'
+import { UPSTREAM_OAUTH_CALLBACK_PATH, isHttpsOrLoopback, isSameOrigin } from '@ctxlayer/shared'
 import type { Env } from '../env'
 import { sanitizeUntrustedText } from '../mcp/provenance'
 import { readTextCapped } from '../util/safe-fetch'
@@ -35,8 +35,6 @@ const STEP_TIMEOUT_MS = 8_000
 const MAX_BODY_BYTES = 64 * 1024
 const MAX_SCOPES = 50
 const MAX_FIELD_CHARS = 200
-/** Where the upstream OAuth callback lands — what a pre-registered app must allow. */
-const REDIRECT_PATH = '/api/upstreams/oauth/callback'
 
 type ProbeEnv = Pick<Env, 'PUBLIC_BASE_URL'>
 type Problem = NonNullable<ProbeUpstreamResponse['problem']>
@@ -51,7 +49,7 @@ interface TransportFinding {
 }
 
 export async function probeUpstream(env: ProbeEnv, url: string): Promise<ProbeUpstreamResponse> {
-  const redirectUri = new URL(REDIRECT_PATH, env.PUBLIC_BASE_URL).toString()
+  const redirectUri = new URL(UPSTREAM_OAUTH_CALLBACK_PATH, env.PUBLIC_BASE_URL).toString()
   const found = await detectTransport(env, url)
   const oauth =
     found.auth === 'required' ? await discoverOAuth(env, url, found.challenge) : null
