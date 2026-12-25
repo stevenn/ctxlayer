@@ -1,6 +1,6 @@
 import { useEffect, useSyncExternalStore } from 'react'
 import type { AppNotification, Inbox, MarkNotificationsReadRequest } from '@ctxlayer/shared'
-import { fetchInbox, markNotificationsRead, setNotificationEmail } from './api'
+import { deleteNotification, fetchInbox, markNotificationsRead, setNotificationEmail } from './api'
 
 // One inbox for the window: the bell and the inbox page show the same one.
 
@@ -29,6 +29,11 @@ export async function refreshInbox(): Promise<void> {
 
 export async function markRead(what: MarkNotificationsReadRequest): Promise<void> {
   await markNotificationsRead(what)
+  await refreshInbox()
+}
+
+export async function dismiss(id: number): Promise<void> {
+  await deleteNotification(id)
   await refreshInbox()
 }
 

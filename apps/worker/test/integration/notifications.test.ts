@@ -195,6 +195,18 @@ describe('the inbox', () => {
     }
   })
 
+  it('loses one that its owner dismisses, and only its owner can', async () => {
+    await post('carl', { text: 'One' })
+    await post('carl', { text: 'Two' })
+    const [newest, oldest] = (await inbox('olga')).items
+    const dismiss = (as: Who, which: unknown) => send(as, 'DELETE', `/notifications/${which}`)
+    await dismiss('dora', newest?.id)
+    expect((await inbox('olga')).unread).toBe(2)
+    expect((await dismiss('olga', newest?.id)).status).toBe(204)
+    expect((await inbox('olga')).items.map((n) => n.id)).toEqual([oldest?.id])
+    expect((await dismiss('olga', 'x')).status).toBe(404)
+  })
+
   it('hides what someone may no longer see', async () => {
     const thread = await post('carl', { text: 'Why?' })
     await post('dora', { text: 'Indeed', threadId: thread })

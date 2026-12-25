@@ -1,4 +1,4 @@
-/** The caller's own notifications: list them, and mark them as read. */
+/** The caller's own notifications: list them, mark them as read, and dismiss them. */
 
 import { Hono } from 'hono'
 import {
@@ -9,6 +9,7 @@ import {
 import { requireCsrf } from '../auth/csrf'
 import { requireUser, type AuthedVariables } from '../auth/middleware'
 import {
+  deleteNotification,
   getEmailSetting,
   markNotificationRead,
   markNotificationsRead,
@@ -52,5 +53,10 @@ notificationsRoute.put('/read', async (c) => {
   if ('id' in parsed.data) await markNotificationRead(c.env, userId, parsed.data.id)
   else if ('upTo' in parsed.data) await markNotificationsRead(c.env, userId, parsed.data.upTo)
   else await markShareRead(c.env, parsed.data.openedArtifact, userId)
+  return c.body(null, 204)
+})
+
+notificationsRoute.delete('/:id{[0-9]+}', async (c) => {
+  await deleteNotification(c.env, c.get('user').userId, Number(c.req.param('id')))
   return c.body(null, 204)
 })

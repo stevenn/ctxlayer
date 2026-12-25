@@ -193,6 +193,13 @@ export async function markNotificationsRead(env: Env, userId: string, upTo: numb
     .run()
 }
 
+/** They no longer want to see this one. Does nothing when it is someone else's. */
+export async function deleteNotification(env: Env, userId: string, id: number): Promise<void> {
+  await env.DB.prepare(`DELETE FROM notifications WHERE user_id = ?1 AND id = ?2`)
+    .bind(userId, id)
+    .run()
+}
+
 /** Delete those that were read before the cutoff; returns how many. */
 export async function pruneNotifications(env: Env, olderThanSec: number): Promise<number> {
   const res = await env.DB.prepare(`DELETE FROM notifications WHERE read_at < ?1`)

@@ -12,6 +12,10 @@ export function markNotificationsRead(what: MarkNotificationsReadRequest): Promi
   })
 }
 
+export function deleteNotification(id: number): Promise<void> {
+  return request(`/api/notifications/${id}`, () => undefined, { method: 'DELETE' })
+}
+
 export function setNotificationEmail(on: boolean): Promise<void> {
   return request('/api/notifications/email', () => undefined, {
     method: 'PUT',

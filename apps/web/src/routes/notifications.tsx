@@ -5,15 +5,15 @@ import { notificationPath, type AppNotification } from '@ctxlayer/shared'
 import { ListPageShell } from '../components/list-page-shell'
 import { NotificationText } from '../components/notification-text'
 import { explain } from '../lib/explain'
-import { markRead, refreshInbox, setEmail, useInbox } from '../lib/inbox'
+import { dismiss, markRead, refreshInbox, setEmail, useInbox } from '../lib/inbox'
 import { useBusyAction } from '../lib/use-busy'
-import { CheckIcon } from './artifacts/icons'
+import { CheckIcon, CloseIcon } from './artifacts/icons'
 
 /** Everything the caller was notified of (/app/notifications), newest first. */
 export function NotificationsPage() {
   const inbox = useInbox()
   const [error, setError] = useState<string | null>(null)
-  const [show, setShow] = useState<'all' | 'unread'>('all')
+  const [show, setShow] = useState<'all' | 'unread'>('unread')
   const { busy, run } = useBusyAction({ explain, setError })
   useEffect(() => void refreshInbox(), [])
 
@@ -49,8 +49,8 @@ export function NotificationsPage() {
                   value={show}
                   onChange={(v) => setShow(v === 'unread' ? 'unread' : 'all')}
                   data={[
-                    { value: 'all', label: 'All' },
-                    { value: 'unread', label: unread > 0 ? `Unread (${unread})` : 'Unread' }
+                    { value: 'unread', label: unread > 0 ? `Unread (${unread})` : 'Unread' },
+                    { value: 'all', label: 'All' }
                   ]}
                 />
                 {typeof inbox.email === 'boolean' && (
@@ -97,6 +97,18 @@ export function NotificationsPage() {
                       </ActionIcon>
                     </Tooltip>
                   )}
+                  <Tooltip label="Dismiss" withArrow>
+                    <ActionIcon
+                      variant="subtle"
+                      color="gray"
+                      size="lg"
+                      aria-label={`Dismiss: ${n.title}`}
+                      disabled={busy}
+                      onClick={() => run(() => dismiss(n.id), 'Dismiss')}
+                    >
+                      <CloseIcon />
+                    </ActionIcon>
+                  </Tooltip>
                 </li>
               ))}
             </ul>
