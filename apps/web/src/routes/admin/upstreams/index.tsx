@@ -1,23 +1,24 @@
 import { Fragment, useCallback, useState } from 'react'
 import { Alert, Badge, Button, Group, Text, Title } from '@mantine/core'
+import { useNavigate } from 'react-router-dom'
 import { SortTh } from '../../../components/admin-bits'
 import { clickableRow } from '../../../lib/a11y'
 import { fetchAdminUpstreams, fetchAdminUpstreamTools } from '../../../lib/api'
 import { useLoad } from '../../../lib/use-load'
 import { useOAuthFlashBanner } from '../../../lib/use-oauth-banner'
 import { useTableSort } from '../../../lib/use-table-sort'
-import { explain, type ToolsState } from './helpers'
+import { explain, signInLabel, type ToolsState } from './helpers'
 import { CreateUpstreamModal } from './CreateUpstreamModal'
 import { ExpandChevron } from './ExpandChevron'
 import { ToolsExpansion } from './ToolsExpansion'
-import { UpstreamDrawer } from './UpstreamDrawer'
 
 export function AdminUpstreams() {
-  const { data: items, error, reload } = useLoad(fetchAdminUpstreams, [], { explain })
+  const { data: items, error } = useLoad(fetchAdminUpstreams, [], { explain })
   const [createOpen, setCreateOpen] = useState(false)
-  const [editingId, setEditingId] = useState<string | null>(null)
+  const nav = useNavigate()
+  const open = (id: string) => nav(`/app/admin/upstreams/${encodeURIComponent(id)}`)
   // Expanded upstream ids → lazy-fetched tool cache. Toggled by the
-  // per-row chevron; the row's main click still opens the drawer.
+  // per-row chevron; the row's main click opens the upstream's page.
   const [expandedIds, setExpandedIds] = useState<Set<string>>(new Set())
   const [toolsByUpstream, setToolsByUpstream] = useState<Map<string, ToolsState>>(new Map())
   // OAuth callbacks bounced via `return_to=admin` flash a slug or an error
@@ -124,19 +125,19 @@ export function AdminUpstreams() {
               <th style={{ width: 32 }} aria-label="Expand" />
               <SortTh sort={sort} column="displayName" label="Display name" />
               <SortTh sort={sort} column="slug" label="Slug" />
-              <SortTh sort={sort} column="transport" label="Transport" />
-              <SortTh sort={sort} column="authStrategy" label="Auth" />
+              <SortTh sort={sort} column="transport" label="Connection" />
+              <SortTh sort={sort} column="authStrategy" label="Sign-in" />
               <SortTh sort={sort} column="toolsCount" label="Tools" />
               <SortTh sort={sort} column="enabled" label="Enabled" />
             </tr>
           </thead>
           <tbody>
             {rows.map((u) => {
-              const open = expandedIds.has(u.id)
+              const expanded = expandedIds.has(u.id)
               const tools = toolsByUpstream.get(u.id)
               return (
                 <Fragment key={u.id}>
-                  <tr {...clickableRow(() => setEditingId(u.id))}>
+                  <tr {...clickableRow(() => open(u.id))}>
                     <td style={{ textAlign: 'center' }}>
                       <button
                         type="button"
@@ -144,7 +145,7 @@ export function AdminUpstreams() {
                           e.stopPropagation()
                           toggleExpanded(u.id)
                         }}
-                        aria-label={open ? 'Collapse tools' : 'Expand tools'}
+                        aria-label={expanded ? 'Collapse tools' : 'Expand tools'}
                         style={{
                           background: 'none',
                           border: 'none',
@@ -154,7 +155,7 @@ export function AdminUpstreams() {
                           display: 'inline-flex'
                         }}
                       >
-                        <ExpandChevron open={open} />
+                        <ExpandChevron open={expanded} />
                       </button>
                     </td>
                     <td style={{ fontWeight: 500 }}>
@@ -168,8 +169,8 @@ export function AdminUpstreams() {
                     <td className="text-muted">
                       <code>{u.slug}</code>
                     </td>
-                    <td className="text-muted">{u.transport}</td>
-                    <td className="text-muted">{u.authStrategy}</td>
+                    <td className="text-muted">{u.transport === 'sse' ? 'SSE' : 'Streamable HTTP'}</td>
+                    <td className="text-muted">{signInLabel(u.authStrategy, u.authConfig)}</td>
                     <td className="text-muted">{u.toolsCount}</td>
                     <td>
                       <Badge color={u.enabled ? 'green' : 'gray'} variant="light">
@@ -177,7 +178,7 @@ export function AdminUpstreams() {
                       </Badge>
                     </td>
                   </tr>
-                  {open && (
+                  {expanded && (
                     <tr style={{ background: 'var(--bg-surface)' }}>
                       <td />
                       <td colSpan={6} style={{ padding: '8px 12px' }}>
@@ -220,20 +221,8 @@ export function AdminUpstreams() {
           onClose={() => setCreateOpen(false)}
           onCreated={(id) => {
             setCreateOpen(false)
-            reload()
-            setEditingId(id)
-          }}
-        />
-      )}
-
-      {editingId && (
-        <UpstreamDrawer
-          upstreamId={editingId}
-          onClose={() => setEditingId(null)}
-          onChanged={() => reload()}
-          onDeleted={() => {
-            setEditingId(null)
-            reload()
+            // Straight to Setup's neighbour: the page says what is left to do.
+            open(id)
           }}
         />
       )}

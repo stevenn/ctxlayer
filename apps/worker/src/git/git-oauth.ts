@@ -19,6 +19,7 @@
  * status + error code only).
  */
 
+import { GIT_OAUTH_CALLBACK_PATH } from '@ctxlayer/shared'
 import type { OAuthTokens } from '@modelcontextprotocol/sdk/shared/auth.js'
 import type { UpstreamAuthConfig } from '@ctxlayer/shared'
 import type { Env } from '../env'
@@ -31,7 +32,6 @@ import { staticOAuth, type StaticFlowProvider, type StaticOAuth } from '../upstr
 import { openStoredTokens, prepareStoredTokens } from '../upstream/oauth-tokens'
 
 const VERIFIER_TTL_SECONDS = 600
-const REDIRECT_PATH = '/api/git-sources/oauth/callback'
 
 /** Where to bounce the user after the callback completes (validated targets). */
 export interface GitOAuthReturn {
@@ -81,7 +81,7 @@ export class GitOAuthFlowProvider implements StaticFlowProvider {
   }
 
   get redirectUrl(): string {
-    return new URL(REDIRECT_PATH, this.env.PUBLIC_BASE_URL).toString()
+    return new URL(GIT_OAUTH_CALLBACK_PATH, this.env.PUBLIC_BASE_URL).toString()
   }
 
   state(): string {

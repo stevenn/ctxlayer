@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { badHeaderLines, extraHeadersToText, textToExtraHeaders } from './DetailsSection'
+import { badHeaderLines, extraHeadersToText, textToExtraHeaders } from './AdvancedForm'
 
 describe('extra header parsing', () => {
   it('round-trips a header map through the textarea format', () => {

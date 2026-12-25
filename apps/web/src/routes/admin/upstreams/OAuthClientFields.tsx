@@ -2,7 +2,7 @@ import { PasswordInput, Stack, Text, Textarea, TextInput } from '@mantine/core'
 import type { UpstreamAuthConfig } from '@ctxlayer/shared'
 
 // Static (pre-registered) OAuth client editor, shared by the create modal and
-// the details drawer. For IdPs that don't support dynamic client registration
+// the Setup tab. For IdPs that don't support dynamic client registration
 // (RFC 7591): the operator registers one app in the IdP and supplies its client
 // id/secret + authorize/token endpoints + scopes here. Kept deliberately
 // provider-agnostic — provider-specific recipes (e.g. Azure DevOps via Entra,

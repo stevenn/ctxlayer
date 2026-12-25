@@ -30,7 +30,7 @@ export function CreateGitSourceModal({
   // The repo URL drives everything — provider, host, owner, repo, and
   // (for /tree/ links) branch + folder are derived from it. Only the
   // non-derivable bits stay as fields; strategies + cadence default and
-  // are editable in the drawer afterwards.
+  // are editable on the repo's page afterwards.
   const [url, setUrl] = useState('')
   const [parsed, setParsed] = useState<ParsedGitUrl | null>(null)
   // Blank = auto-detect the repo's default branch on first sync (don't assume
@@ -185,8 +185,8 @@ export function CreateGitSourceModal({
 
       <Text fz="xs" c="dimmed">
         {attachTo
-          ? 'Auth is inherited from the connection. Adjust cadence / folder / product in the drawer after creating.'
-          : 'After creating, set the read token + adjust credential strategy / cadence in the drawer.'}
+          ? 'Tokens and sign-in come from the connection. You land on the new repository’s page, where the rest can be adjusted.'
+          : 'After creating you land on the repository’s page, which says what is left to set up (usually the token).'}
       </Text>
     </FormModalShell>
   )

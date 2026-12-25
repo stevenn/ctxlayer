@@ -17,6 +17,8 @@
  * See db/queries/git-connections.ts for the same rule from the other side.
  */
 
+import { GIT_OAUTH_CALLBACK_PATH } from '@ctxlayer/shared'
+import { publicUrl } from '../../util/public-url'
 import type { Env } from '../../env'
 import type {
   AdminGitSourceRow,
@@ -797,6 +799,7 @@ export async function gitAdminRowFor(
     sharedCredentialConfigured: sharedConfigured,
     oauth: oauthPublic(authConfig),
     clientSecretConfigured: oauthSecretIsSet(authConfig),
+    oauthRedirectUri: publicUrl(env, GIT_OAUTH_CALLBACK_PATH),
     currentUserConnected: userConnected,
     createdAt: row.created_at,
     updatedAt: row.updated_at

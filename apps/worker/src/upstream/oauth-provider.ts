@@ -52,10 +52,9 @@ import {
   getUserCredential,
   upsertUserCredential
 } from '../db/queries/upstream-credentials'
-import type { UpstreamAuthConfig } from '@ctxlayer/shared'
+import { UPSTREAM_OAUTH_CALLBACK_PATH, type UpstreamAuthConfig } from '@ctxlayer/shared'
 
 const VERIFIER_TTL_SECONDS = 600
-const REDIRECT_PATH = '/api/upstreams/oauth/callback'
 
 /**
  * Where to bounce the user after the callback completes. Constrained
@@ -155,7 +154,7 @@ export class UpstreamOAuthProvider implements OAuthClientProvider {
     // Single callback for all upstreams. We look up the (user, upstream)
     // pair from the state token in KV. The redirect_uri sent to the
     // upstream must match this exactly during DCR.
-    return new URL(REDIRECT_PATH, this.env.PUBLIC_BASE_URL).toString()
+    return new URL(UPSTREAM_OAUTH_CALLBACK_PATH, this.env.PUBLIC_BASE_URL).toString()
   }
 
   get clientMetadata(): OAuthClientMetadata {

@@ -20,6 +20,9 @@ import { BUILTIN_TOOL_SLUGS } from './builtin-tools'
 
 // Remote HTTP transports are the only dialable kinds; admin POST/PATCH
 // validate against this set.
+/** Where an upstream's OAuth round-trip lands — what a hand-registered app must allow. */
+export const UPSTREAM_OAUTH_CALLBACK_PATH = '/api/upstreams/oauth/callback'
+
 export const SupportedTransport = z.enum(['streamable_http', 'sse'])
 export type SupportedTransport = z.infer<typeof SupportedTransport>
 
@@ -181,6 +184,9 @@ export const AdminUpstreamRow = z.object({
   // private upstream is never returned at all). Grants, tool-access rules and
   // skill/doc attachments are refused on it.
   private: z.boolean().default(false),
+  // The redirect URL to allow in an OAuth app registered by hand for this
+  // deployment. The server knows its own public address; the page may not.
+  oauthRedirectUri: z.string().default(''),
   createdAt: z.number().int(),
   updatedAt: z.number().int()
 })

@@ -11,13 +11,16 @@ import {
   TextInput
 } from '@mantine/core'
 import type { AdminGitSourceRow, GitOAuthConfigRequest, GitProvider } from '@ctxlayer/shared'
+import { CopyableValue } from '../../../components/copyable-value'
 import { Section } from './helpers'
 
 const OAUTH_HINTS: Record<GitProvider, string> = {
   github:
-    'GitHub: register an OAuth App / GitHub App (callback …/api/git-sources/oauth/callback) — URLs are standard, so just paste its client id + secret.',
-  gitlab: 'GitLab: register an Application (scope "api"); URLs are standard for the host.',
-  azure: 'Azure DevOps: a Microsoft Entra app; set its authorize/token URLs + scope 499b84ac-…/.default plus offline_access.'
+    'GitHub: register an OAuth App (or GitHub App). The addresses below are the standard ones, so only the client ID and secret are needed.',
+  gitlab:
+    'GitLab: register an Application with the "api" scope. The addresses below are the standard ones for the host.',
+  azure:
+    'Azure DevOps: register a Microsoft Entra app. Enter its authorize and token addresses, and the scopes 499b84ac-1321-427f-aa17-267ca6975798/.default and offline_access.'
 }
 
 /**
@@ -70,7 +73,7 @@ export function OAuthSection({
   // itself changes (own save / Clear OAuth round-trips — incl. clearing
   // the write-only secret field). Depending on `row` identity would wipe
   // in-progress edits whenever a SIBLING section saves, because the
-  // drawer's reload() produces a fresh row object every time.
+  // page's reload() produces a fresh row object every time.
   useEffect(() => {
     const d = defaultOAuthEndpoints(row.provider, row.baseUrl)
     setClientId(row.oauth?.clientId ?? '')
@@ -95,7 +98,7 @@ export function OAuthSection({
     /^https:\/\//.test(tokenUrl.trim())
 
   // Admin connects THEMSELVES via the static OAuth dance; return_to=admin
-  // bounces back to this drawer. Full-page nav — OAuth needs real browser
+  // comes back to this repo's page. Full-page nav — OAuth needs real browser
   // redirects, not fetch. Mirrors the upstreams ConnectionSection button.
   const startOauth = () => {
     window.location.assign(
@@ -104,7 +107,7 @@ export function OAuthSection({
   }
 
   return (
-    <Section title="OAuth (connect without a PAT)">
+    <Section title="Sign-in at the provider (instead of pasting a token)">
       <Stack gap="xs">
         {row.oauth && (
           <>
@@ -133,21 +136,25 @@ export function OAuthSection({
                   </Button>
                 )}
                 <Button size="xs" onClick={startOauth} disabled={busy}>
-                  {row.currentUserConnected ? 'Reconnect' : 'Connect with OAuth'}
+                  {row.currentUserConnected ? 'Reconnect' : 'Connect'}
                 </Button>
               </Group>
             </Group>
             <Text fz="xs" c="dimmed">
-              Reconnect refreshes the existing token (same scope/audience). To switch scopes — e.g.
-              fixing an Azure DevOps audience — Disconnect first, then Connect to re-authorize.
+              Reconnect renews your sign-in with the same permissions. To sign in with different
+              scopes, Disconnect first and then Connect.
             </Text>
             <Divider my={4} />
           </>
         )}
         <Text fz="xs" c="dimmed">
-          Pre-register an OAuth app at the provider and paste its details so users can connect via
-          OAuth instead of a PAT. The secret is sealed at rest. {OAUTH_HINTS[row.provider]}
+          Register an app at the provider and enter its details here; people can then connect by
+          signing in. The secret is stored encrypted. {OAUTH_HINTS[row.provider]}
         </Text>
+        <CopyableValue
+          label="Redirect URL — allow this one in the app you register"
+          value={row.oauthRedirectUri}
+        />
         <TextInput
           size="xs"
           label="Client ID"
@@ -165,14 +172,14 @@ export function OAuthSection({
         />
         <TextInput
           size="xs"
-          label="Authorize URL"
+          label="Authorize address"
           placeholder="https://…/oauth/authorize"
           value={authorizeUrl}
           onChange={(e) => setAuthorizeUrl(e.currentTarget.value)}
         />
         <TextInput
           size="xs"
-          label="Token URL"
+          label="Token address"
           placeholder="https://…/oauth/token"
           value={tokenUrl}
           onChange={(e) => setTokenUrl(e.currentTarget.value)}
@@ -191,7 +198,7 @@ export function OAuthSection({
         <Group justify="flex-end" gap="xs">
           {row.oauth && (
             <Button size="xs" variant="subtle" color="red" onClick={onClear} disabled={busy}>
-              Clear OAuth
+              Remove app
             </Button>
           )}
           <Button
@@ -208,7 +215,7 @@ export function OAuthSection({
             loading={busy}
             disabled={!canSave}
           >
-            {row.oauth ? 'Update OAuth' : 'Save OAuth'}
+            {row.oauth ? 'Update app' : 'Save app'}
           </Button>
         </Group>
       </Stack>
