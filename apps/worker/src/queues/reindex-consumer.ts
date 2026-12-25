@@ -2,6 +2,7 @@ import { z } from 'zod'
 import { splitFrontmatter } from '@ctxlayer/shared'
 import type { Env } from '../env'
 import { syncArtifactIndex } from '../artifacts/search-index'
+import { clearDeletedDocIndex } from '../docs/delete-doc'
 import { rebuildDocLinks } from '../docs/doc-links'
 import { getDocReindexState, setDocIndexedState } from '../db/queries/docs'
 import { listTagsForDoc } from '../db/queries/doc-tags'
@@ -26,8 +27,8 @@ const MAX_REINDEX_ATTEMPTS = 5
  * Failure model:
  *   - Malformed message body → ack + log. Replaying would loop the
  *     batch; G4 in PLAN.md tracks the DLQ work.
- *   - Doc/revision missing (e.g. deleted between produce and consume)
- *     → ack + log; nothing to reindex.
+ *   - Doc deleted → its vectors are removed; revision missing → ack + log,
+ *     nothing to reindex.
  *   - `PermanentError` (markdown render, schema) → ack + log. Retrying
  *     a permanent error would loop until the message ages out; ack so
  *     the queue drains and a human picks it up via the log.
@@ -237,7 +238,8 @@ async function handle(
   const { docId, revisionId } = msg
   const doc = await getDocReindexState(env, docId)
   if (!doc) {
-    console.log('reindex-consumer: doc gone; skipping', { docId, revisionId })
+    console.log('reindex-consumer: doc gone; clearing its vectors', { docId, revisionId })
+    await clearDeletedDocIndex(env, docId)
     return
   }
 
@@ -292,6 +294,8 @@ async function handle(
   // soft-skipped Vectorize binding throws before this line, so no hash
   // is recorded for an index that never received vectors.
   await setDocIndexedState(env, docId, chunks.length, contentHash)
+  // Deleted meanwhile: its cleanup may have run before these vectors landed.
+  await clearDeletedDocIndex(env, docId, chunks.length)
 }
 
 /**

@@ -23,8 +23,8 @@ function chunk(over: Partial<ChunkMetadata>): ChunkMetadata {
 
 // Stub Env: AI.run echoes one 768-d vector per input text; DOCS_INDEX
 // returns the supplied matches for every query (vector is ignored).
-// gitDocIdsAmong runs against DB; the stub returns no git docs so the
-// scope filter alone governs these cases.
+// liveDocsAmong runs against DB; the stub says every doc exists and none is
+// from git, so the scope filter alone governs these cases.
 function makeEnv(
   matches: Array<{ score: number; metadata: ChunkMetadata }>,
   lexMatches: Array<{ score: number; metadata: ChunkMetadata }> = []
@@ -43,7 +43,13 @@ function makeEnv(
       query: async () => ({ matches: lexMatches })
     },
     DB: {
-      prepare: () => ({ bind: () => ({ all: async () => ({ results: [] }) }) })
+      prepare: () => ({
+        bind: (ids: string) => ({
+          all: async () => ({
+            results: (JSON.parse(ids) as string[]).map((id) => ({ id, is_git: 0 }))
+          })
+        })
+      })
     }
   } as unknown as Env
 }
