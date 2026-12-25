@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { effectiveScope, retrieveCandidates } from './search'
+import { effectiveScope, retrieveCandidates, searchDocs } from './search'
 import type { ChunkMetadata } from './index'
 import type { Env } from '../env'
 
@@ -25,7 +25,10 @@ function chunk(over: Partial<ChunkMetadata>): ChunkMetadata {
 // returns the supplied matches for every query (vector is ignored).
 // gitDocIdsAmong runs against DB; the stub returns no git docs so the
 // scope filter alone governs these cases.
-function makeEnv(matches: Array<{ score: number; metadata: ChunkMetadata }>): Env {
+function makeEnv(
+  matches: Array<{ score: number; metadata: ChunkMetadata }>,
+  lexMatches: Array<{ score: number; metadata: ChunkMetadata }> = []
+): Env {
   return {
     AI: {
       run: async (_model: string, input: { text: string[] }) => ({
@@ -35,6 +38,9 @@ function makeEnv(matches: Array<{ score: number; metadata: ChunkMetadata }>): En
     },
     DOCS_INDEX: {
       query: async () => ({ matches })
+    },
+    DOCS_LEXICAL_INDEX: {
+      query: async () => ({ matches: lexMatches })
     },
     DB: {
       prepare: () => ({ bind: () => ({ all: async () => ({ results: [] }) }) })
@@ -125,5 +131,57 @@ describe('retrieveCandidates', () => {
       limit: 2
     })
     expect(candidates.map((c) => c.metadata.docId)).toEqual(['a', 'b'])
+  })
+
+  // Lexical cosines run far below dense ones, so a merge on raw score lets a
+  // full page of so-so dense matches push every keyword-only hit out before
+  // the reranker can see it.
+  const denseMatches = Array.from({ length: 40 }, (_, i) => ({
+    score: 0.7 - i * 0.005,
+    metadata: chunk({ docId: `dense${i}` })
+  }))
+  const all = { teams: [], products: [], includeGlobal: true, all: true }
+
+  it('keeps a keyword-only hit when dense matches alone fill the limit', async () => {
+    const env = makeEnv(denseMatches, [
+      { score: 0.15, metadata: chunk({ docId: 'keyword' }) },
+      { score: 0.05, metadata: chunk({ docId: 'noise' }) } // below LEXICAL_FLOOR (0.1)
+    ])
+    const candidates = await retrieveCandidates(env, ['q'], {
+      effective: all,
+      lexicalQuery: 'peppol'
+    })
+    const ids = candidates.map((c) => c.metadata.docId)
+    expect(ids).toHaveLength(40)
+    expect(ids).toContain('keyword')
+    expect(ids).toContain('dense0')
+    expect(ids).not.toContain('noise')
+  })
+
+  it('ranks a chunk found by both searches above one found by either', async () => {
+    const env = makeEnv(denseMatches, [
+      { score: 0.2, metadata: chunk({ docId: 'keyword' }) },
+      { score: 0.15, metadata: chunk({ docId: 'dense1' }) }
+    ])
+    const candidates = await retrieveCandidates(env, ['q'], {
+      effective: all,
+      lexicalQuery: 'peppol'
+    })
+    expect(candidates[0]?.metadata.docId).toBe('dense1')
+  })
+
+  it('returns plain dense order when the reranker is unavailable', async () => {
+    // The stub's AI.run has no reranker response shape → dense fallback.
+    const env = makeEnv(denseMatches, [
+      { score: 0.2, metadata: chunk({ docId: 'keyword' }) },
+      { score: 0.15, metadata: chunk({ docId: 'dense5' }) }
+    ])
+    const { hits } = await searchDocs(env, {
+      query: 'peppol',
+      k: 3,
+      effective: all,
+      available: { teams: [], products: [] }
+    })
+    expect(hits.map((h) => h.docId)).toEqual(['dense0', 'dense1', 'dense2'])
   })
 })

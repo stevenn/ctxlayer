@@ -5,11 +5,12 @@
  * Pipeline (both entry points):
  *   understandQuery (LLM, cached, best-effort)
  *     → multi-query dense recall (rewritten + expansions, bge query-instruction)
- *     → merge + scope-filter                          [retrieveCandidates]
+ *     ∪ lexical recall (hashing index, raw query)
+ *     → scope-filter + rank fusion                    [retrieveCandidates]
  *     → cross-encoder rerank (bge-reranker-base)       [rerankCandidates]
  *     → rerank-score floor + top-k + matched-span snippet
  *
- * `searchDocs` is the orchestrator; `retrieveCandidates` is the dense
+ * `searchDocs` is the orchestrator; `retrieveCandidates` is the hybrid
  * primitive (candidate generation only — no final slice/snippet, so the
  * reranker can slot in after it). The reranker is best-effort: on any
  * failure the result falls back to dense order, so search never errors on
@@ -60,6 +61,8 @@ const CANDIDATE_FLOOR = 0.3
 // Min lexical cosine for a hashing-index match to count as a keyword hit.
 // Low — lexical recall feeds the reranker, which does the real gating.
 const LEXICAL_FLOOR = 0.1
+// Reciprocal rank fusion constant; 60 is the customary value.
+const RRF_K = 60
 // Final gate on the reranker's sigmoid score. 0.5 is the neutral decision
 // boundary (logit ≥ 0 → "more relevant than not"). Tuned up from an initial
 // permissive 0.15 after observing live distributions: bge-reranker-base
@@ -163,6 +166,29 @@ function foldMatch(
 }
 
 /**
+ * Order the union by reciprocal rank fusion. The two cosines are not on a
+ * comparable scale (a one-word query scores ~0.1 against a chunk of 100
+ * distinct words, while mediocre dense matches sit near 0.5), so sorting on
+ * raw score lets dense matches fill the limit and cut every keyword-only hit
+ * before the reranker sees it. Rank weighs both searches equally. A candidate
+ * below a modality's floor gets no rank there; below both, it is dropped.
+ */
+function fuseByRank(candidates: MergedCandidate[]): MergedCandidate[] {
+  const fused = new Map<MergedCandidate, number>()
+  const addRanks = (modality: 'dense' | 'lex', floor: number) => {
+    candidates
+      .filter((c) => c[modality] >= floor)
+      .sort((a, b) => b[modality] - a[modality])
+      .forEach((c, i) => {
+        fused.set(c, (fused.get(c) ?? 0) + 1 / (RRF_K + i + 1))
+      })
+  }
+  addRanks('dense', CANDIDATE_FLOOR)
+  addRanks('lex', LEXICAL_FLOOR)
+  return [...fused].sort((a, b) => b[1] - a[1]).map(([c]) => c)
+}
+
+/**
  * Query the lexical hashing index for keyword recall. Best-effort: missing
  * binding, no lexical tokens, or a query error all yield []. The dense
  * stage is always present; this only ADDS candidates.
@@ -194,8 +220,8 @@ async function lexicalMatches(
  * query-instruction) and query the dense index per vector. Lexical: hash
  * `lexicalQuery` and query the lexical index (keyword recall). Union both
  * by chunk id, scope-filter (git docs bypass), keep anything that clears
- * EITHER modality's floor, and return up to `limit`. No final slice/snippet
- * here — the reranker re-scores from these.
+ * EITHER modality's floor, and return up to `limit` in fused-rank order. No
+ * final slice/snippet here — the reranker re-scores from these.
  */
 export async function retrieveCandidates(
   env: Env,
@@ -247,11 +273,11 @@ export async function retrieveCandidates(
     liveArtifactMatches(env, merged)
   ])
 
-  return merged
+  const allowed = merged
     .filter((c) => !isArtifact(c.metadata) || live.has(c))
     .filter((c) => gitDocIds.has(c.metadata.docId) || passesScope(c.metadata, opts.effective))
-    .filter((c) => c.dense >= CANDIDATE_FLOOR || c.lex >= LEXICAL_FLOOR)
-    .sort((a, b) => Math.max(b.dense, b.lex) - Math.max(a.dense, a.lex))
+
+  return fuseByRank(allowed)
     .slice(0, limit)
     .map((c) => ({ metadata: c.metadata, denseScore: c.dense }))
 }
@@ -329,6 +355,7 @@ export async function searchDocs(
     reranked === null
       ? candidates
           .filter((c) => c.denseScore >= DENSE_FALLBACK_FLOOR)
+          .sort((a, b) => b.denseScore - a.denseScore)
           .slice(0, input.k)
           .map((c) => toHit(c, undefined, terms))
       : reranked.map((r) => toHit(r.candidate, r.rerankScore, terms))
