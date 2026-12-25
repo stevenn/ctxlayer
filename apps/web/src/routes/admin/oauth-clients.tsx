@@ -120,11 +120,12 @@ export function AdminOAuthClients() {
 
   return (
     <>
-      <Group justify="space-between" align="center" mb="md" gap="md" wrap="nowrap">
+      {/* The toolbar drops under the title when both no longer fit on a row. */}
+      <Group justify="space-between" align="center" mb="md" gap="md">
         <Title order={2}>
           Admin · Connected AI clients
         </Title>
-        <Group gap="md" wrap="nowrap">
+        <Group gap="md">
           <Button
             size="xs"
             variant="default"
@@ -154,7 +155,7 @@ export function AdminOAuthClients() {
             placeholder="Filter by name, id, or redirect URI…"
             value={query}
             onChange={(e) => setQuery(e.currentTarget.value)}
-            w={300}
+            style={{ flex: '1 1 220px', maxWidth: 300 }}
             disabled={status.kind !== 'ready'}
           />
         </Group>
