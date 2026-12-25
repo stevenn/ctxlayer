@@ -25,6 +25,7 @@ import { DetailsSection } from './DetailsSection'
 import { SyncSection } from './SyncSection'
 import { OAuthSection } from './OAuthSection'
 import { VisibilitySection } from './VisibilitySection'
+import { useSyncWatch } from './use-sync-watch'
 
 export function GitSourceDrawer({
   sourceId,
@@ -58,6 +59,19 @@ export function GitSourceDrawer({
     },
     [sourceId]
   )
+
+  const { syncing, start: watchSync } = useSyncWatch({
+    load: (signal) => fetchAdminGitSource(sourceId, signal),
+    onFinished: (r) => {
+      setRow(r)
+      onChanged()
+    },
+    onGiveUp: () =>
+      setNotice('No result from the sync yet. Reopen this panel later to see how it ended.')
+  })
+  // Read just before a sync is queued: the row on screen may be older than the
+  // last sync, which would then pass for the new one.
+  const lastSyncedAt = async () => (await fetchAdminGitSource(sourceId)).lastSyncedAt
 
   useEffect(() => {
     const ctrl = new AbortController()
@@ -157,9 +171,13 @@ export function GitSourceDrawer({
         <SyncSection
           row={row}
           busy={busy}
+          syncing={syncing}
           onSetToken={(token) =>
             withBusy(async () => {
+              const before = await lastSyncedAt()
               await adminPutGitSharedCredential(sourceId, { token })
+              // The server starts a sync with the new token.
+              if (row.enabled && row.readStrategy === 'shared_bearer') watchSync(before)
               await reload()
               onChanged()
             }, 'Save token')
@@ -180,8 +198,10 @@ export function GitSourceDrawer({
           }
           onSyncNow={() =>
             withBusy(async () => {
+              const before = await lastSyncedAt()
               await adminSyncGitSource(sourceId)
-              setNotice('Sync queued — refresh in a moment to see updated counts.')
+              setNotice(null)
+              watchSync(before)
             }, 'Sync')
           }
           onUseMyIdentity={() =>
