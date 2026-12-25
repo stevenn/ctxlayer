@@ -110,8 +110,8 @@ export async function setDocProductTag(
  * tags. Used by OKF import (git sync + import modal): frontmatter `tags` map
  * to these VERBATIM (trim + collapse whitespace + length cap only — no
  * slugging, so `BigQuery Table` round-trips intact). Additive + idempotent
- * (ON CONFLICT DO NOTHING) — a re-sync never removes a tag, matching the
- * "tags organise, never gate" stance.
+ * (ON CONFLICT DO NOTHING); git sync drops a tag the repo file lost through
+ * `removeDocTags`.
  */
 export async function addDocTags(env: Env, docId: string, tags: string[]): Promise<void> {
   // Same clamp (per-tag length + count + dedup) as every other write path.
@@ -124,6 +124,18 @@ export async function addDocTags(env: Env, docId: string, tags: string[]): Promi
     ).bind(docId, tag)
   )
   await env.DB.batch(stmts)
+}
+
+/** Remove free-form tags from a doc; team/product and other tags stay. */
+export async function removeDocTags(env: Env, docId: string, tags: string[]): Promise<void> {
+  if (tags.length === 0) return
+  await env.DB.batch(
+    tags.map((tag) =>
+      env.DB.prepare(
+        `DELETE FROM doc_tags WHERE doc_id = ?1 AND tag_kind = 'tag' AND tag_value = ?2`
+      ).bind(docId, tag)
+    )
+  )
 }
 
 /**

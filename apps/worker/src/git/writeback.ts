@@ -17,11 +17,13 @@
 
 import type { Env } from '../env'
 import {
+  InvalidFrontmatterError,
+  fenceFrontmatter,
   frontmatterSemanticallyEqual,
   splitFrontmatter,
   type CreatePullRequestResult
 } from '@ctxlayer/shared'
-import { getDocById, getDocForOkfExport } from '../db/queries/docs'
+import { getDocById, getDocForOkfExport, patchDoc } from '../db/queries/docs'
 import {
   getDocGitOrigin,
   getGitSourceById,
@@ -34,6 +36,7 @@ import {
 } from '../db/queries/git-sources'
 import { readSourceMarkdown, writeSourceMarkdown } from '../storage/docs-r2'
 import { okfReattachForWriteBack } from '../docs/okf'
+import { importedTitle } from '../docs/okf-import'
 import { createGitProvider } from './provider'
 import type { GitProviderClient, GitRepoConfig } from './provider-types'
 import { resolveGitWriteToken } from './credentials'
@@ -61,6 +64,8 @@ type WriteBackSetup =
       openPr: GitPrRow | null
       base: string
       slug: string
+      /** Set when the doc's title comes from the file and this edit changes it. */
+      newTitle: string | null
     }
 
 /**
@@ -81,15 +86,24 @@ async function setupWriteBack(
   const source = await getGitSourceById(env, origin.git_source_id)
   if (!source) return { kind: 'error', status: 400, error: 'source_gone' }
 
-  // Re-attach OKF frontmatter (refreshed from the rail, unknown keys
-  // preserved) for docs imported WITH frontmatter, so the PR keeps the
+  // Re-attach OKF frontmatter (rail edits applied, everything else as it
+  // was) for docs imported WITH frontmatter, so the PR keeps the
   // block instead of stripping it. Plain docs pass through untouched. Both
   // sides of the diff then carry the same frontmatter shape, so a no-op
   // stays a no-op. The editor body never includes frontmatter.
-  const editedFull = await okfReattachForWriteBack(env, docId, input.markdown)
-  const normalized = normalizeMarkdown(editedFull)
   const baselineRaw = (await readSourceMarkdown(env, docId)) ?? ''
-  const baseline = normalizeMarkdown(baselineRaw)
+  let editedFull: string
+  try {
+    editedFull = await okfReattachForWriteBack(env, docId, input.markdown, {
+      text: baselineRaw,
+      path: origin.git_path
+    })
+  } catch (err) {
+    if (!(err instanceof InvalidFrontmatterError)) throw err
+    return { kind: 'error', status: 422, error: 'frontmatter_invalid' }
+  }
+  const normalized = normalizeFile(editedFull)
+  const baseline = normalizeFile(baselineRaw)
   const openPr = await getOpenPrForDoc(env, docId)
   if (normalized === baseline) return { kind: 'noop', openPr }
   // B4: `emitFrontmatter` re-emits managed keys via `doc.set`, which
@@ -133,6 +147,8 @@ async function setupWriteBack(
   // provider finds + updates the existing PR instead of opening a duplicate.
   const branchName = openPr?.branch_name ?? stableBranchName(doc.slug, docId)
   const base = env.PUBLIC_BASE_URL.replace(/\/+$/, '')
+  const title = importedTitle(normalized, origin.git_path)
+  const followsFile = doc.title === importedTitle(baselineRaw, origin.git_path)
   return {
     kind: 'ready',
     provider,
@@ -142,7 +158,8 @@ async function setupWriteBack(
     branchName,
     openPr,
     base,
-    slug: doc.slug
+    slug: doc.slug,
+    newTitle: followsFile && title !== doc.title ? title : null
   }
 }
 
@@ -199,6 +216,9 @@ export async function openWriteBackPr(
   // Reflect the proposed edit locally: source.md becomes the new diff baseline
   // (so re-saving identical content is a no-op) and RAG reindexes.
   await writeSourceMarkdown(env, docId, normalized)
+  // A title taken from the H1 moves with it; left behind, it would look like
+  // a rename and end up in the frontmatter of the next write-back.
+  if (s.newTitle) await patchDoc(env, docId, { title: s.newTitle })
   await setDocGitSyncState(env, docId, 'pr_open')
   await env.DOC_REINDEX_QUEUE.send({
     docId,
@@ -262,6 +282,13 @@ export async function prepareWriteBackRedirect(
     body
   })
   return { ok: true, result: { redirectUrl, branch: branchName } }
+}
+
+/** Normalise the body only: the markdown rules would damage YAML text. */
+function normalizeFile(text: string): string {
+  const { raw, body } = splitFrontmatter(text.replace(/\r\n?/g, '\n'))
+  if (raw === null) return normalizeMarkdown(text)
+  return `${(fenceFrontmatter(raw) + normalizeMarkdown(body)).trimEnd()}\n`
 }
 
 function repoConfig(s: GitSourceRow): GitRepoConfig {

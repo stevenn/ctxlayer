@@ -13,11 +13,17 @@ export function userColor(userId: string): string {
 export function explain(err: unknown): string {
   return explainBase(err, {
     403: 'You do not have permission for this action.',
-    // Write-back 422s: the HTML-round-trip guard, or the dropped-oversize-
-    // frontmatter guard — branch on the machine code.
-    422: (e: ApiError) =>
-      (e.body as { error?: string } | null)?.error === 'frontmatter_dropped'
-        ? 'This doc was imported with a frontmatter block too large to preserve, so write-back would strip it — edit it directly in git.'
-        : "This doc uses HTML the editor can't preserve, so write-back is disabled — edit it directly in git."
+    // Write-back 422s: the HTML round-trip guard or one of the frontmatter
+    // guards — branch on the machine code.
+    422: (e: ApiError) => {
+      const code = (e.body as { error?: string } | null)?.error
+      if (code === 'frontmatter_dropped') {
+        return 'This doc was imported with a frontmatter block too large to preserve, so write-back would strip it — edit it directly in git.'
+      }
+      if (code === 'frontmatter_invalid') {
+        return "The frontmatter in the git file isn't valid YAML, so your changes to the title, tags or other properties can't be added to it. Fix the frontmatter in git, sync, then try again."
+      }
+      return "This doc uses HTML the editor can't preserve, so write-back is disabled — edit it directly in git."
+    }
   })
 }

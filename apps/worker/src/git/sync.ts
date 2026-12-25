@@ -14,8 +14,8 @@
 
 import type { Env } from '../env'
 import type { GitSyncInterval, GitSyncResult } from '@ctxlayer/shared'
-import { DOC_LIMITS, clampText, parseFrontmatter, slugifyHeading } from '@ctxlayer/shared'
-import { applyOkfMetadata } from '../docs/okf-import'
+import { parseFrontmatter, slugifyHeading } from '@ctxlayer/shared'
+import { applyOkfMetadata, importedTitle, projectOkfFields } from '../docs/okf-import'
 import {
   getGitSourceById,
   listEnabledGitSources,
@@ -27,9 +27,9 @@ import {
   type GitSourceRow
 } from '../db/queries/git-sources'
 import { findById as findUserById } from '../db/queries/users'
-import { createDoc, softDeleteDoc } from '../db/queries/docs'
-import { setDocProductTag } from '../db/queries/doc-tags'
-import { writeSourceMarkdown } from '../storage/docs-r2'
+import { createDoc, getDocById, patchDoc, softDeleteDoc } from '../db/queries/docs'
+import { removeDocTags, setDocProductTag } from '../db/queries/doc-tags'
+import { readSourceMarkdown, writeSourceMarkdown } from '../storage/docs-r2'
 import { createGitProvider } from './provider'
 import type { GitRepoConfig } from './provider-types'
 import { resolveGitReadToken } from './credentials'
@@ -262,11 +262,13 @@ export async function importGitFile(
   let docId = existingDocId
   if (!docId) {
     const created = await createDoc(env, {
-      title: clampText(fm.known.title?.trim() || deriveTitle(fm.body, file.path), DOC_LIMITS.title),
+      title: importedTitle(file.text, file.path),
       folder: repoPathToFolder(source.folder_root, file.path),
       createdBy: source.created_by
     })
     docId = created.id
+  } else {
+    await followRepoTitleAndTags(env, docId, file)
   }
   await writeSourceMarkdown(env, docId, file.text)
   await markDocGitOrigin(env, docId, {
@@ -281,6 +283,29 @@ export async function importGitFile(
   return docId
 }
 
+/**
+ * On a re-import, carry over what changed in the repo since the last one: a
+ * new title, unless the doc was renamed here, and tags the file no longer has.
+ * Tags added here stay. Without this the next write-back would put the old
+ * title and tags back. Must run before source.md is overwritten.
+ */
+async function followRepoTitleAndTags(
+  env: Env,
+  docId: string,
+  file: { path: string; text: string }
+): Promise<void> {
+  const before = await readSourceMarkdown(env, docId)
+  if (before === null) return
+  const doc = await getDocById(env, docId)
+  const title = importedTitle(file.text, file.path)
+  if (doc && doc.title !== title && doc.title === importedTitle(before, file.path)) {
+    await patchDoc(env, docId, { title })
+  }
+  const now = projectOkfFields(parseFrontmatter(file.text).known).tags
+  const gone = projectOkfFields(parseFrontmatter(before).known).tags.filter((t) => !now.includes(t))
+  await removeDocTags(env, docId, gone)
+}
+
 function repoConfig(s: GitSourceRow): GitRepoConfig {
   return {
     provider: s.provider,
@@ -289,14 +314,6 @@ function repoConfig(s: GitSourceRow): GitRepoConfig {
     project: s.project,
     repo: s.repo
   }
-}
-
-/** Title from the first H1, else the filename sans markdown extension. */
-function deriveTitle(markdown: string, path: string): string {
-  const h1 = markdown.match(/^#\s+(.+)$/m)?.[1]?.trim()
-  if (h1) return h1.slice(0, 200)
-  const base = path.split('/').pop() ?? path
-  return base.replace(/\.(md|mdown|markdown|mkd)$/i, '') || path
 }
 
 /**

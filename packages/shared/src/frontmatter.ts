@@ -156,35 +156,62 @@ function toStringList(v: unknown): string[] {
   return s ? [s] : []
 }
 
+/** The stored block is not a YAML mapping, so no field in it can be changed. */
+export class InvalidFrontmatterError extends Error {
+  constructor() {
+    super('frontmatter_invalid')
+  }
+}
+
+/** Wrap a raw YAML block in its `---` fences, untouched. */
+export function fenceFrontmatter(raw: string): string {
+  return `---\n${raw}\n---\n\n`
+}
+
 /**
  * Emit a `---`-fenced frontmatter block. Keys *present* in `fields` (even when
  * null) are "managed": set from the field value, or deleted when null/empty.
  * Keys absent from `fields` are left untouched in `rawPreserve` and carried
  * through verbatim, comments and ordering intact. Returns `''` when the
- * resulting mapping is empty.
+ * resulting mapping is empty. Throws `InvalidFrontmatterError` when a field
+ * must change in a block that is not a readable mapping.
  */
 export function emitFrontmatter(fields: OkfKnownFields, rawPreserve?: string | null): string {
-  const doc =
-    rawPreserve && rawPreserve.trim() !== '' ? parseDocument(rawPreserve) : new Document({})
+  const hasRaw = !!rawPreserve && rawPreserve.trim() !== ''
+  // Nothing to change: hand the block back byte for byte, not re-serialised.
+  if (hasRaw && !KNOWN_ORDER.some((key) => key in fields)) return fenceFrontmatter(rawPreserve)
+  const doc = hasRaw ? parseDocument(rawPreserve) : new Document({})
+  // Overlaying a block we can't read would throw it away.
+  if (doc.errors.length > 0 || (doc.contents !== null && !isMap(doc.contents))) {
+    throw new InvalidFrontmatterError()
+  }
   if (!isMap(doc.contents)) doc.contents = doc.createNode({})
+  const root = doc.contents
+  if (!isMap(root)) return ''
 
-  for (const key of KNOWN_ORDER) {
-    if (!(key in fields)) continue
-    if (key === 'tags') {
+  for (const field of KNOWN_ORDER) {
+    if (!(field in fields)) continue
+    // Keys are read case-insensitively, so write to the one that is there.
+    const key = root.has(field)
+      ? field
+      : (root.items
+          .map((item) => String(item.key))
+          .find((name) => name.toLowerCase() === field) ?? field)
+    if (field === 'tags') {
       const tags = (fields.tags ?? []).map((t) => t.trim()).filter(Boolean)
-      if (tags.length === 0) doc.delete('tags')
-      else doc.set('tags', tags)
+      if (tags.length === 0) doc.delete(key)
+      else doc.set(key, tags)
       continue
     }
-    const value = fields[key]
+    const value = fields[field]
     const s = value == null ? '' : String(value).replace(/[\r\n]+/g, ' ').trim()
     if (s === '') doc.delete(key)
     else doc.set(key, s)
   }
 
-  const root = doc.contents
-  if (!isMap(root) || root.items.length === 0) return ''
+  if (root.items.length === 0) return ''
   // lineWidth: 0 disables line-wrapping so URLs / long values aren't folded.
-  const yamlText = doc.toString({ lineWidth: 0 }).replace(/\n+$/, '')
-  return `---\n${yamlText}\n---\n\n`
+  return fenceFrontmatter(
+    doc.toString({ lineWidth: 0, flowCollectionPadding: false }).replace(/\n+$/, '')
+  )
 }
