@@ -7,9 +7,9 @@ import type { CSSProperties } from 'react'
  * as it is in the header and on sign-in — it turns up where the app
  * waits on someone or has nothing to show.
  *
- * Drawn on a 16×14 grid, one <rect> per run of pixels. Colours and the
+ * Drawn on a 16×16 grid, one <rect> per run of pixels. Colours and the
  * (stepped, slow) motion live in `index.css`; it is still under
- * prefers-reduced-motion. Pick a `size` that is a multiple of 14 so every
+ * prefers-reduced-motion. Pick a `size` that is a multiple of 16 so every
  * pixel lands on a whole number of screen pixels.
  *
  * Moods say what the page is doing, not how it feels:
@@ -17,13 +17,13 @@ import type { CSSProperties } from 'react'
  *   waiting — your move: kicks its legs and watches the field it sits on
  *   loading — looks from side to side while something is fetched
  *   empty   — eyes closed: nothing here (yet)
- *   error   — wide eyes, arms up, one shake: something failed
+ *   error   — big teary eyes, a pout, flapping arms: something failed
  *   happy   — smiling, waving: done / all caught up
  */
 export type MascotMood = 'idle' | 'waiting' | 'loading' | 'empty' | 'error' | 'happy'
 
 const W = 16
-const H = 14
+const H = 16
 
 /** [x, y, width, height] in grid pixels. */
 type Px = readonly [number, number, number, number]
@@ -33,38 +33,43 @@ const rects = (list: readonly Px[]) =>
 
 const BODY: Px[] = [
   [4, 1, 8, 1],
-  [3, 2, 10, 10]
+  [3, 2, 10, 12]
 ]
 /**
  * The two darker stripes that split the body into the logo's three
- * layers. Each is a V, like the logo's chevrons: high at the edges,
- * stepping down to the middle.
+ * layers. Each is the logo's chevron in pixels: it runs the full width
+ * and drops one pixel for every two it goes in, to a point in the middle.
+ * The second sits right under the first, two pixels of body between them.
  */
 const chevron = (y: number): Px[] => [
-  [3, y, 3, 1],
-  [10, y, 3, 1],
-  [6, y + 1, 4, 1]
+  [3, y, 2, 1],
+  [11, y, 2, 1],
+  [5, y + 1, 2, 1],
+  [9, y + 1, 2, 1],
+  [7, y + 2, 2, 1]
 ]
-const STRIPES: Px[] = [...chevron(6), ...chevron(9)]
+const STRIPES: Px[] = [...chevron(7), ...chevron(10)]
 
 const FACES: Record<MascotMood, readonly Px[]> = {
   idle: [[5, 3, 1, 2], [10, 3, 1, 2]],
   waiting: [[5, 3, 1, 2], [10, 3, 1, 2]],
   loading: [[5, 3, 1, 2], [10, 3, 1, 2]],
   empty: [[4, 4, 2, 1], [10, 4, 2, 1]],
-  error: [[4, 2, 2, 2], [10, 2, 2, 2]],
+  // Cute-sad: big round eyes (they get a shine and a tear, below).
+  error: [[4, 3, 2, 2], [10, 3, 2, 2]],
   happy: [[4, 4, 1, 1], [5, 3, 1, 1], [6, 4, 1, 1], [9, 4, 1, 1], [10, 3, 1, 1], [11, 4, 1, 1]]
 }
-const MOUTHS: Partial<Record<MascotMood, Px>> = {
-  error: [7, 4, 2, 1]
+const MOUTHS: Partial<Record<MascotMood, readonly Px[]>> = {
+  // A small pout: flat on top, corners turned down.
+  error: [[7, 5, 2, 1], [6, 6, 1, 1], [9, 6, 1, 1]]
 }
 
 export function Mascot({
-  size = 28,
+  size = 32,
   mood = 'idle',
   className
 }: {
-  /** Height in px (a multiple of 14 keeps the pixels crisp); the width follows. */
+  /** Height in px (a multiple of 16 keeps the pixels crisp); the width follows. */
   size?: number
   mood?: MascotMood
   className?: string
@@ -81,20 +86,27 @@ export function Mascot({
       aria-hidden="true"
     >
       {/* Legs first: the body covers the top of a leg that is pulled up. */}
-      <g className="mascot-leg mascot-leg-l">{rects([[5, 11, 1, 3], [4, 13, 1, 1]])}</g>
-      <g className="mascot-leg mascot-leg-r">{rects([[10, 11, 1, 3], [11, 13, 1, 1]])}</g>
+      <g className="mascot-leg mascot-leg-l">{rects([[5, 13, 1, 3], [4, 15, 1, 1]])}</g>
+      <g className="mascot-leg mascot-leg-r">{rects([[10, 13, 1, 3], [11, 15, 1, 1]])}</g>
       <g className="mascot-arm-down mascot-arm-l">{rects([[2, 8, 1, 1], [1, 9, 1, 1]])}</g>
       <g className="mascot-arm-down mascot-arm-r">{rects([[13, 8, 1, 1], [14, 9, 1, 1]])}</g>
-      <g className="mascot-arm-up mascot-arm-l">{rects([[2, 7, 1, 1], [1, 6, 1, 1]])}</g>
-      <g className="mascot-arm-up mascot-arm-r">{rects([[13, 7, 1, 1], [14, 6, 1, 1]])}</g>
+      <g className="mascot-arm-up mascot-arm-l">{rects([[2, 7, 1, 1], [1, 6, 1, 1], [0, 5, 1, 1]])}</g>
+      <g className="mascot-arm-up mascot-arm-r">{rects([[13, 7, 1, 1], [14, 6, 1, 1], [15, 5, 1, 1]])}</g>
       {rects(BODY)}
       <g className="mascot-gap">{rects(STRIPES)}</g>
       <g className="mascot-ink">
         <g className="mascot-gaze">
           <g className="mascot-eyes">{rects(FACES[mood])}</g>
         </g>
-        {mouth && rects([mouth])}
+        {mouth && rects(mouth)}
       </g>
+      {mood === 'error' && (
+        <>
+          {/* A highlight in each eye, and one tear that rolls down. */}
+          <g className="mascot-shine">{rects([[4, 3, 1, 1], [10, 3, 1, 1]])}</g>
+          <g className="mascot-tear">{rects([[11, 5, 1, 1]])}</g>
+        </>
+      )}
     </svg>
   )
 }

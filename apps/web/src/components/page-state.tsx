@@ -23,7 +23,7 @@ export function PageState({
       className={`page-state page-state--${mood}${compact ? ' page-state--compact' : ''}`}
       role={mood === 'loading' ? 'status' : undefined}
     >
-      <Mascot size={compact ? 42 : 56} mood={mood} />
+      <Mascot size={compact ? 48 : 64} mood={mood} />
       {title && <div className="page-state-title">{title}</div>}
       {children && <div className="page-state-body">{children}</div>}
     </div>

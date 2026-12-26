@@ -115,7 +115,7 @@ export function SignIn() {
   return (
     <div className="auth-shell">
       <div className="auth-card mascot-perch">
-        <Mascot size={42} mood="waiting" className="mascot-perched" />
+        <Mascot size={32} mood="waiting" className="mascot-perched" />
         <Stack gap="lg">
           <div>
             <Group gap={8} mb={4} align="center">
