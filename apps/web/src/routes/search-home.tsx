@@ -19,7 +19,7 @@ export function SearchHome() {
       </div>
       {/* The mascot sits on the search box: this page waits on a question. */}
       <div className="mascot-perch">
-        <Mascot size={32} mood="waiting" className="mascot-perched" />
+        <Mascot size={24} mood="waiting" className="mascot-perched" />
         <SearchPanel />
       </div>
     </Stack>
