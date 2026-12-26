@@ -3,7 +3,7 @@ import { useEffect, useState } from 'react'
 import { Button, Stack, Text, UnstyledButton } from '@mantine/core'
 import { ApiError, ApiSchemaError, fetchConfig, fetchMe, signOut } from '../lib/api'
 import type { MeResponse } from '@ctxlayer/shared'
-import { BrandMark } from './brand-mark'
+import { BrandMorph } from './brand-morph'
 import { StandInMascot } from './mascot'
 import { Loading, PageState } from './page-state'
 import { NotificationBell } from './notification-bell'
@@ -88,6 +88,7 @@ export function Shell() {
   const [status, setStatus] = useState<Status>({ kind: 'loading' })
   // Only for a narrow window, where the menu covers the page.
   const [menuOpen, setMenuOpen] = useState(false)
+  const [brandHover, setBrandHover] = useState(false)
   const inAdmin = location.pathname.startsWith(ADMIN_PREFIX)
   const [adminOpen, setAdminOpen] = useState(inAdmin)
   useEffect(() => {
@@ -167,8 +168,13 @@ export function Shell() {
     <div className="shell">
       <aside className={`sidebar${menuOpen ? ' is-open' : ''}`}>
         <div className="sidebar-head">
-          <Link to="/app/search" className="sidebar-brand">
-            <BrandMark size={20} />
+          <Link
+            to="/app/search"
+            className="sidebar-brand"
+            onPointerEnter={() => setBrandHover(true)}
+            onPointerLeave={() => setBrandHover(false)}
+          >
+            <BrandMorph size={20} active={brandHover} />
             <span>ctxlayer</span>
           </Link>
           <div style={{ display: 'flex' }}>

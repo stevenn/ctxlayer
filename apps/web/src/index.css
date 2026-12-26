@@ -245,6 +245,26 @@ button.user-chip {
   flex: none;
 }
 
+/* The logo that turns into the mascot while the brand link is hovered
+   (components/brand-morph.tsx). The sprite is bigger than the mark's box. */
+.brand-morph {
+  overflow: visible;
+}
+.brand-morph-stripe {
+  stroke: color-mix(in srgb, var(--brand) 62%, #000);
+}
+.mascot-pixels-body {
+  fill: var(--brand);
+}
+/* While it is out, every other mascot steps aside. `!important`: some
+   are held visible by a fade-in animation. */
+.mascot {
+  transition: opacity 0.25s ease;
+}
+.mascots-away .mascot {
+  opacity: 0 !important;
+}
+
 /* Build-provenance stamp in the menu of the user chip. */
 .app-version {
   padding: 6px 12px;
@@ -1411,6 +1431,8 @@ table:hover .bn-table-cell-handle {
    their own mascot does not flash it on the user chip. */
 .mascot-stand-in {
   right: 14px;
+  /* One sprite pixel lower than other perches: it sits into the chip. */
+  margin-bottom: calc(var(--mascot-px, 1.25px) * -4);
   animation: page-state-in 0.25s ease 0.4s both;
 }
 .mascot-perch:focus-within .mascot-gaze {

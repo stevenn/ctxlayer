@@ -35,7 +35,9 @@ type Px = readonly [number, number, number, number]
 const rects = (list: readonly Px[]) =>
   list.map(([x, y, w, h]) => <rect key={`${x}-${y}`} x={x} y={y} width={w} height={h} />)
 
+/** The head slopes like the top of the logo's diamond: two in for each row up. */
 const BODY: Px[] = [
+  [6, 0, 4, 1],
   [4, 1, 8, 1],
   [3, 2, 10, 12]
 ]
@@ -53,6 +55,11 @@ const chevron = (y: number): Px[] => [
   [7, y + 2, 2, 1]
 ]
 const STRIPES: Px[] = [...chevron(7), ...chevron(10)]
+
+const LEG_L: Px[] = [[5, 13, 1, 4], [4, 16, 1, 1]]
+const LEG_R: Px[] = [[10, 13, 1, 4], [11, 16, 1, 1]]
+const ARM_DOWN_L: Px[] = [[2, 8, 1, 1], [1, 9, 1, 1]]
+const ARM_DOWN_R: Px[] = [[13, 8, 1, 1], [14, 9, 1, 1]]
 
 const FACES: Record<MascotMood, readonly Px[]> = {
   idle: [[5, 3, 1, 2], [10, 3, 1, 2]],
@@ -98,10 +105,10 @@ export function Mascot({
       aria-hidden="true"
     >
       {/* Legs first: the body covers the top of a leg that is pulled up. */}
-      <g className="mascot-leg mascot-leg-l">{rects([[5, 13, 1, 4], [4, 16, 1, 1]])}</g>
-      <g className="mascot-leg mascot-leg-r">{rects([[10, 13, 1, 4], [11, 16, 1, 1]])}</g>
-      <g className="mascot-arm-down mascot-arm-l">{rects([[2, 8, 1, 1], [1, 9, 1, 1]])}</g>
-      <g className="mascot-arm-down mascot-arm-r">{rects([[13, 8, 1, 1], [14, 9, 1, 1]])}</g>
+      <g className="mascot-leg mascot-leg-l">{rects(LEG_L)}</g>
+      <g className="mascot-leg mascot-leg-r">{rects(LEG_R)}</g>
+      <g className="mascot-arm-down mascot-arm-l">{rects(ARM_DOWN_L)}</g>
+      <g className="mascot-arm-down mascot-arm-r">{rects(ARM_DOWN_R)}</g>
       <g className="mascot-arm-up mascot-arm-l">{rects([[2, 7, 1, 1], [1, 6, 1, 1], [0, 5, 1, 1]])}</g>
       <g className="mascot-arm-up mascot-arm-r">{rects([[13, 7, 1, 1], [14, 6, 1, 1], [15, 5, 1, 1]])}</g>
       {rects(BODY)}
@@ -152,4 +159,21 @@ export function StandInMascot({ size = 20 }: { size?: number }) {
   const alone = useNoMascotOnPage()
   if (!alone) return null
   return <Mascot size={size} standIn className="mascot-perched mascot-stand-in" />
+}
+
+/**
+ * The resting sprite as bare SVG groups in grid units, for an <svg> that
+ * draws the mascot inside a picture of its own (the logo morph). It is not
+ * a `.mascot`: it does not count as the page's mascot, and has no motion.
+ */
+export function MascotPixels() {
+  return (
+    <>
+      <g className="mascot-pixels-body">
+        {rects([...LEG_L, ...LEG_R, ...ARM_DOWN_L, ...ARM_DOWN_R, ...BODY])}
+      </g>
+      <g className="mascot-gap">{rects(STRIPES)}</g>
+      <g className="mascot-ink">{rects(FACES.idle)}</g>
+    </>
+  )
 }
