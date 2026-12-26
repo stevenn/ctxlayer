@@ -7,19 +7,30 @@
 ![MCP](https://img.shields.io/badge/MCP-Model_Context_Protocol-black)
 [![OKF](https://img.shields.io/badge/OKF-early_adopter-F38020)](https://github.com/GoogleCloudPlatform/knowledge-catalog/blob/main/okf/SPEC.md)
 
-Agent context layer — an MCP service on Cloudflare that:
+ctxlayer is an agent context layer: one MCP endpoint that gives every agent in
+an organization the same docs, playbooks and tools, with each person's own
+credentials. It runs as a single Cloudflare Worker, one install per org.
 
-- serves curated org docs (Markdown, with Vectorize-backed RAG search) as MCP
-  resources and a `search_docs` tool — and speaks the [Open Knowledge Format
+People connect their MCP client (Claude, Claude Code, any other) to `/mcp`
+once. Behind that endpoint ctxlayer:
+
+- **proxies other MCP servers** under namespaced tools, with per-user
+  credentials sealed at rest, and shows each person only the upstreams and
+  tools an admin granted to their team, product or role;
+- **serves org skills**: playbooks that tell an agent how the org uses those
+  tools, attached per upstream or per tool, written by anyone and published
+  to everyone;
+- **serves a doc library** with hybrid RAG search, a collaborative editor, git
+  sync, and [Open Knowledge Format
   (OKF)](https://github.com/GoogleCloudPlatform/knowledge-catalog/blob/main/okf/SPEC.md)
-  in and out, so an org's library round-trips with any OKF bundle;
-- proxies other MCP servers (HTTP/SSE natively; a stdio MCP server is
-  supported via bring-your-own-bridge — run your own stdio↔HTTP bridge and
-  register its URL as a `streamable_http` upstream), centralising per-user
-  credentials sealed at rest;
-- exposes a React + Vite SPA for self-onboarding, BlockNote + Yjs
-  collaborative markdown editing, admin upstream management, and usage
-  analytics.
+  import and export;
+- **hosts artifacts**: HTML pages that agents publish at a permanent address
+  inside the org, with sharing, comments and shared data;
+- **records usage**: calls, tokens and errors per user and upstream, plus an
+  admin audit log.
+
+A React SPA covers the rest: connecting upstreams, browsing tools and skills,
+editing docs, reading notifications, and the admin pages.
 
 **Contents** — [Screenshots](#screenshots) ·
 [What it does](#what-it-does) ·
@@ -58,33 +69,63 @@ architecture & data-model reference, **[`CLAUDE.md`](CLAUDE.md)** /
 
 ## What it does
 
-- **Sign-in & admission** — GitHub / Google OAuth with org/domain/user
-  allowlists, plus `request` (admin-approval queue) and `invite` / join-code
-  admission policies; per-request user lifecycle (suspend cuts live sessions).
-- **Doc library** — BlockNote editor with realtime Yjs collaboration
-  (`DocRoomDO`), revision history with autosave coalescing, folders, per-doc
-  locks, team/product/free-form tags; open-read org-wide.
-- **RAG search** — hybrid retrieval (dense + lexical over Vectorize, LLM query
-  rewrite, cross-encoder rerank) behind the `search_docs` tool and `/api/search`.
-- **MCP server** (`/mcp`, Streamable HTTP) — built-ins (`search_docs`, `get_doc`,
-  `list_upstreams`, `describe_upstream`, `list_skills` / `get_skill`,
-  `draft_skill`, `poll_task` / `list_tasks`, `reload_upstreams`, …), doc +
-  skill resources, and an OAuth provider for MCP clients.
-- **Upstream proxy** — aggregate other MCP servers (Streamable HTTP / SSE;
-  stdio via bring-your-own-bridge) under namespaced tools, with per-user or
-  shared credentials sealed AES-GCM at rest, static or DCR OAuth, per-team/
-  product/role visibility, per-tool ACLs, timeouts + response-size caps, an
-  async submit→poll path for slow tools, and a cached tool catalogue with a
-  degraded-response shrink guard.
-- **Skills** — curated procedural playbooks served over MCP, attachable per
-  upstream or per tool, authorable by any user (private drafts → org sharing),
-  in-app AI drafting, SKILL.md export.
-- **Git sync** — mirror Markdown from GitHub / GitLab / Azure DevOps repos
-  (PAT or OAuth) into the library on a cron, and propose edits back as PRs
-  (round-trip-safe normalisation, HTML + frontmatter guards).
-- **Usage & audit** — per-user/upstream call + token analytics with error
-  detail, and an admin audit log covering role, credential, visibility and
-  content mutations.
+### For agents
+
+- **MCP server** (`/mcp`, Streamable HTTP) with its own OAuth provider. One
+  endpoint serves two protocol eras: a stateless lane for revision 2026-07-28
+  and a session lane for 2025-era clients. Tools, prompts and resources behave
+  the same on both.
+- **Upstream proxy** — other MCP servers (Streamable HTTP / SSE; stdio via
+  bring-your-own-bridge) appear as `<upstream>__<tool>`. Credentials are
+  per-user or shared, sealed with AES-GCM; OAuth is static or DCR, and a
+  nightly job keeps refresh tokens alive. Each upstream has timeouts, a
+  response-size cap, an async submit→poll path for slow tools (`poll_task` /
+  `list_tasks`), and a cached tool catalogue that a degraded upstream cannot
+  shrink. Upstream text is sanitised before it reaches the model.
+- **Skills** — playbooks attached per upstream or per tool. `list_upstreams`
+  and `describe_upstream` name the ones that apply, and the first result from
+  an upstream points at them once. Hosts that implement the MCP Skills
+  extension (`skills/list` / `skills/get`) get them in their own skill list.
+  `draft_skill` / `save_draft_skill` let an agent capture a workflow as a
+  draft.
+- **Docs** — `search_docs` and `get_doc` over the library, plus doc resources.
+  Search is hybrid (dense + lexical over Vectorize, LLM query rewrite,
+  cross-encoder rerank) and also covers artifacts.
+- **Artifacts** — `publish_artifact`, `share_artifact`, `list_artifacts`,
+  `get_artifact`, comments (`list_artifact_comments`, `comment_on_artifact`)
+  and shared data (`read_artifact_data`, `write_artifact_data`).
+- **Identity** — `whoami`, `list_my_context` (the caller's teams and
+  products), `reload_upstreams`.
+
+### For people
+
+- **Sign-in & admission** — GitHub or Google OAuth, or the identity that
+  Cloudflare Access asserts. Org/domain/user allowlists, plus `request`
+  (admin approval) and `invite` / join-code policies. Suspending a user cuts
+  their live sessions and tokens.
+- **Connecting upstreams** — each person connects their own accounts by OAuth
+  or a personal token. A tools directory lists every tool, including the ones
+  they cannot use yet and what they would need.
+- **Doc library** — BlockNote editor with realtime Yjs collaboration, revision
+  history, folders, per-doc locks, and team / product / free-form tags. Docs
+  are readable by everyone signed in.
+- **Git sync** — mirror Markdown from GitHub, GitLab or Azure DevOps. One
+  connection (PAT or OAuth) serves many repos and discovers new ones. Sync
+  runs hourly; edits go back as pull requests; a doc can be reverted to its
+  git version.
+- **Skills** — anyone writes a skill as a private draft and publishes it to
+  the org, directly or through admin review. In-app AI drafting, SKILL.md
+  import and export.
+- **Artifacts** — single-file HTML pages at `/a/<id>`, private, shared with
+  named people or teams, or org-wide. Immutable versions with revert. Comment
+  threads, comments on a text passage, mentions, and data that a page reads
+  and writes for all its viewers.
+- **Notifications** — mentions, replies, comments and shares in one inbox;
+  what stays unread goes out by email.
+- **Admin** — users, teams, products and roles; upstream visibility and
+  per-tool ACLs; usage and error pages per user and upstream; scheduled-job
+  history; and an audit log of role, credential, visibility and content
+  changes.
 
 ## Open Knowledge Format (OKF) — early adopter
 
@@ -105,6 +146,10 @@ an OKF bundle — so an org's curated context is portable, not locked in.
   (rail fields + preserved unknown keys) followed by the body.
 - **Git write-back** — edits to a doc synced from an OKF repo propose a PR that
   keeps and refreshes the frontmatter block.
+- **Bundles** — export any folder as a `tar.gz` or `zip` bundle with generated
+  `index.md` / `log.md`, or import one under a folder of your choice. Links
+  between docs are OKF path links and stay correct when docs move. Details:
+  [`docs/plan/N-okf-bundles.md`](docs/plan/N-okf-bundles.md).
 
 OKF `tags` map to ctxlayer's free-form tags (not the team/product tags, which
 gate visibility). Full mapping, round-trip contract, and fidelity caveats:
@@ -160,8 +205,9 @@ it through `mcp-remote` with the mkcert CA
 (`"command": "npx", "args": ["-y", "mcp-remote", "https://localhost:8787/mcp"]`
 plus `NODE_EXTRA_CA_CERTS` pointing at `mkcert -CAROOT`/rootCA.pem in
 `claude_desktop_config.json`), and connect upstreams in the browser first at
-`https://localhost:5173/upstreams` — proxied tools register only for users
-with stored credentials at session init.
+`https://localhost:5173/app/upstreams`. A client that was already connected
+on the session lane picks up new credentials after `reload_upstreams` or a
+reconnect.
 
 ## Deploying ctxlayer to production
 
@@ -279,6 +325,16 @@ unset, and the allowlist is what decides who can sign in under the default
    A user passes when their `id_token.hd` matches `ALLOWED_GOOGLE_HD`
    **or** their email is in `ALLOWED_GOOGLE_EMAILS`. Both empty
    disables Google.
+
+#### Behind Cloudflare Access (`CF_ACCESS_TEAM_DOMAIN`, `CF_ACCESS_AUD`)
+
+Instead of, or next to, its own GitHub / Google sign-in, ctxlayer can trust
+the identity that Cloudflare Access asserts. Put the app hostname behind an
+Access application and set both values as `[vars]`: the team domain
+(`myteam.cloudflareaccess.com`) and the application's AUD tag. Neither is a
+secret. ctxlayer then verifies the `Cf-Access-Jwt-Assertion` header on every
+request. `OAUTH_CONSENT_SKIP_VIA_ACCESS=1` skips the approve/deny page when an
+MCP client authorizes.
 
 #### 2c. Allowlists live in `[vars]`; only `ADMIN_EMAILS` is a secret
 
@@ -499,7 +555,7 @@ After the first deploy on the real domain:
 - `wrangler tail` shows no `ENCRYPTION_KEY missing` or
   `SESSION_COOKIE_SECRET missing` errors on cold starts.
 - Connect at least one upstream via `/app/admin/upstreams` →
-  `/upstreams` (paste-bearer or OAuth) and call a proxied tool from
+  `/app/upstreams` (paste-bearer or OAuth) and call a proxied tool from
   Claude — confirms the AES-GCM cred path end-to-end.
 
 ### Operational notes
@@ -526,11 +582,12 @@ A few rules the worker enforces that are operator-visible:
   The Worker runtime additionally has `global_fetch_strictly_public`
   set in `wrangler.toml`, which blocks egress to RFC 1918 / link-local
   ranges at the fetch layer.
-- **Proxied tool failures show `upstream_error: …` to the agent.** The
-  real upstream error text is logged server-side only, since upstream
-  errors can carry API keys or internal hostnames. To see the real
-  message, `bun run logs` (or grep for `[upstream-proxy]` in
-  `bun run logs:all`).
+- **A proxied call that throws shows `upstream_error: …` to the agent.**
+  The real error text is logged server-side only, since it can carry API
+  keys or internal hostnames. To see it, `bun run logs` (or grep for
+  `[upstream-proxy]` in `bun run logs:all`). An upstream that reports
+  failure in its result (`isError: true`) is different: that text is
+  forwarded, with credential-shaped strings redacted.
 - **The reindex consumer acks "permanent" failures** (e.g. a broken
   BlockNote payload that fails markdown render) instead of looping
   retries forever. They show up in logs as `permanent failure;
@@ -575,10 +632,12 @@ A few rules the worker enforces that are operator-visible:
 ## Layout
 
 ```
-apps/worker/      Cloudflare Worker — Hono routes, MCP server, OAuth provider,
-                  DOs (McpSessionDO + DocRoomDO), upstream proxy, queue consumers
-apps/web/         React SPA — Vite, BlockNote editor, admin pages, /upstreams
+apps/worker/      Cloudflare Worker — Hono routes, MCP server (both lanes), OAuth
+                  provider, DOs (McpSessionDO + DocRoomDO), upstream proxy,
+                  artifacts, notifications, git sync, RAG, queue consumers
+apps/web/         React SPA — Vite, BlockNote editor, artifacts, skills, admin pages
 packages/shared/  Zod schemas + types shared between worker and SPA (the wire contract)
+skills/           Skills to import into an install (publish-artifact)
 docs/             PLAN.md + topic deep-dives under docs/plan/
 scripts/          Bootstrap, dev-TLS, smoke, seed, deploy
 ```
