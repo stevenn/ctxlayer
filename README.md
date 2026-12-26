@@ -34,6 +34,7 @@ editing docs, reading notifications, and the admin pages.
 
 **Contents** — [Screenshots](#screenshots) ·
 [What it does](#what-it-does) ·
+[Artifacts](#artifacts--pages-your-agents-publish) ·
 [OKF interop](#open-knowledge-format-okf--early-adopter) ·
 [Quickstart](#quickstart-contributors-hacking-on-ctxlayer) ·
 [Deploying to production](#deploying-ctxlayer-to-production) ·
@@ -45,14 +46,16 @@ editing docs, reading notifications, and the admin pages.
 |  |  |
 | --- | --- |
 | [![Admin · Upstreams](docs/screenshots/admin-upstreams.png)](docs/screenshots/admin-upstreams.png) | [![Usage dashboard](docs/screenshots/usage.png)](docs/screenshots/usage.png) |
-| **Curate & gate upstream MCP servers** — cache their tools, attach org playbooks + docs per tool | **Usage analytics** — calls, tokens, and top tools per user / upstream |
+| **Curate upstream MCP servers** — cache their tools, attach org skills + docs per tool | **Usage** — calls, tokens, errors and top tools per user / upstream |
 | [![Connect upstreams](docs/screenshots/connect-upstreams.png)](docs/screenshots/connect-upstreams.png) | [![Curated skills](docs/screenshots/skills.png)](docs/screenshots/skills.png) |
-| **Self-service onboarding** — connect upstreams via OAuth or a personal token, sealed at rest | **Curated skills** — procedural playbooks agents load on demand |
+| **My connections** — each person connects upstreams via OAuth or a personal token, sealed at rest | **Skills** — playbooks that agents load on demand, written in the app |
 
 <p align="center">
-  <img src="docs/screenshots/upstream-config.png" alt="Per-upstream configuration drawer" width="680"><br>
-  <em>Per-upstream config — transport, auth strategy, resilience caps, and team/product visibility</em>
+  <img src="docs/screenshots/upstream-config.png" alt="Access tab of an upstream" width="680"><br>
+  <em>Per-upstream access — who sees the upstream, and which tools are locked to a team, product or role</em>
 </p>
+
+The screenshots show a local install with fictional data.
 
 Pointers: **[`CONTRIBUTING.md`](CONTRIBUTING.md)** for the contributor on-ramp
 (the [Quickstart](#quickstart-contributors-hacking-on-ctxlayer) below is the
@@ -126,6 +129,45 @@ architecture & data-model reference, **[`CLAUDE.md`](CLAUDE.md)** /
   per-tool ACLs; usage and error pages per user and upstream; scheduled-job
   history; and an audit log of role, credential, visibility and content
   changes.
+
+## Artifacts — pages your agents publish
+
+An agent that builds a report, a dashboard or a prototype as an HTML page can
+publish it to ctxlayer. The page gets a permanent address (`/a/<id>`) that any
+colleague who is signed in can open, without a claude.ai account. It stays
+inside the org: there are no public links.
+
+<p align="center">
+  <img src="docs/screenshots/artifact.png" alt="A published artifact with its comments panel open" width="760"><br>
+  <em>A page an agent published, with comments and a checklist that every viewer shares</em>
+</p>
+
+- **Publish** — `publish_artifact` takes one self-contained HTML file, up to
+  10 MiB. An agent with a shell uploads the file with `curl`. Publishing again
+  adds a version; versions are immutable and any of them can be restored.
+- **Share** — a page is private until its owner shares it: with named people,
+  with teams, or with the whole org. Each grant has a level (`view`,
+  `comment`, `edit`), and ownership can be transferred. An agent never gets
+  more than its user's own level.
+- **Comment** — threads on the page, or attached to a passage of its text.
+  Mentioning a colleague tells them, in the app and by email. Agents read and
+  answer comments with `list_artifact_comments` and `comment_on_artifact`.
+- **Shared data** — a page can keep small entries that everyone who opens it
+  sees: ticks, votes, a sign-up list. The page uses `window.ctxlayer.data`;
+  agents use `read_artifact_data` and `write_artifact_data`. ctxlayer records
+  who saved each entry and whether an agent did it.
+- **Find** — artifacts are in `search_docs` results and in the app's search,
+  next to the docs.
+- **Isolation** — pages run their own JavaScript, so they are served from a
+  second hostname that has no API and no session, behind a signed URL that is
+  valid for 60 seconds.
+
+Setup is one hostname and one variable:
+[Artifact hosting](#2f-artifact-hosting-artifact_public_url). To teach agents
+when and how to publish, import
+[`skills/publish-artifact/SKILL.md`](skills/publish-artifact/SKILL.md) as an
+org skill. Design notes: [`docs/plan/P-artifacts.md`](docs/plan/P-artifacts.md)
+and [`docs/plan/Q-artifact-comments-and-data.md`](docs/plan/Q-artifact-comments-and-data.md).
 
 ## Open Knowledge Format (OKF) — early adopter
 
