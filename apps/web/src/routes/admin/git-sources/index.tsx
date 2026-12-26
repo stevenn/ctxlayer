@@ -4,8 +4,10 @@ import { Fragment } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import type { AdminGitSourceRow } from '@ctxlayer/shared'
 import { ListPageShell } from '../../../components/list-page-shell'
+import { ListSearch, ListToolbar, NoMatches } from '../../../components/list-toolbar'
 import { clickableRow } from '../../../lib/a11y'
 import { fetchAdminGitConnections, fetchAdminGitSources, fetchProducts } from '../../../lib/api'
+import { useListSearch } from '../../../lib/use-list-search'
 import { useLoad } from '../../../lib/use-load'
 import { PROVIDER_LABELS, explain, repoLabel, strategyLabel } from './helpers'
 import { CreateConnectionModal } from '../git-connections/CreateConnectionModal'
@@ -21,6 +23,17 @@ export function AdminGitSources() {
     connections?.find((c) => c.id === connectionId)?.discovery.newRepos.length ?? 0
   // Product names are cosmetic in the list — load failures are swallowed.
   const { data: products } = useLoad(fetchProducts, [], { onError: () => {} })
+  // No column sort here: the rows are grouped under their connection.
+  const search = useListSearch(items, (g) => [
+    g.displayName,
+    g.slug,
+    repoLabel(g),
+    g.branch,
+    g.connectionName,
+    PROVIDER_LABELS[g.provider]
+  ])
+  const rows = search.filtered
+  const searching = search.query.trim() !== ''
   const [createOpen, setCreateOpen] = useState(false)
   const [newConnectionOpen, setNewConnectionOpen] = useState(false)
   // Connections without a repository have no row of their own to hang under.
@@ -43,19 +56,34 @@ export function AdminGitSources() {
             <Button onClick={() => setCreateOpen(true)}>+ New git source</Button>
           </Group>
         }
+        toolbar={
+          items && items.length > 0 ? (
+            <ListToolbar shown={rows?.length} total={items.length} noun="repo">
+              <ListSearch
+                label="Search git repos"
+                placeholder="Search by name, repo, branch or connection…"
+                value={search.query}
+                onChange={search.setQuery}
+              />
+            </ListToolbar>
+          ) : null
+        }
         error={error}
         loading={!items && !error}
         empty={
           items && items.length === 0 && emptyConnections.length === 0 ? (
-            <Text c="dimmed">
+            <>
               No git sources yet. Click <strong>+ New git source</strong> to mirror a repo's
               markdown into the doc library, or <strong>+ New connection</strong> to set up the
               sign-in first and pick repositories from a list.
-            </Text>
+            </>
           ) : null
         }
       >
-        {items && (items.length > 0 || emptyConnections.length > 0) && (
+        {rows && searching && rows.length === 0 && (
+          <NoMatches onClear={() => search.setQuery('')} />
+        )}
+        {rows && (rows.length > 0 || (!searching && emptyConnections.length > 0)) && (
           <table className="data-table">
             <thead>
               <tr>
@@ -71,7 +99,7 @@ export function AdminGitSources() {
               </tr>
             </thead>
             <tbody>
-              {groupByConnection(items).map((group) => (
+              {groupByConnection(rows).map((group) => (
                 <Fragment key={group.connectionId}>
                   {/* The connection: how the repos under it sign in. */}
                   <tr style={{ background: 'var(--surface-2, transparent)' }}>
@@ -122,7 +150,7 @@ export function AdminGitSources() {
                   ))}
                 </Fragment>
               ))}
-              {emptyConnections.map((c) => (
+              {(searching ? [] : emptyConnections).map((c) => (
                 <tr key={c.id} style={{ background: 'var(--surface-2, transparent)' }}>
                   <td colSpan={9}>
                     <Text fz="xs" c="dimmed" span>

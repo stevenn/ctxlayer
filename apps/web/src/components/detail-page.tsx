@@ -1,6 +1,7 @@
 import type { ReactNode } from 'react'
 import { Alert, Button, Group, Stack, Tabs, Text, Title } from '@mantine/core'
 import { Link, useSearchParams } from 'react-router-dom'
+import { Loading, PageState } from './page-state'
 
 export interface DetailTab {
   value: string
@@ -26,10 +27,13 @@ export function useTabParam(tabs: readonly string[]): [string, (tab: string) => 
 }
 
 /**
- * One admin object on a page of its own: a way back, what it is, and its
- * tasks split over tabs. Replaces the slide-out drawer, which had no
- * address, lost edits when closed and put every task in one long scroll.
+ * One object on a page of its own: a way back, what it is, and its tasks
+ * split over tabs. This is how anything that can be EDITED opens — there
+ * are no slide-out drawers: a drawer has no address, loses edits when
+ * closed and puts every task in one long scroll. (Records that are only
+ * read open in place under their row: `components/expand-row.tsx`.)
  * Panels stay mounted, so an unsaved edit survives a look at another tab.
+ * An object with a single task passes one tab and gets no tab strip.
  */
 export function DetailPage({
   backTo,
@@ -37,6 +41,7 @@ export function DetailPage({
   title,
   badges,
   subtitle,
+  actions,
   alerts,
   tabs
 }: {
@@ -45,6 +50,8 @@ export function DetailPage({
   title: string
   badges?: ReactNode
   subtitle?: ReactNode
+  /** Buttons that leave the page or act on the whole object (Open editor, Download). */
+  actions?: ReactNode
   /** Banners above the tabs (errors, notices). */
   alerts?: ReactNode
   tabs: DetailTab[]
@@ -55,9 +62,12 @@ export function DetailPage({
       <Text fz="sm" mb={6}>
         <Link to={backTo}>← {backLabel}</Link>
       </Text>
-      <Group gap="sm" align="center" mb={subtitle ? 2 : 'md'}>
-        <Title order={2}>{title}</Title>
-        {badges}
+      <Group justify="space-between" align="center" gap="md" mb={subtitle ? 2 : 'md'}>
+        <Group gap="sm" align="center">
+          <Title order={2}>{title}</Title>
+          {badges}
+        </Group>
+        {actions && <Group gap="xs">{actions}</Group>}
       </Group>
       {subtitle && (
         <Text fz="sm" c="dimmed" mb="md" style={{ overflowWrap: 'anywhere' }}>
@@ -66,13 +76,15 @@ export function DetailPage({
       )}
       {alerts}
       <Tabs value={tab} onChange={(v) => v && setTab(v)}>
-        <Tabs.List mb="md">
-          {tabs.map((t) => (
-            <Tabs.Tab key={t.value} value={t.value}>
-              {t.label}
-            </Tabs.Tab>
-          ))}
-        </Tabs.List>
+        {tabs.length > 1 && (
+          <Tabs.List mb="md">
+            {tabs.map((t) => (
+              <Tabs.Tab key={t.value} value={t.value}>
+                {t.label}
+              </Tabs.Tab>
+            ))}
+          </Tabs.List>
+        )}
         {tabs.map((t) => (
           <Tabs.Panel key={t.value} value={t.value}>
             <Stack gap="lg" maw={760}>
@@ -101,11 +113,13 @@ export function DetailPageLoading({
         <Link to={backTo}>← {backLabel}</Link>
       </Text>
       {error ? (
-        <Alert color="red" variant="light" radius="sm">
-          {error}
-        </Alert>
+        <PageState mood="error">
+          <Alert color="red" variant="light" radius="sm">
+            {error}
+          </Alert>
+        </PageState>
       ) : (
-        <Text c="dimmed">Loading…</Text>
+        <Loading />
       )}
     </>
   )
@@ -139,7 +153,7 @@ export function SaveBar({
           </Button>
         </>
       )}
-      <Button onClick={onSave} loading={busy} disabled={!dirty || disabled}>
+      <Button onClick={onSave} loading={busy && dirty} disabled={!dirty || disabled || busy}>
         {label}
       </Button>
     </Group>

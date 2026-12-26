@@ -1,4 +1,5 @@
 import { Suspense, lazy, useEffect, useState, type ReactNode } from 'react'
+import { PageState } from '../../components/page-state'
 import { useNavigate } from 'react-router-dom'
 import { Alert, Badge, Button, Group, Loader, Stack, Text, Title, Tooltip } from '@mantine/core'
 import type { DocContent, DocDetail } from '@ctxlayer/shared'
@@ -74,7 +75,15 @@ export function DocPreview({ docId }: { docId: string | null }) {
     return () => ctrl.abort()
   }, [docId])
 
-  if (state.kind === 'idle') return <Placeholder>Select a document to preview.</Placeholder>
+  if (state.kind === 'idle') {
+    return (
+      <div style={{ display: 'grid', placeItems: 'center', height: '100%' }}>
+        <PageState mood="waiting" compact>
+          Select a document to preview.
+        </PageState>
+      </div>
+    )
+  }
   if (state.kind === 'loading') return <Placeholder>Loading…</Placeholder>
   if (state.kind === 'error') {
     return (

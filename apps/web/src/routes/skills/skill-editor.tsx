@@ -28,6 +28,7 @@ import { useDialogs } from '../../lib/dialogs'
 import { useLoad } from '../../lib/use-load'
 import { LifecycleBadge } from './badges'
 import { useLifecycleControl } from './LifecycleControl'
+import { Loading } from '../../components/page-state'
 
 // Hard ceiling on a single save request so a hung connection can't leave
 // the editor stuck "saving…" forever — the abort surfaces as an error.
@@ -40,7 +41,7 @@ const SAVE_TIMEOUT_MS = 15_000
  *   - owner-or-admin write (backend-authorized); no Yjs / WS collab, just a
  *     single-writer REST PUT on debounce
  *   - no folder / lock
- *   - metadata (title, description, attachments) lives in the SkillDrawer;
+ *   - metadata (title, description, attachments) lives on the skill's page (SkillPage);
  *     this page is body-focused
  *   - every save lands on the WORKING copy; the org only gets it once it is
  *     published (the header's publish control), so autosave is always safe
@@ -191,7 +192,7 @@ export function SkillEditor({
   }
 
   if (!detail || initialBlocks === null) {
-    return <Text c="dimmed">Loading…</Text>
+    return <Loading />
   }
 
   return (
@@ -249,8 +250,13 @@ export function SkillEditor({
           >
             Download
           </Button>
-          <Button size="xs" variant="default" component={Link} to={basePath}>
-            Back to list
+          <Button
+            size="xs"
+            variant="default"
+            component={Link}
+            to={`${basePath}/${encodeURIComponent(skillId)}`}
+          >
+            Details
           </Button>
         </Group>
       </Group>

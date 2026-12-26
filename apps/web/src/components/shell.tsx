@@ -4,6 +4,7 @@ import { Button, Stack, Text, UnstyledButton } from '@mantine/core'
 import { ApiError, ApiSchemaError, fetchConfig, fetchMe, signOut } from '../lib/api'
 import type { MeResponse } from '@ctxlayer/shared'
 import { BrandMark } from './brand-mark'
+import { Loading, PageState } from './page-state'
 import { NotificationBell } from './notification-bell'
 import { UserMenu } from './user-menu'
 import { resetInbox } from '../lib/inbox'
@@ -65,12 +66,12 @@ const ADMIN_NAV: NavSpec[] = [
   },
   { to: '/app/admin/skills', label: 'Skills', matches: (p) => p.startsWith('/app/admin/skills') },
   { to: ADMIN_ARTIFACTS_PATH, label: 'Artifacts' },
-  { to: '/app/admin/users', label: 'Users' },
+  { to: '/app/admin/users', label: 'Users', matches: (p) => p.startsWith('/app/admin/users') },
   { to: '/app/admin/invites', label: 'Invites' },
   { to: '/app/admin/join-codes', label: 'Join codes' },
-  { to: '/app/admin/teams', label: 'Teams' },
-  { to: '/app/admin/roles', label: 'Roles' },
-  { to: '/app/admin/products', label: 'Products' },
+  { to: '/app/admin/teams', label: 'Teams', matches: (p) => p.startsWith('/app/admin/teams') },
+  { to: '/app/admin/roles', label: 'Roles', matches: (p) => p.startsWith('/app/admin/roles') },
+  { to: '/app/admin/products', label: 'Products', matches: (p) => p.startsWith('/app/admin/products') },
   { to: '/app/admin/usage', label: 'Usage' },
   { to: '/app/admin/errors', label: 'Errors' },
   { to: '/app/admin/jobs', label: 'Jobs' },
@@ -122,20 +123,19 @@ export function Shell() {
   if (status.kind === 'loading') {
     return (
       <div className="auth-shell">
-        <Text c="dimmed">Loading…</Text>
+        <Loading />
       </div>
     )
   }
   if (status.kind === 'error') {
     return (
       <div className="auth-shell">
-        <Stack gap="md" maw={420}>
-          <Text fw={600} fz="lg">
-            Something went wrong
-          </Text>
-          <Text c="dimmed">{status.message}</Text>
-          <Button onClick={() => window.location.reload()}>Retry</Button>
-        </Stack>
+        <PageState mood="error" title="Something went wrong">
+          <Stack gap="md" align="center">
+            <Text c="dimmed">{status.message}</Text>
+            <Button onClick={() => window.location.reload()}>Retry</Button>
+          </Stack>
+        </PageState>
       </div>
     )
   }

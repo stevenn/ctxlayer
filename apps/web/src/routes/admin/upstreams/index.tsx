@@ -1,15 +1,18 @@
 import { Fragment, useCallback, useState } from 'react'
-import { Alert, Badge, Button, Group, Text, Title } from '@mantine/core'
+import { Alert, Badge, Button } from '@mantine/core'
 import { useNavigate } from 'react-router-dom'
 import { SortTh } from '../../../components/admin-bits'
+import { ListPageShell } from '../../../components/list-page-shell'
+import { ListSearch, ListToolbar, NoMatches } from '../../../components/list-toolbar'
 import { clickableRow } from '../../../lib/a11y'
 import { fetchAdminUpstreams, fetchAdminUpstreamTools } from '../../../lib/api'
+import { useListSearch } from '../../../lib/use-list-search'
 import { useLoad } from '../../../lib/use-load'
 import { useOAuthFlashBanner } from '../../../lib/use-oauth-banner'
 import { useTableSort } from '../../../lib/use-table-sort'
 import { explain, signInLabel, type ToolsState } from './helpers'
 import { CreateUpstreamModal } from './CreateUpstreamModal'
-import { ExpandChevron } from './ExpandChevron'
+import { ExpandChevron } from '../../../components/expand-row'
 import { ToolsExpansion } from './ToolsExpansion'
 
 export function AdminUpstreams() {
@@ -28,8 +31,9 @@ export function AdminUpstreams() {
   // Column sort. Defaults to display name ascending — the order the API
   // already returns, so the first paint is unchanged. Expanded rows are
   // tracked by id, so they follow their row through a re-sort.
+  const search = useListSearch(items, (u) => [u.displayName, u.slug, u.url])
   const sort = useTableSort(
-    items,
+    search.filtered,
     {
       displayName: (u) => u.displayName.toLowerCase(),
       slug: (u) => u.slug,
@@ -85,44 +89,52 @@ export function AdminUpstreams() {
 
   return (
     <>
-      <Group justify="space-between" align="center" mb="md">
-        <Title order={2}>
-          Admin · MCP servers
-        </Title>
-        <Button onClick={() => setCreateOpen(true)}>+ New upstream</Button>
-      </Group>
-
-      {oauthBanner && (
-        <Alert
-          color={oauthBanner.kind === 'ok' ? 'green' : 'red'}
-          variant="light"
-          radius="sm"
-          mb="md"
-          withCloseButton
-          onClose={clearOauthBanner}
-        >
-          {oauthBanner.message}
-        </Alert>
-      )}
-      {error && (
-        <Alert color="red" variant="light" radius="sm" mb="md">
-          {error}
-        </Alert>
-      )}
-      {!items && !error && <Text c="dimmed">Loading…</Text>}
-
-      {items && items.length === 0 && (
-        <Text c="dimmed">
-          No upstreams yet. Click <strong>+ New upstream</strong> to register the first one (e.g.
-          Notion HTTP MCP).
-        </Text>
-      )}
-
+      <ListPageShell
+        title="Admin · MCP servers"
+        action={<Button onClick={() => setCreateOpen(true)}>+ New upstream</Button>}
+        description={
+          oauthBanner && (
+            <Alert
+              color={oauthBanner.kind === 'ok' ? 'green' : 'red'}
+              variant="light"
+              radius="sm"
+              mb="md"
+              withCloseButton
+              onClose={clearOauthBanner}
+            >
+              {oauthBanner.message}
+            </Alert>
+          )
+        }
+        toolbar={
+          items && items.length > 0 ? (
+            <ListToolbar shown={rows?.length} total={items.length} noun="server">
+              <ListSearch
+                label="Search MCP servers"
+                placeholder="Search by name, slug or URL…"
+                value={search.query}
+                onChange={search.setQuery}
+              />
+            </ListToolbar>
+          ) : null
+        }
+        error={error}
+        loading={!items && !error}
+        empty={
+          items && items.length === 0 ? (
+            <>
+              No upstreams yet. Click <strong>+ New upstream</strong> to register the first one
+              (e.g. Notion HTTP MCP).
+            </>
+          ) : null
+        }
+      >
+      {rows && rows.length === 0 && <NoMatches onClear={() => search.setQuery('')} />}
       {rows && rows.length > 0 && (
         <table className="data-table">
           <thead>
             <tr>
-              <th style={{ width: 32 }} aria-label="Expand" />
+              <th className="cell-expand" aria-label="Details" />
               <SortTh sort={sort} column="displayName" label="Display name" />
               <SortTh sort={sort} column="slug" label="Slug" />
               <SortTh sort={sort} column="transport" label="Connection" />
@@ -138,7 +150,7 @@ export function AdminUpstreams() {
               return (
                 <Fragment key={u.id}>
                   <tr {...clickableRow(() => open(u.id))}>
-                    <td style={{ textAlign: 'center' }}>
+                    <td className="cell-expand">
                       <button
                         type="button"
                         onClick={(e) => {
@@ -215,6 +227,7 @@ export function AdminUpstreams() {
           </tbody>
         </table>
       )}
+      </ListPageShell>
 
       {createOpen && (
         <CreateUpstreamModal

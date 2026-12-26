@@ -1,15 +1,18 @@
 import { useMemo, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
-import { Badge, Button, Group, Select, Text, TextInput } from '@mantine/core'
+import { Badge, Button, Group, Select, Text } from '@mantine/core'
+import { SortTh } from '../../../components/admin-bits'
 import { ListPageShell } from '../../../components/list-page-shell'
+import { ListSearch, ListToolbar, NoMatches } from '../../../components/list-toolbar'
 import { clickableRow } from '../../../lib/a11y'
 import { fetchSkills } from '../../../lib/api'
 import { relativeTime } from '../../../lib/time'
+import { useListSearch } from '../../../lib/use-list-search'
 import { useLoad } from '../../../lib/use-load'
+import { useTableSort } from '../../../lib/use-table-sort'
 import { personLabel } from '../../../lib/person'
 import { explain } from '../../skills/helpers'
 import { CreateSkillModal } from '../../skills/CreateSkillModal'
-import { SkillDrawer } from '../../skills/SkillDrawer'
 import { LifecycleBadge } from '../../skills/badges'
 
 // 'review' is not a status: it narrows the active set to skills with a
@@ -17,17 +20,11 @@ import { LifecycleBadge } from '../../skills/badges'
 type StatusFilter = 'all' | 'draft' | 'published' | 'archived' | 'review'
 
 export function AdminSkills() {
-  const [editingId, setEditingId] = useState<string | null>(null)
   const [creating, setCreating] = useState(false)
   const [statusFilter, setStatusFilter] = useState<StatusFilter>('all')
-  const [query, setQuery] = useState('')
   const nav = useNavigate()
 
-  const {
-    data: items,
-    error,
-    reload
-  } = useLoad(
+  const { data: items, error } = useLoad(
     (signal) =>
       fetchSkills(
         { status: statusFilter === 'all' || statusFilter === 'review' ? undefined : statusFilter },
@@ -37,19 +34,30 @@ export function AdminSkills() {
     { explain }
   )
 
-  const filtered = useMemo(() => {
-    if (!items) return null
-    const scoped =
-      statusFilter === 'review' ? items.filter((s) => s.reviewState === 'pending') : items
-    const q = query.trim().toLowerCase()
-    if (!q) return scoped
-    return scoped.filter(
-      (s) =>
-        s.title.toLowerCase().includes(q) ||
-        s.slug.toLowerCase().includes(q) ||
-        s.description.toLowerCase().includes(q)
-    )
-  }, [items, query, statusFilter])
+  const scoped = useMemo(
+    () =>
+      statusFilter === 'review' ? (items?.filter((s) => s.reviewState === 'pending') ?? null) : items,
+    [items, statusFilter]
+  )
+  const search = useListSearch(scoped, (s) => [
+    s.title,
+    s.slug,
+    s.description,
+    personLabel(s.createdBy)
+  ])
+  const sort = useTableSort(
+    search.filtered,
+    {
+      title: (s) => s.title.toLowerCase(),
+      slug: (s) => s.slug,
+      state: (s) => s.status,
+      description: (s) => s.description.toLowerCase(),
+      author: (s) => personLabel(s.createdBy).toLowerCase(),
+      updatedAt: (s) => s.updatedAt
+    },
+    { key: 'updatedAt', descFirst: ['updatedAt'] }
+  )
+  const rows = sort.sorted
 
   const awaitingReview = items?.filter((s) => s.reviewState === 'pending').length ?? 0
 
@@ -57,70 +65,83 @@ export function AdminSkills() {
     <>
       <ListPageShell
         title="Admin · Skills"
-        action={
-          <Group gap="xs">
-            {awaitingReview > 0 && statusFilter !== 'review' && (
-              <Button size="xs" color="blue" variant="light" onClick={() => setStatusFilter('review')}>
-                {awaitingReview} awaiting review
-              </Button>
-            )}
+        titleExtra={
+          awaitingReview > 0 &&
+          statusFilter !== 'review' && (
+            <Button
+              size="compact-xs"
+              color="blue"
+              variant="light"
+              onClick={() => setStatusFilter('review')}
+            >
+              {awaitingReview} awaiting review
+            </Button>
+          )
+        }
+        action={<Button onClick={() => setCreating(true)}>+ New skill</Button>}
+        toolbar={
+          <ListToolbar shown={rows?.length} total={scoped?.length} noun="skill">
+            <ListSearch
+              label="Search skills"
+              placeholder="Search by title, slug or author…"
+              value={search.query}
+              onChange={search.setQuery}
+            />
             <Select
               size="xs"
+              aria-label="Filter by state"
               value={statusFilter}
               onChange={(v) => setStatusFilter((v as StatusFilter) ?? 'all')}
+              allowDeselect={false}
               data={[
-                { value: 'all', label: 'All' },
+                { value: 'all', label: 'All states' },
                 { value: 'draft', label: 'Draft' },
                 { value: 'published', label: 'Published' },
                 { value: 'archived', label: 'Archived' },
                 { value: 'review', label: 'Awaiting review' }
               ]}
-              w={140}
+              w={160}
             />
-            <TextInput
-              size="xs"
-              aria-label="Filter skills"
-              placeholder="Filter by title or slug…"
-              value={query}
-              onChange={(e) => setQuery(e.currentTarget.value)}
-              w={260}
-            />
-            <Button size="xs" onClick={() => setCreating(true)}>
-              New skill
-            </Button>
-          </Group>
+          </ListToolbar>
         }
         error={error}
         loading={!items && !error}
         empty={
-          items && items.length === 0 ? (
-            <Text c="dimmed">
-              No skills yet. Click <b>New skill</b> above to create the first one.
-            </Text>
+          items && items.length === 0 && statusFilter === 'all' ? (
+            <>
+              No skills yet. Click <b>+ New skill</b> to create the first one.
+            </>
           ) : null
         }
       >
-        {filtered && filtered.length === 0 && items && items.length > 0 && (
-          <Text c="dimmed">
-            {query.trim() ? `No skills match "${query}".` : 'No publish requests are waiting.'}
-          </Text>
+        {rows && rows.length === 0 && (
+          <NoMatches
+            onClear={() => {
+              search.setQuery('')
+              setStatusFilter('all')
+            }}
+          >
+            {statusFilter === 'review' && !search.query.trim()
+              ? 'No publish requests are waiting.'
+              : undefined}
+          </NoMatches>
         )}
 
-        {filtered && filtered.length > 0 && (
+        {rows && rows.length > 0 && (
           <table className="data-table">
             <thead>
               <tr>
-                <th>Title</th>
-                <th>Slug</th>
-                <th>State</th>
-                <th>Description</th>
-                <th>Author</th>
-                <th>Updated</th>
+                <SortTh sort={sort} column="title" label="Title" />
+                <SortTh sort={sort} column="slug" label="Slug" />
+                <SortTh sort={sort} column="state" label="State" />
+                <SortTh sort={sort} column="description" label="Description" />
+                <SortTh sort={sort} column="author" label="Author" />
+                <SortTh sort={sort} column="updatedAt" label="Updated" />
               </tr>
             </thead>
             <tbody>
-              {filtered.map((s) => (
-                <tr key={s.id} {...clickableRow(() => setEditingId(s.id))}>
+              {rows.map((s) => (
+                <tr key={s.id} {...clickableRow(() => nav(`/app/admin/skills/${s.id}`))}>
                   <td style={{ fontWeight: 500 }}>
                     <Group gap="xs" wrap="nowrap">
                       <span>{s.title}</span>
@@ -156,19 +177,6 @@ export function AdminSkills() {
           </table>
         )}
       </ListPageShell>
-
-      {editingId && (
-        <SkillDrawer
-          skillId={editingId}
-          isAdmin
-          onClose={() => setEditingId(null)}
-          onChanged={() => reload()}
-          onOpenEditor={(id) => {
-            setEditingId(null)
-            nav(`/app/admin/skills/${id}/edit`)
-          }}
-        />
-      )}
 
       {creating && (
         <CreateSkillModal

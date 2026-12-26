@@ -6,6 +6,7 @@ import type { KnownIdp } from '@ctxlayer/shared'
 import { readReturnTo } from '../lib/return-to'
 import { useLoad } from '../lib/use-load'
 import { BrandMark } from '../components/brand-mark'
+import { Mascot } from '../components/mascot'
 
 const PROVIDER_LABEL: Record<KnownIdp, string> = {
   google: 'Sign in with Google',
@@ -113,7 +114,8 @@ export function SignIn() {
 
   return (
     <div className="auth-shell">
-      <div className="auth-card">
+      <div className="auth-card mascot-perch">
+        <Mascot size={42} mood="waiting" className="mascot-perched" />
         <Stack gap="lg">
           <div>
             <Group gap={8} mb={4} align="center">

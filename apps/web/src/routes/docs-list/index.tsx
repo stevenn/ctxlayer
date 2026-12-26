@@ -27,6 +27,7 @@ import { DocTree } from './DocTree'
 import { DocPreview } from './DocPreview'
 import { buildTree, EMPTY_DOCS, explain, filterDocs, groupCodeDocsByRepo, isGitDoc } from './helpers'
 import { useTreeExpansion } from './useTreeExpansion'
+import { Loading } from '../../components/page-state'
 
 // ImportDocModal instantiates a headless BlockNote editor just to parse
 // markdown → blocks, which would drag the whole editor stack into this
@@ -259,7 +260,7 @@ export function DocsWorkspace() {
         </Group>
       </Group>
 
-      {status.kind === 'loading' && <Text c="dimmed">Loading…</Text>}
+      {status.kind === 'loading' && <Loading />}
 
       {status.kind === 'error' && (
         <Stack gap="xs">

@@ -1,53 +1,50 @@
-import { useMemo, useState } from 'react'
+import { useState } from 'react'
 import { useNavigate } from 'react-router-dom'
-import { Button, Group, Text, TextInput } from '@mantine/core'
+import { Button, Group, Text } from '@mantine/core'
+import { SortTh } from '../../components/admin-bits'
 import { ListPageShell } from '../../components/list-page-shell'
+import { ListSearch, ListToolbar, NoMatches } from '../../components/list-toolbar'
 import { clickableRow } from '../../lib/a11y'
-import { fetchMe, fetchSkills, skillsBundleUrl } from '../../lib/api'
+import { fetchSkills, skillsBundleUrl } from '../../lib/api'
 import { relativeTime } from '../../lib/time'
+import { useListSearch } from '../../lib/use-list-search'
 import { useLoad } from '../../lib/use-load'
+import { useTableSort } from '../../lib/use-table-sort'
 import { explain } from './helpers'
 import { CreateSkillModal } from './CreateSkillModal'
-import { SkillDrawer } from './SkillDrawer'
 import { LifecycleBadge } from './badges'
 import { personLabel } from '../../lib/person'
 
 /**
  * User-facing skills area (/app/skills). Everyone — not just admins — can
  * author here: the list shows the caller's own skills (private drafts
- * included) plus the org's published library, and the drawer's Publishing
- * control takes an owner's skill live (or files it for review, when the org
- * requires that). Attaching a skill to an upstream stays admin-only (the
- * drawer hides it for non-admins).
+ * included) plus the org's published library. A skill opens on its own
+ * page (SkillPage), whose Publishing tab takes an owner's skill live (or
+ * files it for review, when the org requires that). Attaching a skill to an
+ * upstream stays admin-only (that tab is hidden for non-admins).
  */
 export function SkillsHome() {
-  const [editingId, setEditingId] = useState<string | null>(null)
   const [creating, setCreating] = useState(false)
-  const [query, setQuery] = useState('')
   const nav = useNavigate()
-
-  // Role gates only the admin-only Attachments section in the drawer; the
-  // list + authoring work for everyone.
-  const { data: me } = useLoad((signal) => fetchMe(signal), [], { explain })
-  const isAdmin = me?.role === 'admin'
-
-  const {
-    data: items,
-    error,
-    reload
-  } = useLoad((signal) => fetchSkills({}, signal), [], { explain })
-
-  const filtered = useMemo(() => {
-    if (!items) return null
-    const q = query.trim().toLowerCase()
-    if (!q) return items
-    return items.filter(
-      (s) =>
-        s.title.toLowerCase().includes(q) ||
-        s.slug.toLowerCase().includes(q) ||
-        s.description.toLowerCase().includes(q)
-    )
-  }, [items, query])
+  const { data: items, error } = useLoad((signal) => fetchSkills({}, signal), [], { explain })
+  const search = useListSearch(items, (s) => [
+    s.title,
+    s.slug,
+    s.description,
+    personLabel(s.createdBy)
+  ])
+  const sort = useTableSort(
+    search.filtered,
+    {
+      title: (s) => s.title.toLowerCase(),
+      slug: (s) => s.slug,
+      state: (s) => s.status,
+      author: (s) => personLabel(s.createdBy).toLowerCase(),
+      updatedAt: (s) => s.updatedAt
+    },
+    { key: 'updatedAt', descFirst: ['updatedAt'] }
+  )
+  const rows = sort.sorted
 
   return (
     <>
@@ -55,16 +52,7 @@ export function SkillsHome() {
         title="Skills"
         action={
           <Group gap="xs">
-            <TextInput
-              size="xs"
-              aria-label="Filter skills"
-              placeholder="Filter by title or slug…"
-              value={query}
-              onChange={(e) => setQuery(e.currentTarget.value)}
-              w={260}
-            />
             <Button
-              size="xs"
               variant="default"
               component="a"
               href={skillsBundleUrl()}
@@ -73,10 +61,20 @@ export function SkillsHome() {
             >
               Download library
             </Button>
-            <Button size="xs" onClick={() => setCreating(true)}>
-              New skill
-            </Button>
+            <Button onClick={() => setCreating(true)}>+ New skill</Button>
           </Group>
+        }
+        toolbar={
+          items && items.length > 0 ? (
+            <ListToolbar shown={rows?.length} total={items.length} noun="skill">
+              <ListSearch
+                label="Search skills"
+                placeholder="Search by title, slug or author…"
+                value={search.query}
+                onChange={search.setQuery}
+              />
+            </ListToolbar>
+          ) : null
         }
         description={
           <Text fz="sm" c="dimmed" mb="md">
@@ -88,30 +86,28 @@ export function SkillsHome() {
         loading={!items && !error}
         empty={
           items && items.length === 0 ? (
-            <Text c="dimmed">
-              No skills yet. Click <b>New skill</b> to create your first private draft.
-            </Text>
+            <>
+              No skills yet. Click <b>+ New skill</b> to create your first private draft.
+            </>
           ) : null
         }
       >
-        {filtered && filtered.length === 0 && items && items.length > 0 && (
-          <Text c="dimmed">No skills match "{query}".</Text>
-        )}
+        {rows && rows.length === 0 && <NoMatches onClear={() => search.setQuery('')} />}
 
-        {filtered && filtered.length > 0 && (
+        {rows && rows.length > 0 && (
           <table className="data-table">
             <thead>
               <tr>
-                <th>Title</th>
-                <th>Slug</th>
-                <th>State</th>
-                <th>Author</th>
-                <th>Updated</th>
+                <SortTh sort={sort} column="title" label="Title" />
+                <SortTh sort={sort} column="slug" label="Slug" />
+                <SortTh sort={sort} column="state" label="State" />
+                <SortTh sort={sort} column="author" label="Author" />
+                <SortTh sort={sort} column="updatedAt" label="Updated" />
               </tr>
             </thead>
             <tbody>
-              {filtered.map((s) => (
-                <tr key={s.id} {...clickableRow(() => setEditingId(s.id))}>
+              {rows.map((s) => (
+                <tr key={s.id} {...clickableRow(() => nav(`/app/skills/${s.id}`))}>
                   <td style={{ fontWeight: 500 }}>{s.title}</td>
                   <td className="text-muted">
                     <code style={{ fontSize: 11 }}>{s.slug}</code>
@@ -129,19 +125,6 @@ export function SkillsHome() {
           </table>
         )}
       </ListPageShell>
-
-      {editingId && (
-        <SkillDrawer
-          skillId={editingId}
-          isAdmin={!!isAdmin}
-          onClose={() => setEditingId(null)}
-          onChanged={() => reload()}
-          onOpenEditor={(id) => {
-            setEditingId(null)
-            nav(`/app/skills/${id}/edit`)
-          }}
-        />
-      )}
 
       {creating && (
         <CreateSkillModal

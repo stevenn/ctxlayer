@@ -21,7 +21,7 @@ import { useBusyAction } from '../../../lib/use-busy'
 import { useLoad } from '../../../lib/use-load'
 import { explain } from './helpers'
 import { Section, SubSection } from './helpers'
-import { ExpandChevron } from './ExpandChevron'
+import { ExpandChevron } from '../../../components/expand-row'
 
 type NameMaps = {
   roles: Map<string, string>

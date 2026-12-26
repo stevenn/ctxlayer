@@ -14,6 +14,7 @@ import {
 import { ToolTable, UpstreamTable } from '../components/usage/tables'
 import { AsyncJobsTable } from '../components/usage/async-jobs-table'
 import { useUsageRange } from '../lib/use-usage-range'
+import { Loading } from '../components/page-state'
 
 /**
  * Personal usage dashboard. Self-scoped — the backend never exposes
@@ -79,7 +80,7 @@ export function Usage() {
         </Alert>
       )}
 
-      {status.kind === 'loading' && <Text c="dimmed">Loading…</Text>}
+      {status.kind === 'loading' && <Loading />}
 
       {status.kind === 'ready' && <UsageBody data={status.data} range={range} />}
     </Stack>

@@ -11,7 +11,7 @@ interface BusyOptions {
   setError?: (msg: string | null) => void
   /** Runs at the start of every action, after the error reset (e.g. clear an info banner). */
   onStart?: () => void
-  /** Runs after a failure is surfaced (e.g. reveal a confirm-hidden drawer). */
+  /** Runs after a failure is surfaced (e.g. bounce an optimistic control back). */
   onError?: () => void
 }
 

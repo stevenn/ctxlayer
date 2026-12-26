@@ -1,14 +1,18 @@
 // Barrel for the admin route group. apps/web/src/app.tsx imports
 // these named exports — keep names stable when adding new pages.
 export { AdminTeams } from './teams'
+export { TeamPage } from './team-page'
 export { AdminRoles } from './roles'
+export { RolePage } from './role-page'
 export { AdminProducts } from './products'
+export { ProductPage } from './product-page'
 export { AdminUpstreams } from './upstreams'
 export { UpstreamPage } from './upstreams/UpstreamPage'
 export { AdminGitSources } from './git-sources'
 export { GitSourcePage } from './git-sources/GitSourcePage'
 export { ConnectionPage } from './git-connections/ConnectionPage'
 export { AdminUsers } from './users'
+export { UserPage } from './user-page'
 export { AdminInvites } from './invites'
 export { AdminJoinCodes } from './join-codes'
 export { AdminAudit } from './audit'

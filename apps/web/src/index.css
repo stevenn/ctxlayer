@@ -672,10 +672,6 @@ button.notification-bell {
   outline: 2px solid var(--accent);
   outline-offset: -2px;
 }
-.notifications-empty {
-  padding: 72px 16px;
-  text-align: center;
-}
 .artifact-saves {
   align-self: center;
   padding: 0 6px;
@@ -816,6 +812,11 @@ button.notification-bell {
   font-size: 13px;
   color: var(--text);
   vertical-align: top;
+}
+/* A badge in a cell keeps its whole label: cells size to their
+   narrowest content, and an ellipsised badge has almost none. */
+.data-table td .mantine-Badge-root {
+  min-width: max-content;
 }
 .data-table tbody tr:last-child td {
   border-bottom: none;
@@ -1199,19 +1200,194 @@ table:hover .bn-table-cell-handle {
   font-size: 0.857em;
 }
 
-/*
- * Slideout drawers: Mantine's size presets run too narrow for our
- * forms, so every named size is scaled by 1.15 (base values live in
- * @mantine/core/styles.css, imported before this file — equal
- * specificity, later in the cascade, so these win). Small screens are
- * still safe: the drawer content also carries max-width: 100%.
- */
-.mantine-Drawer-root {
-  --drawer-size-xs: calc(23rem * var(--mantine-scale));
-  --drawer-size-sm: calc(27.3125rem * var(--mantine-scale));
-  --drawer-size-md: calc(31.625rem * var(--mantine-scale));
-  --drawer-size-lg: calc(44.5625rem * var(--mantine-scale));
-  --drawer-size-xl: calc(56.0625rem * var(--mantine-scale));
+/* ── Mascot: Stack, a pixel sprite (components/mascot.tsx) ──── */
+.mascot {
+  fill: var(--brand);
+  flex: none;
+  overflow: visible;
+}
+.mascot-gap {
+  fill: color-mix(in srgb, var(--brand) 62%, #000);
+}
+/* Eyes are ink on the orange in both themes. */
+.mascot-ink {
+  fill: #2a2622;
+}
+.mascot-arm-up {
+  visibility: hidden;
+}
+.mascot-eyes {
+  transform-box: fill-box;
+  transform-origin: 50% 100%;
+}
+
+/* Lengths are grid pixels (the sprite is 16 across), and every animation
+   is stepped, so it moves a whole pixel at a time like a sprite should.
+   All of it is slow on purpose: it keeps you company, it does not ask to
+   be looked at. */
+@keyframes mascot-blink {
+  0%, 95%, 100% { transform: scaleY(1); }
+  96%, 99% { transform: scaleY(0.5); }
+}
+@keyframes mascot-glance {
+  0%, 60%, 100% { transform: translateX(0); }
+  62%, 74% { transform: translateX(-1px); }
+  80%, 92% { transform: translateX(1px); }
+}
+@keyframes mascot-look {
+  0%, 100% { transform: translateX(-1px); }
+  50% { transform: translateX(1px); }
+}
+@keyframes mascot-kick {
+  0%, 100% { transform: translateY(0); }
+  50% { transform: translateY(-1px); }
+}
+@keyframes mascot-wave {
+  0%, 100% { transform: translateY(0); }
+  50% { transform: translateY(1px); }
+}
+@keyframes mascot-shake {
+  0%, 100% { transform: translateX(0); }
+  25% { transform: translateX(-1px); }
+  75% { transform: translateX(1px); }
+}
+
+.mascot--idle .mascot-eyes,
+.mascot--waiting .mascot-eyes,
+.mascot--loading .mascot-eyes {
+  animation: mascot-blink 6s steps(1) infinite;
+}
+.mascot--idle .mascot-gaze {
+  animation: mascot-glance 11s steps(1) infinite;
+}
+/* Waiting: sits, kicks its legs in turn, glances about. */
+.mascot--waiting .mascot-gaze {
+  animation: mascot-glance 9s steps(1) infinite;
+}
+.mascot--waiting .mascot-leg-l {
+  animation: mascot-kick 1.8s steps(1) infinite;
+}
+.mascot--waiting .mascot-leg-r {
+  animation: mascot-kick 1.8s steps(1) -0.9s infinite;
+}
+/* Loading: only the eyes move, from side to side. */
+.mascot--loading .mascot-gaze {
+  animation: mascot-look 2.4s steps(1) infinite;
+}
+/* Happy: right arm up and waving. Error: both arms up, one shake. */
+.mascot--happy .mascot-arm-down.mascot-arm-r,
+.mascot--error .mascot-arm-down {
+  visibility: hidden;
+}
+.mascot--happy .mascot-arm-up.mascot-arm-r,
+.mascot--error .mascot-arm-up {
+  visibility: visible;
+}
+.mascot--happy .mascot-arm-up.mascot-arm-r {
+  animation: mascot-wave 0.9s steps(1) infinite;
+}
+.mascot--error {
+  animation: mascot-shake 0.3s steps(1) 2;
+}
+
+/* Perched: the mascot sits on the top edge of the field or card it is
+   waiting on (the parent is `.mascot-perch`), legs over the edge. When
+   the field has focus it looks down at what is being typed. */
+.mascot-perch {
+  position: relative;
+}
+.mascot-perched {
+  position: absolute;
+  right: 22px;
+  bottom: 100%;
+  /* Two sprite pixels: the legs hang over the edge at any size. */
+  margin-bottom: calc(var(--mascot-px, 3px) * -2);
+  pointer-events: none;
+  z-index: 1;
+}
+.mascot-perch:focus-within .mascot-gaze {
+  animation: none;
+  transform: translate(-1px, 1px);
+}
+@media (prefers-reduced-motion: reduce) {
+  .mascot,
+  .mascot * {
+    animation: none !important;
+  }
+}
+
+/* ── Page states: loading / empty / no match / failed ──────── */
+.page-state {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+  padding: 56px 16px;
+  text-align: center;
+  color: var(--text-dim);
+}
+/* Loading only shows up when the wait is long enough to notice: a
+   quick fetch paints nothing, so pages do not flash a mascot on every
+   click. The text is in the DOM from the start (role=status). */
+@keyframes page-state-in {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+.page-state--loading {
+  animation: page-state-in 0.25s ease 0.6s both;
+}
+.page-state--compact {
+  padding: 24px 16px;
+  gap: 6px;
+  font-size: 13px;
+}
+.page-state-title {
+  font-family: var(--font-heading);
+  font-size: 18px;
+  color: var(--text);
+}
+.page-state-body {
+  max-width: 460px;
+}
+
+/* ── List pages: the row of search + filters above a table ─── */
+.list-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 14px;
+}
+.list-toolbar-search {
+  flex: 0 1 auto;
+  min-width: 160px;
+}
+@media (max-width: 600px) {
+  /* On a phone the search takes the first row to itself. */
+  .list-toolbar-search {
+    flex: 1 0 100%;
+  }
+}
+.list-toolbar-count {
+  margin-left: auto;
+  font-size: 12px;
+  color: var(--text-dim);
+  white-space: nowrap;
+}
+
+/* ── A table row that opens in place (components/expand-row.tsx) ─ */
+.data-table tbody tr.row-detail,
+.data-table tbody tr.row-detail:hover {
+  background: var(--bg-elevated);
+}
+.data-table tbody tr.row-detail > td {
+  padding: 14px 18px 18px;
+}
+.data-table td.cell-expand,
+.data-table th.cell-expand {
+  width: 32px;
+  padding-right: 0;
+  text-align: center;
 }
 
 /*

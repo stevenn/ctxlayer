@@ -13,7 +13,7 @@ import { explain } from './helpers'
 import { ReviewModal } from './ReviewModal'
 
 /**
- * The single publish control for a skill, shared by the drawer and the
+ * The single publish control for a skill, shared by the skill's page and the
  * editor: which actions apply to its state, the confirmations, and what came
  * back (blocked checks, warnings, errors). Returns the buttons and the
  * notices separately so each host can lay them out — the editor puts buttons
