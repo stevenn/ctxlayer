@@ -218,6 +218,8 @@ button.user-chip {
   width: 100%;
   padding: 8px 10px;
   border-radius: var(--radius-sm);
+  /* A faint version of the hover tint, so the chip reads as a surface at rest. */
+  background: color-mix(in srgb, var(--text) 3%, transparent);
 }
 .user-chip:hover,
 .user-chip[aria-expanded="true"] {
@@ -347,6 +349,8 @@ button.user-chip {
 .artifact-actions {
   display: flex;
   flex: none;
+  align-items: center;
+  align-self: stretch;
   gap: 4px;
   margin-left: auto;
 }
@@ -694,7 +698,17 @@ button.notification-bell {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+/* The mascot sits on the bar's bottom border, feet dangling over the page
+   below: the bar stacks above the iframe so the legs are not cut off. */
+.artifact-bar {
+  position: relative;
+  z-index: 1;
+}
 .artifact-mascot {
+  --seat-drop: 1px;
+  align-self: flex-end;
+  /* Three grid pixels of leg hang below the seat, plus the border itself. */
+  margin-bottom: calc(var(--mascot-px, 2px) * -3 - var(--seat-drop));
   padding: 0 6px;
 }
 @media (max-width: 720px) {
@@ -705,6 +719,10 @@ button.notification-bell {
     flex-wrap: wrap;
     height: auto;
     padding: 5px 10px;
+  }
+  /* The bar's own bottom padding sits between the mascot and the border. */
+  .artifact-mascot {
+    --seat-drop: 6px;
   }
   .artifact-title {
     flex: 1 1 0;
@@ -1340,7 +1358,19 @@ table:hover .bn-table-cell-handle {
 .mascot-ticklish {
   display: inline-flex;
   flex: none;
-  align-self: center;
+}
+/* It swings its dangling legs at rest, and kicks fast when tickled. */
+.mascot-ticklish .mascot-leg-l {
+  animation: mascot-kick 1.8s steps(1) infinite;
+}
+.mascot-ticklish .mascot-leg-r {
+  animation: mascot-kick 1.8s steps(1) -0.9s infinite;
+}
+.mascot-ticklish .mascot--tickled .mascot-leg-l {
+  animation: mascot-kick 0.4s steps(1) infinite;
+}
+.mascot-ticklish .mascot--tickled .mascot-leg-r {
+  animation: mascot-kick 0.4s steps(1) -0.2s infinite;
 }
 .mascot--tickled {
   animation: mascot-shake 0.3s steps(1) infinite;
@@ -1370,10 +1400,16 @@ table:hover .bn-table-cell-handle {
   position: absolute;
   right: 22px;
   bottom: 100%;
-  /* Two sprite pixels: the legs hang over the edge at any size. */
-  margin-bottom: calc(var(--mascot-px, 3px) * -2);
+  /* Three sprite pixels: the legs hang over the edge at any size. */
+  margin-bottom: calc(var(--mascot-px, 3px) * -3);
   pointer-events: none;
   z-index: 1;
+}
+/* The stand-in fades in late, so moving between two pages that each have
+   their own mascot does not flash it on the user chip. */
+.mascot-stand-in {
+  right: 14px;
+  animation: page-state-in 0.25s ease 0.4s both;
 }
 .mascot-perch:focus-within .mascot-gaze {
   animation: none;

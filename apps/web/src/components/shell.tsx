@@ -4,6 +4,7 @@ import { Button, Stack, Text, UnstyledButton } from '@mantine/core'
 import { ApiError, ApiSchemaError, fetchConfig, fetchMe, signOut } from '../lib/api'
 import type { MeResponse } from '@ctxlayer/shared'
 import { BrandMark } from './brand-mark'
+import { StandInMascot } from './mascot'
 import { Loading, PageState } from './page-state'
 import { NotificationBell } from './notification-bell'
 import { UserMenu } from './user-menu'
@@ -206,7 +207,10 @@ export function Shell() {
             )}
           </nav>
           <div className="sidebar-footer">
-            <UserMenu me={me} onSignOut={onSignOut} />
+            <div className="mascot-perch">
+              <StandInMascot />
+              <UserMenu me={me} onSignOut={onSignOut} />
+            </div>
           </div>
         </div>
       </aside>

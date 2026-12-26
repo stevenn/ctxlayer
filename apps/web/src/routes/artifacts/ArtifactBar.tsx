@@ -116,7 +116,7 @@ export function ArtifactBar({
         </div>
       )}
       <div className="artifact-actions">
-        <TicklishMascot size={24} className="artifact-mascot" />
+        <TicklishMascot size={28} className="artifact-mascot" />
         {canComment && (
           <UnstyledButton
             className="artifact-button"
