@@ -2,6 +2,7 @@ import { Link } from 'react-router-dom'
 import { Menu, Text, UnstyledButton } from '@mantine/core'
 import type { ArtifactDetail } from '@ctxlayer/shared'
 import { BrandMark } from '../../components/brand-mark'
+import { TicklishMascot } from '../../components/mascot'
 import { NotificationBell } from '../../components/notification-bell'
 import { personLabel } from '../../lib/person'
 import { relativeTime } from '../../lib/time'
@@ -111,11 +112,7 @@ export function ArtifactBar({
         </div>
       )}
       <div className="artifact-actions">
-        {savesData && (
-          <span className="artifact-saves" title={SAVES_DATA}>
-            Saves with your name
-          </span>
-        )}
+        <TicklishMascot size={24} className="artifact-mascot" />
         {canComment && (
           <UnstyledButton
             className="artifact-button"

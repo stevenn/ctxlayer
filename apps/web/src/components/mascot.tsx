@@ -1,4 +1,4 @@
-import type { CSSProperties } from 'react'
+import { type CSSProperties, useState } from 'react'
 
 /**
  * Stack, the ctxlayer character, as a chunky pixel sprite: the logo's
@@ -19,8 +19,9 @@ import type { CSSProperties } from 'react'
  *   empty   — eyes closed: nothing here (yet)
  *   error   — big teary eyes, a pout, flapping arms: something failed
  *   happy   — smiling, waving: done / all caught up
+ *   tickled — wide eyes, a grin, wriggling: someone is hovering over it
  */
-export type MascotMood = 'idle' | 'waiting' | 'loading' | 'empty' | 'error' | 'happy'
+export type MascotMood = 'idle' | 'waiting' | 'loading' | 'empty' | 'error' | 'happy' | 'tickled'
 
 const W = 16
 const H = 16
@@ -57,11 +58,15 @@ const FACES: Record<MascotMood, readonly Px[]> = {
   empty: [[4, 4, 2, 1], [10, 4, 2, 1]],
   // Cute-sad: big round eyes (they get a shine and a tear, below).
   error: [[4, 3, 2, 2], [10, 3, 2, 2]],
+  // Surprised: eyes wide open and raised (they get a shine, below).
+  tickled: [[4, 2, 2, 2], [10, 2, 2, 2]],
   happy: [[4, 4, 1, 1], [5, 3, 1, 1], [6, 4, 1, 1], [9, 4, 1, 1], [10, 3, 1, 1], [11, 4, 1, 1]]
 }
 const MOUTHS: Partial<Record<MascotMood, readonly Px[]>> = {
   // A small pout: flat on top, corners turned down.
-  error: [[7, 5, 2, 1], [6, 6, 1, 1], [9, 6, 1, 1]]
+  error: [[7, 5, 2, 1], [6, 6, 1, 1], [9, 6, 1, 1]],
+  // A grin: corners up, flat underneath.
+  tickled: [[6, 5, 1, 1], [9, 5, 1, 1], [7, 6, 2, 1]]
 }
 
 export function Mascot({
@@ -100,13 +105,33 @@ export function Mascot({
         </g>
         {mouth && rects(mouth)}
       </g>
+      {/* A highlight in each big eye; on an error, one tear that rolls down. */}
       {mood === 'error' && (
         <>
-          {/* A highlight in each eye, and one tear that rolls down. */}
           <g className="mascot-shine">{rects([[4, 3, 1, 1], [10, 3, 1, 1]])}</g>
           <g className="mascot-tear">{rects([[11, 5, 1, 1]])}</g>
         </>
       )}
+      {mood === 'tickled' && (
+        <g className="mascot-shine">{rects([[4, 2, 1, 1], [10, 2, 1, 1]])}</g>
+      )}
     </svg>
+  )
+}
+
+/**
+ * A mascot that is ticklish: at rest until the pointer is over it, then
+ * wide-eyed, grinning and wriggling for as long as it stays there.
+ */
+export function TicklishMascot({ size, className }: { size?: number; className?: string }) {
+  const [tickled, setTickled] = useState(false)
+  return (
+    <span
+      className={`mascot-ticklish${className ? ` ${className}` : ''}`}
+      onPointerEnter={() => setTickled(true)}
+      onPointerLeave={() => setTickled(false)}
+    >
+      <Mascot size={size} mood={tickled ? 'tickled' : 'idle'} />
+    </span>
   )
 }

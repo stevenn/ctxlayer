@@ -83,7 +83,6 @@ it('lets the owner share, delete, and leave or restore an earlier version', asyn
 
 it('says that a page saves data, to those who may change it', async () => {
   show('comment', null, true)
-  screen.getByText('Saves with your name')
   fireEvent.click(screen.getByRole('button', { name: 'Page details and options' }))
   await screen.findByText(/What you change on this page is saved with your name/)
 })

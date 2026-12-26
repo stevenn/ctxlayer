@@ -672,15 +672,10 @@ button.notification-bell {
   outline: 2px solid var(--accent);
   outline-offset: -2px;
 }
-.artifact-saves {
-  align-self: center;
+.artifact-mascot {
   padding: 0 6px;
-  color: var(--text-muted);
-  font-size: 12px;
-  white-space: nowrap;
 }
 @media (max-width: 720px) {
-  .artifact-saves,
   .artifact-button-label {
     display: none;
   }
@@ -1318,6 +1313,29 @@ table:hover .bn-table-cell-handle {
 }
 .mascot--error {
   animation: mascot-shake 0.3s steps(1) 2;
+}
+/* Tickled: it wriggles and flaps for as long as the pointer is on it. */
+.mascot-ticklish {
+  display: inline-flex;
+  flex: none;
+  align-self: center;
+}
+.mascot--tickled {
+  animation: mascot-shake 0.3s steps(1) infinite;
+}
+.mascot--tickled .mascot-arm-up {
+  animation: mascot-tickle-up 0.4s steps(1) infinite;
+}
+.mascot--tickled .mascot-arm-down {
+  animation: mascot-tickle-down 0.4s steps(1) infinite;
+}
+@keyframes mascot-tickle-up {
+  0%, 100% { visibility: visible; }
+  50% { visibility: hidden; }
+}
+@keyframes mascot-tickle-down {
+  0%, 100% { visibility: hidden; }
+  50% { visibility: visible; }
 }
 
 /* Perched: the mascot sits on the top edge of the field or card it is
