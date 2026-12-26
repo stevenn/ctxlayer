@@ -1286,6 +1286,36 @@ table:hover .bn-table-cell-handle {
 .mascot--happy .mascot-arm-up.mascot-arm-r {
   animation: mascot-wave 0.9s steps(1) infinite;
 }
+.mascot-shine {
+  fill: #fff;
+}
+.mascot-tear {
+  fill: #7cc4ff;
+  animation: mascot-tear 2.4s steps(1) infinite;
+}
+/* The tear wells up under the eye, rolls down the cheek and is gone. */
+@keyframes mascot-tear {
+  0%, 30% { transform: translateY(0); opacity: 1; }
+  45% { transform: translateY(1px); opacity: 1; }
+  60% { transform: translateY(2px); opacity: 1; }
+  75%, 100% { transform: translateY(2px); opacity: 0; }
+}
+/* Error: it flaps both arms in a panic, four beats, catches its breath
+   with them in the air, and goes again. */
+@keyframes mascot-flap-up {
+  0%, 25%, 50%, 100% { visibility: visible; }
+  12.5%, 37.5% { visibility: hidden; }
+}
+@keyframes mascot-flap-down {
+  0%, 25%, 50%, 100% { visibility: hidden; }
+  12.5%, 37.5% { visibility: visible; }
+}
+.mascot--error .mascot-arm-up {
+  animation: mascot-flap-up 1.6s steps(1) infinite;
+}
+.mascot--error .mascot-arm-down {
+  animation: mascot-flap-down 1.6s steps(1) infinite;
+}
 .mascot--error {
   animation: mascot-shake 0.3s steps(1) 2;
 }
