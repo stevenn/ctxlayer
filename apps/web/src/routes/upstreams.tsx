@@ -8,6 +8,7 @@ import { useBusyAction } from '../lib/use-busy'
 import { useLoad } from '../lib/use-load'
 import { useOAuthFlashBanner } from '../lib/use-oauth-banner'
 import { useDialogs } from '../lib/dialogs'
+import { Loading } from '../components/page-state'
 
 export function Upstreams() {
   // One error channel shared by the list load and the per-card actions.
@@ -44,7 +45,7 @@ export function Upstreams() {
           {error}
         </Alert>
       )}
-      {!items && !error && <Text c="dimmed">Loading…</Text>}
+      {!items && !error && <Loading />}
       {items && items.length === 0 && (
         <Text c="dimmed">
           No upstreams are visible to you yet. Ask an admin to grant your team or product access on

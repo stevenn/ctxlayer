@@ -12,7 +12,7 @@ import { USAGE_RANGE_DAYS, type JobRunRow, type UsageRange } from '@ctxlayer/sha
  * color alone — validated palette green-9/yellow-6/red-8, protan ΔE 18.7):
  * ok = filled circle, partial = diamond, error = ×. Marks carry a 2px
  * surface ring so overlapping runs stay separable; hover = native SVG
- * <title> tooltip (the app idiom); click opens the run drawer.
+ * <title> tooltip (the app idiom); click opens the run in the table below.
  */
 
 const LANE_H = 30
@@ -194,7 +194,7 @@ function RunMark({
 
   return (
     // Pointer affordance only — the runs table below is the keyboard-
-    // accessible path to the same drawer (clickableRow).
+    // accessible path to the same detail (expandableRow).
     <g onClick={() => onSelect(run)} style={{ cursor: 'pointer' }}>
       <title>{tip}</title>
       {/* invisible hit target well above mark size */}

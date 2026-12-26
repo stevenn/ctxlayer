@@ -40,7 +40,7 @@ it('lists pages by title and owner, without a link to open them', async () => {
   await screen.findByText('Plans')
   screen.getByText('No owner')
   expect(screen.queryByRole('link')).toBeNull()
-  fireEvent.change(screen.getByLabelText('Filter artifacts'), { target: { value: 'ann' } })
+  fireEvent.change(screen.getByLabelText('Search artifacts'), { target: { value: 'ann' } })
   expect(screen.queryByText('Left behind')).toBeNull()
 })
 

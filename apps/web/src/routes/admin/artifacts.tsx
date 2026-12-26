@@ -1,14 +1,18 @@
 import { useState } from 'react'
-import { Alert, Button, Group, Modal, Stack, Text, TextInput } from '@mantine/core'
+import { Alert, Button, Group, Modal, Stack, Text } from '@mantine/core'
 import type { AdminArtifact } from '@ctxlayer/shared'
+import { SortTh } from '../../components/admin-bits'
 import { ListPageShell } from '../../components/list-page-shell'
+import { ListSearch, ListToolbar, NoMatches } from '../../components/list-toolbar'
 import { PersonSearch, type Person } from '../../components/person-search'
 import { adminDeleteArtifact, adminFetchArtifacts, adminTransferArtifact } from '../../lib/api'
 import { useDialogs } from '../../lib/dialogs'
 import { personLabel } from '../../lib/person'
 import { relativeTime } from '../../lib/time'
 import { useBusyAction } from '../../lib/use-busy'
+import { useListSearch } from '../../lib/use-list-search'
 import { useLoad } from '../../lib/use-load'
+import { useTableSort } from '../../lib/use-table-sort'
 import { explain } from '../artifacts/helpers'
 
 const ownerOf = (a: AdminArtifact) => (a.owner ? personLabel(a.owner) : 'No owner')
@@ -19,15 +23,21 @@ const ownerOf = (a: AdminArtifact) => (a.owner ? personLabel(a.owner) : 'No owne
  */
 export function AdminArtifacts() {
   const dialogs = useDialogs()
-  const [query, setQuery] = useState('')
   const [moving, setMoving] = useState<AdminArtifact | null>(null)
   const { data: items, error, reload } = useLoad(adminFetchArtifacts, [], { explain })
   const { busy, error: failed, run } = useBusyAction({ explain })
 
-  const q = query.trim().toLowerCase()
-  const shown = (items ?? []).filter((a) =>
-    [a.title, ownerOf(a), a.owner?.email ?? ''].some((text) => text.toLowerCase().includes(q))
+  const search = useListSearch(items, (a) => [a.title, ownerOf(a), a.owner?.email])
+  const sort = useTableSort(
+    search.filtered,
+    {
+      title: (a) => a.title.toLowerCase(),
+      owner: (a) => ownerOf(a).toLowerCase(),
+      updatedAt: (a) => a.updatedAt
+    },
+    { key: 'updatedAt', descFirst: ['updatedAt'] }
   )
+  const shown = sort.sorted ?? []
 
   async function remove(a: AdminArtifact) {
     const ok = await dialogs.confirm({
@@ -47,15 +57,17 @@ export function AdminArtifacts() {
     <>
       <ListPageShell
         title="Admin · Artifacts"
-        action={
-          <TextInput
-            size="xs"
-            aria-label="Filter artifacts"
-            placeholder="Filter by title or owner…"
-            value={query}
-            onChange={(e) => setQuery(e.currentTarget.value)}
-            w={240}
-          />
+        toolbar={
+          items && items.length > 0 ? (
+            <ListToolbar shown={shown.length} total={items.length} noun="artifact">
+              <ListSearch
+                label="Search artifacts"
+                placeholder="Search by title or owner…"
+                value={search.query}
+                onChange={search.setQuery}
+              />
+            </ListToolbar>
+          ) : null
         }
         description={
           <Text fz="sm" c="dimmed" mb="md">
@@ -65,18 +77,18 @@ export function AdminArtifacts() {
         }
         error={error ?? failed}
         loading={!items && !error}
-        empty={items?.length === 0 ? <Text c="dimmed">No artifacts yet.</Text> : null}
+        empty={items?.length === 0 ? 'No artifacts yet.' : null}
       >
         {items && items.length > 0 && shown.length === 0 && (
-          <Text c="dimmed">No artifacts match this filter.</Text>
+          <NoMatches onClear={() => search.setQuery('')} />
         )}
         {shown.length > 0 && (
           <table className="data-table">
             <thead>
               <tr>
-                <th>Title</th>
-                <th>Owner</th>
-                <th>Updated</th>
+                <SortTh sort={sort} column="title" label="Title" />
+                <SortTh sort={sort} column="owner" label="Owner" />
+                <SortTh sort={sort} column="updatedAt" label="Updated" />
                 <th aria-label="Actions" />
               </tr>
             </thead>

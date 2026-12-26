@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom'
-import { Alert, Button, Group, Stack, Text, TextInput, Title } from '@mantine/core'
+import { Alert, Button, Group, Stack, TextInput, Title } from '@mantine/core'
 import * as Y from 'yjs'
 import { useCreateBlockNote } from '@blocknote/react'
 import {
@@ -55,6 +55,7 @@ import { LockIndicator } from './LockIndicator'
 import { CollabBadge, MetaRow, Person } from './RailMeta'
 import { SignedOutNotice } from './SignedOutNotice'
 import { absDateTime } from '../../lib/time'
+import { Loading } from '../../components/page-state'
 
 type Loaded = { doc: DocDetail; content: DocContent; me: MeResponse }
 type LoadStatus =
@@ -591,7 +592,7 @@ export function DocsEditor() {
     }
   }, [fromDocId, id])
 
-  if (status.kind === 'loading') return <Text c="dimmed">Loading…</Text>
+  if (status.kind === 'loading') return <Loading />
   if (status.kind === 'error') {
     return (
       <Stack gap="md">

@@ -22,8 +22,6 @@ export function AttachManager({
   // approve loop without a separate request workflow.
   declaredUpstreams?: string[]
   onChanged: () => Promise<void>
-  // The parent SkillDrawer's hiding confirm — slides the drawer away while the
-  // detach dialog is up (a plain confirm here would be painted over by it).
   confirm: (opts: ConfirmOpts) => Promise<boolean>
 }) {
   const [selectedUpstreamId, setSelectedUpstreamId] = useState<string | null>(null)

@@ -9,7 +9,7 @@ type LifecycleFields = Pick<
 /**
  * The one lifecycle a person sees — Private draft / Published / Archived —
  * plus what is outstanding on it (a review request, unpublished edits).
- * Shared by the user list, the admin list, the drawer and the editor so the
+ * Shared by the user list, the admin list, the skill's page and the editor so the
  * wording and colours never drift.
  */
 export function LifecycleBadge({ skill }: { skill: LifecycleFields }) {

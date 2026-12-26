@@ -2,7 +2,7 @@ import { Group, Text } from '@mantine/core'
 import type { TableSort } from '../lib/use-table-sort'
 
 /**
- * Micro-components shared across the admin drawers/pages (and a few
+ * Micro-components shared across the admin pages (and a few
  * non-admin surfaces). One canonical copy — don't re-define these
  * privately in a route file.
  */

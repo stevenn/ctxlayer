@@ -12,6 +12,7 @@ import {
 } from '@mantine/core'
 import { fetchConfig } from '../lib/api'
 import { useLoad } from '../lib/use-load'
+import { Loading } from '../components/page-state'
 
 /**
  * "Connect your AI tool" page. Pulls the live `mcpBaseUrl` from
@@ -52,7 +53,7 @@ export function McpSetup() {
     )
   }
   if (!baseUrl) {
-    return <Text c="dimmed">Loading…</Text>
+    return <Loading />
   }
 
   const mcpUrl = `${baseUrl}/mcp`

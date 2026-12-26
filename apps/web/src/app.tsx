@@ -1,5 +1,4 @@
 import { Suspense, lazy, type ReactNode } from 'react'
-import { Loader } from '@mantine/core'
 import { Navigate, Route } from 'react-router-dom'
 import { NOTIFICATIONS_PATH, artifactPath } from '@ctxlayer/shared'
 import { SignIn } from './routes/sign-in'
@@ -9,6 +8,7 @@ import { DocsWorkspace } from './routes/docs-list'
 import { Upstreams } from './routes/upstreams'
 import { Tools } from './routes/tools'
 import { SkillsHome } from './routes/skills'
+import { SkillPage } from './routes/skills/SkillPage'
 import { ArtifactsHome } from './routes/artifacts'
 import { ArtifactViewer } from './routes/artifacts/viewer'
 import { NotificationsPage } from './routes/notifications'
@@ -22,11 +22,15 @@ import {
   GitSourcePage,
   ConnectionPage,
   AdminUsers,
+  UserPage,
   AdminInvites,
   AdminJoinCodes,
   AdminTeams,
+  TeamPage,
   AdminRoles,
+  RolePage,
   AdminProducts,
+  ProductPage,
   AdminUsage,
   AdminErrors,
   AdminJobs,
@@ -36,6 +40,7 @@ import {
   AdminSkills
 } from './routes/admin'
 import { Shell } from './components/shell'
+import { Loading } from './components/page-state'
 import { RouteError } from './components/route-error'
 
 // The editor stack (BlockNote + ProseMirror + Yjs) is by far the heaviest
@@ -50,16 +55,8 @@ const SkillEditor = lazy(() =>
   import('./routes/skills/skill-editor').then((m) => ({ default: m.SkillEditor }))
 )
 
-function RouteLoading() {
-  return (
-    <div style={{ display: 'flex', justifyContent: 'center', padding: '20vh 0' }}>
-      <Loader />
-    </div>
-  )
-}
-
 function Lazily({ children }: { children: ReactNode }) {
-  return <Suspense fallback={<RouteLoading />}>{children}</Suspense>
+  return <Suspense fallback={<Loading />}>{children}</Suspense>
 }
 
 /**
@@ -98,7 +95,10 @@ export function appRoutes() {
           />
           <Route path="upstreams" element={<Upstreams />} />
           <Route path="tools" element={<Tools />} />
+          {/* Lists open an object on a page of its own (`…/:id`); there are no
+              slide-out drawers. A skill's body is edited at `…/:id/edit`. */}
           <Route path="skills" element={<SkillsHome />} />
+          <Route path="skills/:id" element={<SkillPage />} />
           <Route
             path="skills/:id/edit"
             element={
@@ -120,11 +120,15 @@ export function appRoutes() {
           <Route path="admin/git-sources/:id" element={<GitSourcePage />} />
           <Route path="admin/git-connections/:id" element={<ConnectionPage />} />
           <Route path="admin/users" element={<AdminUsers />} />
+          <Route path="admin/users/:id" element={<UserPage />} />
           <Route path="admin/invites" element={<AdminInvites />} />
           <Route path="admin/join-codes" element={<AdminJoinCodes />} />
           <Route path="admin/teams" element={<AdminTeams />} />
+          <Route path="admin/teams/:id" element={<TeamPage />} />
           <Route path="admin/roles" element={<AdminRoles />} />
+          <Route path="admin/roles/:id" element={<RolePage />} />
           <Route path="admin/products" element={<AdminProducts />} />
+          <Route path="admin/products/:id" element={<ProductPage />} />
           <Route path="admin/usage" element={<AdminUsage />} />
           <Route path="admin/errors" element={<AdminErrors />} />
           <Route path="admin/jobs" element={<AdminJobs />} />
@@ -132,6 +136,10 @@ export function appRoutes() {
           <Route path="admin/audit" element={<AdminAudit />} />
           <Route path="admin/oauth-clients" element={<AdminOAuthClients />} />
           <Route path="admin/skills" element={<AdminSkills />} />
+          <Route
+            path="admin/skills/:id"
+            element={<SkillPage basePath="/app/admin/skills" homeLabel="Admin · Skills" admin />}
+          />
           <Route
             path="admin/skills/:id/edit"
             element={

@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useState } from 'react'
-import { Badge, Button, Drawer, Group, Loader, Stack, Text } from '@mantine/core'
+import { Badge, Button, Group, Modal, Stack, Text } from '@mantine/core'
 import type { DocContent } from '@ctxlayer/shared'
-import { useDialogs, useDrawerConfirm } from '../../lib/dialogs'
+import { useDialogs } from '../../lib/dialogs'
+import { Loading, PageState } from '../page-state'
 import { explain } from '../../lib/explain'
 
 /**
@@ -24,7 +25,7 @@ export interface RevisionSummaryLike {
 export interface RevisionHistoryProps {
   opened: boolean
   onClose: () => void
-  /** Doc/skill title — shown in the drawer header. */
+  /** Doc/skill title — shown in the dialog's header. */
   title: string
   /** List saved revisions (server returns newest-first; we re-sort defensively). */
   list: () => Promise<RevisionSummaryLike[]>
@@ -37,7 +38,7 @@ export interface RevisionHistoryProps {
    * editor uses this to push the content into its live document (for the
    * collab doc editor that means replaceBlocks → the Y.Doc, so peers + the
    * collab DO snapshot pick it up; a plain reload would NOT reseed a live
-   * Y.Doc). Awaited before the drawer closes.
+   * Y.Doc). Awaited before the dialog closes.
    */
   onRestored: (content: DocContent) => void | Promise<void>
 }
@@ -57,7 +58,8 @@ export function RevisionHistory({
   onRestored
 }: RevisionHistoryProps) {
   const { alert } = useDialogs()
-  const { hidden, confirm, reveal } = useDrawerConfirm()
+  // Restore asks in the row itself (two steps), so no dialog opens over this one.
+  const [askingId, setAskingId] = useState<string | null>(null)
   const [state, setState] = useState<LoadState>({ kind: 'loading' })
   const [restoringId, setRestoringId] = useState<string | null>(null)
 
@@ -84,20 +86,9 @@ export function RevisionHistory({
     return () => ctrl.abort()
   }, [opened, load])
 
-  const onRestoreClick = useCallback(
+  const onRestore = useCallback(
     async (rev: RevisionSummaryLike) => {
-      // The confirm slides this drawer out of the way (useDrawerConfirm) and
-      // back on cancel; keepHiddenOnConfirm holds it hidden through the restore,
-      // which closes the drawer on success.
-      const ok = await confirm(
-        {
-          title: 'Restore this version?',
-          message: `Restore "${title}" to the version from ${formatTimestamp(rev.createdAt)}? This saves it as a new revision — the current version stays in the history.`,
-          confirmLabel: 'Restore'
-        },
-        { keepHiddenOnConfirm: true }
-      )
-      if (!ok) return
+      setAskingId(null)
       setRestoringId(rev.id)
       try {
         await restore(rev.id)
@@ -108,28 +99,23 @@ export function RevisionHistory({
         await onRestored(content)
         onClose()
       } catch (err) {
-        reveal() // restore failed — bring the drawer back so the error shows
         await alert({ title: 'Restore failed', message: explain(err) })
       } finally {
         setRestoringId(null)
       }
     },
-    [confirm, reveal, alert, title, restore, fetchContent, onRestored, onClose]
+    [alert, restore, fetchContent, onRestored, onClose]
   )
 
   return (
-    <Drawer
-      opened={opened && !hidden}
+    <Modal
+      opened={opened}
       onClose={onClose}
-      position="right"
+      centered
       size="md"
-      title={<Text fw={600}>Revision history</Text>}
+      title={`Revision history · ${title}`}
     >
-      {state.kind === 'loading' && (
-        <Group justify="center" py="xl">
-          <Loader size="sm" />
-        </Group>
-      )}
+      {state.kind === 'loading' && <Loading compact />}
 
       {state.kind === 'error' && (
         <Stack gap="sm">
@@ -143,9 +129,9 @@ export function RevisionHistory({
       )}
 
       {state.kind === 'ready' && state.revisions.length === 0 && (
-        <Text c="dimmed" fz="sm">
+        <PageState mood="empty" compact>
           No saved revisions yet.
-        </Text>
+        </PageState>
       )}
 
       {state.kind === 'ready' && state.revisions.length > 0 && (
@@ -157,12 +143,14 @@ export function RevisionHistory({
               isCurrent={i === 0}
               restoring={restoringId === rev.id}
               disabled={restoringId !== null}
-              onRestore={() => void onRestoreClick(rev)}
+              asking={askingId === rev.id}
+              onAsk={(ask) => setAskingId(ask ? rev.id : null)}
+              onRestore={() => void onRestore(rev)}
             />
           ))}
         </Stack>
       )}
-    </Drawer>
+    </Modal>
   )
 }
 
@@ -171,12 +159,17 @@ function RevisionRow({
   isCurrent,
   restoring,
   disabled,
+  asking,
+  onAsk,
   onRestore
 }: {
   rev: RevisionSummaryLike
   isCurrent: boolean
   restoring: boolean
   disabled: boolean
+  /** The row is asking "restore this one?" */
+  asking: boolean
+  onAsk: (asking: boolean) => void
   onRestore: () => void
 }) {
   return (
@@ -206,20 +199,32 @@ function RevisionRow({
           )}
         </Group>
         <Text fz="xs" c="dimmed">
-          {authorLabel(rev.authorId)} · {formatBytes(rev.byteSize)}
+          {asking
+            ? 'Saves it as a new revision; the current version stays in the history.'
+            : `${authorLabel(rev.authorId)} · ${formatBytes(rev.byteSize)}`}
         </Text>
       </Stack>
-      {!isCurrent && (
-        <Button
-          size="xs"
-          variant="default"
-          loading={restoring}
-          disabled={disabled && !restoring}
-          onClick={onRestore}
-        >
-          Restore
-        </Button>
-      )}
+      {!isCurrent &&
+        (asking ? (
+          <Group gap={6} wrap="nowrap">
+            <Button size="xs" variant="subtle" onClick={() => onAsk(false)}>
+              Cancel
+            </Button>
+            <Button size="xs" onClick={onRestore}>
+              Restore this version
+            </Button>
+          </Group>
+        ) : (
+          <Button
+            size="xs"
+            variant="default"
+            loading={restoring}
+            disabled={disabled && !restoring}
+            onClick={() => onAsk(true)}
+          >
+            Restore
+          </Button>
+        ))}
     </Group>
   )
 }
@@ -227,7 +232,7 @@ function RevisionRow({
 /**
  * Standalone trigger so editors can drop a "History" button into their
  * header that matches the surrounding Mantine buttons. Owns the
- * open/close state + the drawer itself.
+ * open/close state + the dialog itself.
  */
 export function RevisionHistoryButton(props: Omit<RevisionHistoryProps, 'opened' | 'onClose'>) {
   const [open, setOpen] = useState(false)

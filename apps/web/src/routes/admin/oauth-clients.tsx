@@ -1,25 +1,21 @@
-import { useMemo, useState } from 'react'
-import {
-  Alert,
-  Badge,
-  Button,
-  Code,
-  Drawer,
-  Group,
-  Stack,
-  Switch,
-  Text,
-  TextInput,
-  Title,
-  Tooltip
-} from '@mantine/core'
+import { Fragment, useMemo, useState } from 'react'
+import { Badge, Button, Code, Group, SimpleGrid, Stack, Switch, Text, Tooltip } from '@mantine/core'
 import type { OAuthClientRow, OAuthClientUserRef } from '@ctxlayer/shared'
-import { KV as KVBase, Section } from '../../components/admin-bits'
-import { clickableRow } from '../../lib/a11y'
+import { KV as KVBase, Section, SortTh } from '../../components/admin-bits'
+import {
+  DetailRow,
+  ExpandCell,
+  expandableRow,
+  useExpandedRows
+} from '../../components/expand-row'
+import { ListPageShell } from '../../components/list-page-shell'
+import { ListSearch, ListToolbar, NoMatches } from '../../components/list-toolbar'
 import { fetchAdminOAuthClients, pruneAdminOAuthClients } from '../../lib/api'
 import { explain as explainBase } from '../../lib/explain'
 import { absDateTime, relativeTime } from '../../lib/time'
+import { useListSearch } from '../../lib/use-list-search'
 import { usePagedLoad } from '../../lib/use-paged-load'
+import { useTableSort } from '../../lib/use-table-sort'
 import { useDialogs } from '../../lib/dialogs'
 
 /**
@@ -29,9 +25,9 @@ import { useDialogs } from '../../lib/dialogs'
  * Clients land here automatically when an MCP host does Dynamic Client
  * Registration (Claude Web's Connectors, Cursor, etc.). The shape is
  * defined by RFC 7591; we render the human-meaningful fields and stash
- * the raw record in a drawer.
+ * the raw record in the row, which opens in place.
  *
- * Filter is client-side over the loaded set — the dataset is small
+ * Search and sort are client-side over the loaded set — the dataset is small
  * (one row per (host, install) pair) so we don't push it down to KV.
  *
  * "Orphans" are public clients with zero grants — abandoned loopback
@@ -46,10 +42,9 @@ import { useDialogs } from '../../lib/dialogs'
 const PAGE_SIZE = 100
 
 export function AdminOAuthClients() {
-  const [query, setQuery] = useState('')
   const [hideOrphans, setHideOrphans] = useState(true)
   const [pruning, setPruning] = useState(false)
-  const [selected, setSelected] = useState<OAuthClientRow | null>(null)
+  const expanded = useExpandedRows()
   const dialogs = useDialogs()
 
   const { status, loadMore, reload } = usePagedLoad<OAuthClientRow, string>(
@@ -105,128 +100,150 @@ export function AdminOAuthClients() {
     }
   }
 
-  const filtered = useMemo(() => {
-    if (status.kind !== 'ready') return null
-    const q = query.trim().toLowerCase()
-    return status.items.filter((c) => {
-      if (hideOrphans && isOrphanClient(c)) return false
-      if (!q) return true
-      if (c.clientId.toLowerCase().includes(q)) return true
-      if ((c.clientName ?? '').toLowerCase().includes(q)) return true
-      if (c.redirectUris.some((u) => u.toLowerCase().includes(q))) return true
-      return false
-    })
-  }, [status, query, hideOrphans])
+  const loaded = status.kind === 'ready' ? status.items : null
+  const visible = useMemo(
+    () => loaded?.filter((c) => !(hideOrphans && isOrphanClient(c))) ?? null,
+    [loaded, hideOrphans]
+  )
+  const search = useListSearch(visible, (c) => [
+    c.clientId,
+    c.clientName,
+    ...c.redirectUris,
+    ...c.users.flatMap((u) => [u.name, u.email])
+  ])
+  const sort = useTableSort(
+    search.filtered,
+    {
+      clientName: (c) => c.clientName?.toLowerCase(),
+      type: (c) => c.tokenEndpointAuthMethod === 'none',
+      clientId: (c) => c.clientId,
+      users: (c) => c.users.length,
+      registrationDate: (c) => c.registrationDate
+    },
+    { key: 'registrationDate', descFirst: ['registrationDate', 'users'] }
+  )
+  const rows = sort.sorted
 
   return (
-    <>
-      {/* The toolbar drops under the title when both no longer fit on a row. */}
-      <Group justify="space-between" align="center" mb="md" gap="md">
-        <Title order={2}>
-          Admin · Connected AI clients
-        </Title>
-        <Group gap="md">
-          <Button
-            size="xs"
-            variant="default"
-            onClick={runPrune}
-            loading={pruning}
-            disabled={status.kind !== 'ready' || orphanCount === 0}
-          >
-            Prune orphans
-          </Button>
-          <Tooltip
-            label="Public clients with no grants — abandoned loopback registrations. Auto-pruned once older than 1 day."
-            multiline
-            maw={260}
-            withArrow
-          >
-            <Switch
-              size="xs"
-              checked={hideOrphans}
-              onChange={(e) => setHideOrphans(e.currentTarget.checked)}
-              disabled={status.kind !== 'ready'}
-              label={`Hide orphans${orphanCount ? ` (${orphanCount})` : ''}`}
+    <ListPageShell
+      title="Admin · Connected AI clients"
+      action={
+        <Button
+          variant="default"
+          onClick={runPrune}
+          loading={pruning}
+          disabled={!loaded || orphanCount === 0}
+        >
+          Prune orphans
+        </Button>
+      }
+      description={
+        <Text c="dimmed" fz="sm" mb="md">
+          Clients registered against this MCP server (mostly via Dynamic Client Registration when a
+          host first connects). Read-only — registrations come in over <code>/oauth/register</code>.
+        </Text>
+      }
+      toolbar={
+        loaded && loaded.length > 0 ? (
+          <ListToolbar shown={rows?.length} total={loaded.length} noun="client">
+            <ListSearch
+              label="Search connected AI clients"
+              placeholder="Search by name, id, user or redirect URI…"
+              value={search.query}
+              onChange={search.setQuery}
             />
-          </Tooltip>
-          <TextInput
-            size="xs"
-            aria-label="Filter connected AI clients"
-            placeholder="Filter by name, id, or redirect URI…"
-            value={query}
-            onChange={(e) => setQuery(e.currentTarget.value)}
-            style={{ flex: '1 1 220px', maxWidth: 300 }}
-            disabled={status.kind !== 'ready'}
-          />
-        </Group>
-      </Group>
-
-      <Text c="dimmed" fz="sm" mb="md">
-        Clients registered against this MCP server (mostly via Dynamic Client Registration when a
-        host first connects). Read-only — registrations come in over <code>/oauth/register</code>.
-      </Text>
-
-      {status.kind === 'error' && (
-        <Alert color="red" variant="light" radius="sm">
-          {status.message}
-        </Alert>
+            <Tooltip
+              label="Public clients with no grants — abandoned loopback registrations. Auto-pruned once older than 1 day."
+              multiline
+              maw={260}
+              withArrow
+            >
+              <Switch
+                size="xs"
+                checked={hideOrphans}
+                onChange={(e) => setHideOrphans(e.currentTarget.checked)}
+                label={`Hide orphans${orphanCount ? ` (${orphanCount})` : ''}`}
+              />
+            </Tooltip>
+          </ListToolbar>
+        ) : null
+      }
+      error={status.kind === 'error' ? status.message : null}
+      loading={status.kind === 'loading'}
+      empty={
+        loaded && loaded.length === 0 ? (
+          <>
+            No clients have registered yet. Connect Claude or another MCP host via{' '}
+            <code>/app/mcp-setup</code> and one will appear here.
+          </>
+        ) : null
+      }
+    >
+      {rows && loaded && rows.length === 0 && (
+        <NoMatches
+          onClear={() => {
+            search.setQuery('')
+            setHideOrphans(false)
+          }}
+        >
+          {!search.query.trim()
+            ? `All ${loaded.length} loaded client${
+                loaded.length === 1 ? ' is an orphan' : 's are orphans'
+              }, and orphans are hidden.`
+            : undefined}
+        </NoMatches>
       )}
 
-      {status.kind === 'loading' && <Text c="dimmed">Loading…</Text>}
-
-      {status.kind === 'ready' && status.items.length === 0 && (
-        <Text c="dimmed">
-          No clients have registered yet. Connect Claude or another MCP host via{' '}
-          <code>/app/mcp-setup</code> and one will appear here.
-        </Text>
-      )}
-
-      {filtered && filtered.length === 0 && status.kind === 'ready' && status.items.length > 0 && (
-        <Text c="dimmed">
-          {query.trim()
-            ? `No clients match "${query}".`
-            : `All ${status.items.length} loaded client${
-                status.items.length === 1 ? ' is an orphan' : 's are orphans'
-              } (hidden). Toggle "Hide orphans" to show them.`}
-        </Text>
-      )}
-
-      {filtered && filtered.length > 0 && (
+      {rows && rows.length > 0 && (
         <>
           <table className="data-table">
             <thead>
               <tr>
-                <th>Name</th>
-                <th>Type</th>
-                <th>Client id</th>
-                <th>Users</th>
+                <th className="cell-expand" aria-label="Details" />
+                <SortTh sort={sort} column="clientName" label="Name" />
+                <SortTh sort={sort} column="type" label="Type" />
+                <SortTh sort={sort} column="clientId" label="Client id" />
+                <SortTh sort={sort} column="users" label="Users" />
                 <th>Redirects</th>
-                <th style={{ textAlign: 'right' }}>Registered</th>
+                <SortTh sort={sort} column="registrationDate" label="Registered" />
               </tr>
             </thead>
             <tbody>
-              {filtered.map((c) => (
-                <tr key={c.clientId} {...clickableRow(() => setSelected(c))}>
-                  <td style={{ fontWeight: 500 }}>
-                    {c.clientName ?? <span style={{ color: 'var(--text-dim)' }}>(unnamed)</span>}
-                  </td>
-                  <td>
-                    <ClientTypeBadge method={c.tokenEndpointAuthMethod} />
-                  </td>
-                  <td className="text-muted">
-                    <code style={{ fontSize: 11 }}>{truncateMiddle(c.clientId, 22)}</code>
-                  </td>
-                  <td className="text-muted">
-                    {isOrphanClient(c) ? <OrphanBadge /> : <UsersCell users={c.users} />}
-                  </td>
-                  <td className="text-muted">
-                    <RedirectCell uris={c.redirectUris} />
-                  </td>
-                  <td className="text-muted" style={{ textAlign: 'right' }}>
-                    {c.registrationDate ? relativeTime(c.registrationDate) : '—'}
-                  </td>
-                </tr>
-              ))}
+              {rows.map((c) => {
+                const open = expanded.isOpen(c.clientId)
+                return (
+                  <Fragment key={c.clientId}>
+                    <tr {...expandableRow(open, () => expanded.toggle(c.clientId))}>
+                      <ExpandCell open={open} />
+                      <td style={{ fontWeight: 500 }}>
+                        {c.clientName ?? (
+                          <span style={{ color: 'var(--text-dim)' }}>(unnamed)</span>
+                        )}
+                      </td>
+                      <td>
+                        <ClientTypeBadge method={c.tokenEndpointAuthMethod} />
+                      </td>
+                      <td className="text-muted">
+                        <code style={{ fontSize: 11 }}>{truncateMiddle(c.clientId, 22)}</code>
+                      </td>
+                      <td className="text-muted">
+                        {isOrphanClient(c) ? <OrphanBadge /> : <UsersCell users={c.users} />}
+                      </td>
+                      <td className="text-muted">
+                        <RedirectCell uris={c.redirectUris} />
+                      </td>
+                      <td className="text-muted">
+                        {c.registrationDate ? relativeTime(c.registrationDate) : '—'}
+                      </td>
+                    </tr>
+                    {open && (
+                      <DetailRow colSpan={7}>
+                        <ClientDetail client={c} />
+                      </DetailRow>
+                    )}
+                  </Fragment>
+                )
+              })}
             </tbody>
           </table>
 
@@ -247,25 +264,17 @@ export function AdminOAuthClients() {
         </>
       )}
 
-      {selected && <ClientDrawer client={selected} onClose={() => setSelected(null)} />}
-    </>
+    </ListPageShell>
   )
 }
 
-// ----- Drawer ------------------------------------------------------------
+// ----- Opened row ---------------------------------------------------------
 
-function ClientDrawer({ client, onClose }: { client: OAuthClientRow; onClose: () => void }) {
+function ClientDetail({ client }: { client: OAuthClientRow }) {
   const raw = JSON.stringify(client, null, 2)
   return (
-    <Drawer
-      opened
-      onClose={onClose}
-      title={`OAuth client · ${client.clientName ?? client.clientId}`}
-      position="right"
-      size="md"
-      padding="md"
-    >
-      <Stack gap="md">
+    <Stack gap="md">
+      <SimpleGrid cols={{ base: 1, md: 2 }} spacing="lg">
         <Section title="Identity">
           <KV k="Name" v={client.clientName ?? '—'} />
           <KV k="Id" v={<code style={{ fontSize: 11 }}>{client.clientId}</code>} />
@@ -338,13 +347,13 @@ function ClientDrawer({ client, onClose }: { client: OAuthClientRow; onClose: ()
           )}
         </Section>
 
-        <Section title="Raw record">
-          <Code block style={{ fontSize: 11, whiteSpace: 'pre-wrap' }}>
-            {raw}
-          </Code>
-        </Section>
-      </Stack>
-    </Drawer>
+      </SimpleGrid>
+      <Section title="Raw record">
+        <Code block style={{ fontSize: 11, whiteSpace: 'pre-wrap' }}>
+          {raw}
+        </Code>
+      </Section>
+    </Stack>
   )
 }
 

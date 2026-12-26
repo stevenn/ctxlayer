@@ -1,7 +1,7 @@
 import { Alert, Stack, Text } from '@mantine/core'
 
 /**
- * Shown at the top of the skill drawer when the skill was AI-drafted.
+ * Shown at the top of the skill's page when the skill was AI-drafted.
  * Reads opaque JSON from `skills.drafter_meta`, surfaces the model +
  * version + which context inputs were used so the reviewer knows what
  * scrutiny to apply.

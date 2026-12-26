@@ -22,6 +22,7 @@ import type {
 import { fetchTools, fetchUserUpstreamTools } from '../lib/api'
 import { explain } from '../lib/explain'
 import { useLoad } from '../lib/use-load'
+import { Loading } from '../components/page-state'
 
 // Per-upstream detail payload (input schema + per-tool attachments), lazily
 // fetched from GET /api/upstreams/:id/tools on the first details-expand and
@@ -65,7 +66,7 @@ export function Tools() {
           {error}
         </Alert>
       )}
-      {!data && !error && <Text c="dimmed">Loading…</Text>}
+      {!data && !error && <Loading />}
 
       {data && (builtins.length > 0 || !query) && (
         <Card withBorder radius="sm" padding="md">

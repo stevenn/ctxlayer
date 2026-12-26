@@ -1,11 +1,16 @@
 import { useState } from 'react'
-import { Alert, Button, Group, Stack, Text, Textarea, Title } from '@mantine/core'
+import { Alert, Button, Group, Stack, Text, Textarea } from '@mantine/core'
 import type { Invite } from '@ctxlayer/shared'
+import { SortTh } from '../../components/admin-bits'
+import { ListPageShell } from '../../components/list-page-shell'
+import { ListSearch, ListToolbar, NoMatches } from '../../components/list-toolbar'
 import { adminCreateInvites, adminDeleteInvite, fetchInvites } from '../../lib/api'
 import { bodyMessage, explain as explainBase } from '../../lib/explain'
 import { absDate } from '../../lib/time'
 import { useBusyAction } from '../../lib/use-busy'
+import { useListSearch } from '../../lib/use-list-search'
 import { useLoad } from '../../lib/use-load'
+import { useTableSort } from '../../lib/use-table-sort'
 import { useDialogs } from '../../lib/dialogs'
 
 /**
@@ -26,6 +31,24 @@ export function AdminInvites() {
     setError,
     onStart: () => setInfo(null)
   })
+
+  const search = useListSearch(items, (i) => [
+    i.email,
+    i.invitedByEmail,
+    i.redeemedAt ? 'redeemed' : 'pending'
+  ])
+  const sort = useTableSort(
+    search.filtered,
+    {
+      email: (i) => i.email.toLowerCase(),
+      // Pending first when ascending: an open invite is the one to act on.
+      status: (i) => i.redeemedAt ?? 0,
+      invitedBy: (i) => i.invitedByEmail?.toLowerCase(),
+      createdAt: (i) => i.createdAt
+    },
+    { key: 'createdAt', descFirst: ['createdAt'] }
+  )
+  const rows = sort.sorted
 
   const submit = () =>
     withBusy(async () => {
@@ -54,68 +77,75 @@ export function AdminInvites() {
   }
 
   return (
-    <>
-      <Title order={2} mb="md">
-        Admin · Invites
-      </Title>
-
-      <Text c="dimmed" fz="sm" mb="md">
-        Pre-authorise people by email. A matching sign-in is admitted automatically. Paste one or
-        many addresses (comma, space, or newline separated).
-      </Text>
-
-      <Stack gap="xs" mb="lg">
-        <Textarea
-          aria-label="Email addresses to invite"
-          placeholder={'alice@example.com\nbob@example.com'}
-          value={emails}
-          onChange={(e) => setEmails(e.currentTarget.value)}
-          autosize
-          minRows={2}
-          maxRows={8}
-          disabled={busy}
-        />
-        <Group justify="flex-end">
-          <Button size="xs" onClick={submit} disabled={busy || !emails.trim()}>
-            Invite
-          </Button>
-        </Group>
-      </Stack>
-
-      {error && (
-        <Alert color="red" variant="light" radius="sm" mb="md">
-          {error}
-        </Alert>
-      )}
-      {info && (
-        <Alert
-          color="green"
-          variant="light"
-          radius="sm"
-          mb="md"
-          withCloseButton
-          onClose={() => setInfo(null)}
-        >
-          {info}
-        </Alert>
-      )}
-
-      {!items && !error && <Text c="dimmed">Loading…</Text>}
-      {items && items.length === 0 && <Text c="dimmed">No invites yet.</Text>}
-
-      {items && items.length > 0 && (
+    <ListPageShell
+      title="Admin · Invites"
+      description={
+        <>
+          <Text c="dimmed" fz="sm" mb="md">
+            Pre-authorise people by email. A matching sign-in is admitted automatically. Paste one
+            or many addresses (comma, space, or newline separated).
+          </Text>
+          <Stack gap="xs" mb="lg">
+            <Textarea
+              aria-label="Email addresses to invite"
+              placeholder={'alice@example.com\nbob@example.com'}
+              value={emails}
+              onChange={(e) => setEmails(e.currentTarget.value)}
+              autosize
+              minRows={2}
+              maxRows={8}
+              disabled={busy}
+            />
+            <Group justify="flex-end">
+              <Button size="xs" onClick={submit} disabled={busy || !emails.trim()}>
+                Invite
+              </Button>
+            </Group>
+          </Stack>
+          {info && (
+            <Alert
+              color="green"
+              variant="light"
+              radius="sm"
+              mb="md"
+              withCloseButton
+              onClose={() => setInfo(null)}
+            >
+              {info}
+            </Alert>
+          )}
+        </>
+      }
+      toolbar={
+        items && items.length > 0 ? (
+          <ListToolbar shown={rows?.length} total={items.length} noun="invite">
+            <ListSearch
+              label="Search invites"
+              placeholder="Search by email or status…"
+              value={search.query}
+              onChange={search.setQuery}
+            />
+          </ListToolbar>
+        ) : null
+      }
+      error={error}
+      loading={!items && !error}
+      empty={items && items.length === 0 ? 'No invites yet.' : null}
+    >
+      {rows && rows.length === 0 && <NoMatches onClear={() => search.setQuery('')} />}
+      {rows && rows.length > 0 && (
         <table className="data-table">
           <thead>
             <tr>
-              <th>Email</th>
-              <th>Status</th>
-              <th>Invited by</th>
-              <th>Created</th>
-              <th />
+              <SortTh sort={sort} column="email" label="Email" />
+              <SortTh sort={sort} column="status" label="Status" />
+              <SortTh sort={sort} column="invitedBy" label="Invited by" />
+              <SortTh sort={sort} column="createdAt" label="Created" />
+              <th aria-label="Actions" />
             </tr>
           </thead>
           <tbody>
-            {items.map((inv) => (
+            {rows.map((inv) => (
               <tr key={inv.id}>
                 <td style={{ fontWeight: 500 }}>{inv.email}</td>
                 <td className="text-muted">
@@ -139,7 +169,7 @@ export function AdminInvites() {
           </tbody>
         </table>
       )}
-    </>
+    </ListPageShell>
   )
 }
 

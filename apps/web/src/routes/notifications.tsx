@@ -1,8 +1,9 @@
 import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
-import { ActionIcon, Button, SegmentedControl, Switch, Text, Title, Tooltip } from '@mantine/core'
+import { ActionIcon, Button, SegmentedControl, Switch, Text, Tooltip } from '@mantine/core'
 import { notificationPath, type AppNotification } from '@ctxlayer/shared'
 import { ListPageShell } from '../components/list-page-shell'
+import { PageState } from '../components/page-state'
 import { NotificationText } from '../components/notification-text'
 import { explain } from '../lib/explain'
 import { dismiss, markRead, refreshInbox, setEmail, useInbox } from '../lib/inbox'
@@ -72,7 +73,7 @@ export function NotificationsPage() {
         }
         error={error}
         loading={!inbox}
-        empty={shown.length === 0 ? <Nothing caughtUp={!!inbox?.items.length} /> : null}
+        empty={shown.length === 0 ? nothing(!!inbox?.items.length) : null}
       >
         {byDay(shown).map(({ day, items }) => (
           <section key={day} aria-label={day}>
@@ -119,16 +120,17 @@ export function NotificationsPage() {
   )
 }
 
-function Nothing({ caughtUp }: { caughtUp: boolean }) {
+/** The empty state, as an element so the shell sees its `PageState`. */
+function nothing(caughtUp: boolean) {
   return (
-    <div className="notifications-empty">
-      <Title order={3}>{caughtUp ? 'All caught up' : 'Nothing here yet'}</Title>
-      <Text fz="sm" c="dimmed" mt={4}>
-        {caughtUp
-          ? 'You have read everything.'
-          : 'When someone mentions you, answers you or shares a page with you, it shows up here.'}
-      </Text>
-    </div>
+    <PageState
+      mood={caughtUp ? 'happy' : 'empty'}
+      title={caughtUp ? 'All caught up' : 'Nothing here yet'}
+    >
+      {caughtUp
+        ? 'You have read everything.'
+        : 'When someone mentions you, answers you or shares a page with you, it shows up here.'}
+    </PageState>
   )
 }
 

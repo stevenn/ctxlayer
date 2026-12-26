@@ -1,6 +1,7 @@
 import { Button, Code, Stack, Text } from '@mantine/core'
 import { Navigate, useRouteError } from 'react-router-dom'
 import { ApiError } from '../lib/api'
+import { PageState } from './page-state'
 
 /**
  * Router `errorElement` — the SPA's last line of defence. A render-time
@@ -24,17 +25,18 @@ export function RouteError({ inShell = false }: { inShell?: boolean }) {
     error instanceof Error ? error.message : typeof error === 'string' ? error : 'Unknown error'
 
   const body = (
-    <Stack gap="md" maw={480}>
-      <Text fw={600} fz="lg">
-        Something went wrong
-      </Text>
+    <PageState mood="error" title="Something went wrong">
+      <Stack gap="md" maw={480} align="center">
       <Text c="dimmed">
         This page hit an unexpected error and couldn't render. Reloading usually clears it; if it
         keeps happening, please report it.
       </Text>
-      <Code block>{detail}</Code>
+      <Code block style={{ textAlign: 'left', alignSelf: 'stretch' }}>
+        {detail}
+      </Code>
       <Button onClick={() => window.location.reload()}>Reload</Button>
-    </Stack>
+      </Stack>
+    </PageState>
   )
 
   if (inShell) return body

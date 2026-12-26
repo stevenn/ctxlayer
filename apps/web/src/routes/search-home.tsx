@@ -1,4 +1,5 @@
 import { Stack, Text, Title } from '@mantine/core'
+import { Mascot } from '../components/mascot'
 import { SearchPanel } from '../components/search/doc-search'
 
 /**
@@ -16,7 +17,11 @@ export function SearchHome() {
           Ask in plain language — results link straight to the relevant page or section.
         </Text>
       </div>
-      <SearchPanel />
+      {/* The mascot sits on the search box: this page waits on a question. */}
+      <div className="mascot-perch">
+        <Mascot size={28} mood="waiting" className="mascot-perched" />
+        <SearchPanel />
+      </div>
     </Stack>
   )
 }

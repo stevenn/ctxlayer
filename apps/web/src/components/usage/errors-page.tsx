@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { Alert, Group, Select, Stack, Text, Title } from '@mantine/core'
+import { Alert, Group, Select, Stack, Title } from '@mantine/core'
 import {
   USAGE_RANGE_LABEL,
   type UsageErrorsResponse,
@@ -11,6 +11,7 @@ import { useUsageRange } from '../../lib/use-usage-range'
 import { ErrorsTable } from './errors-table'
 import { LaneFilter, useUsageLane } from './lane-filter'
 import { Panel } from './summary'
+import { Loading } from '../page-state'
 
 /**
  * Shared body for the two Errors pages (/app/errors and /app/admin/errors).
@@ -108,7 +109,7 @@ export function ErrorsPage({
         </Alert>
       )}
 
-      {status.kind === 'loading' && <Text c="dimmed">Loading…</Text>}
+      {status.kind === 'loading' && <Loading />}
 
       {status.kind === 'ready' && (
         <Panel title="Failed tool calls" subtitle={subtitle}>

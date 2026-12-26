@@ -1,19 +1,16 @@
-import { useEffect, useState } from 'react'
-import {
-  Alert,
-  Badge,
-  Button,
-  Code,
-  Drawer,
-  Group,
-  Stack,
-  Text,
-  TextInput,
-  Title
-} from '@mantine/core'
+import { Fragment, useEffect, useState } from 'react'
+import { Badge, Button, Code, Group, Stack, Text, TextInput } from '@mantine/core'
 import type { AuditLogEntry } from '@ctxlayer/shared'
-import { Section } from '../../components/admin-bits'
-import { clickableRow } from '../../lib/a11y'
+import { KV } from '../../components/admin-bits'
+import {
+  DetailRow,
+  ExpandCell,
+  expandableRow,
+  useExpandedRows
+} from '../../components/expand-row'
+import { ListPageShell } from '../../components/list-page-shell'
+import { ListToolbar } from '../../components/list-toolbar'
+import { PageState } from '../../components/page-state'
 import { fetchAdminAudit } from '../../lib/api'
 import { explain as explainBase } from '../../lib/explain'
 import { absDateTime, relativeTime } from '../../lib/time'
@@ -24,8 +21,9 @@ import { usePagedLoad } from '../../lib/use-paged-load'
  *
  * Newest-first cursor-paginated table. Filters are applied server-side
  * (action prefix + actor id) and are debounced so each keystroke
- * doesn't fire a round-trip. Clicking a row opens a Drawer that
- * pretty-prints the row's `meta` JSON for the full story.
+ * doesn't fire a round-trip — which is also why this list has no column
+ * sort: the server pages it newest-first. A row opens in place with its
+ * `meta` JSON pretty-printed for the full story.
  */
 
 const PAGE_SIZE = 50
@@ -33,7 +31,7 @@ const PAGE_SIZE = 50
 export function AdminAudit() {
   const [actionFilter, setActionFilter] = useState('')
   const [actorFilter, setActorFilter] = useState('')
-  const [selected, setSelected] = useState<AuditLogEntry | null>(null)
+  const expanded = useExpandedRows()
 
   // Debounced copies of the filters (300ms) — they drive the hook's deps,
   // so each keystroke doesn't fire a round-trip. Settling on unchanged
@@ -65,15 +63,16 @@ export function AdminAudit() {
     { pageSize: PAGE_SIZE, explain }
   )
 
+  const filtering = !!(actionFilter || actorFilter)
+
   return (
-    <>
-      <Group justify="space-between" align="center" mb="md" gap="md" wrap="wrap">
-        <Title order={2}>
-          Admin · Audit log
-        </Title>
-        <Group gap="xs">
+    <ListPageShell
+      title="Admin · Audit log"
+      toolbar={
+        <ListToolbar>
           <TextInput
             size="xs"
+            type="search"
             aria-label="Filter by action prefix"
             placeholder="Action prefix (e.g. doc., user., upstream.)"
             value={actionFilter}
@@ -82,28 +81,24 @@ export function AdminAudit() {
           />
           <TextInput
             size="xs"
+            type="search"
             aria-label="Filter by actor id or email"
             placeholder="Actor id or email"
             value={actorFilter}
             onChange={(e) => setActorFilter(e.currentTarget.value)}
             w={220}
           />
-        </Group>
-      </Group>
-
-      {status.kind === 'error' && (
-        <Alert color="red" variant="light" radius="sm" mb="md">
-          {status.message}
-        </Alert>
-      )}
-
-      {status.kind === 'loading' && <Text c="dimmed">Loading…</Text>}
-
+        </ListToolbar>
+      }
+      error={status.kind === 'error' ? status.message : null}
+      loading={status.kind === 'loading'}
+    >
       {status.kind === 'ready' && status.items.length === 0 && (
-        <Text c="dimmed">
-          No audit entries match the current filters.
-          {(actionFilter || actorFilter) && ' Clear the filters above to see everything.'}
-        </Text>
+        <PageState mood="empty" compact>
+          {filtering
+            ? 'No audit entries match these filters. Clear them to see everything.'
+            : 'Nothing has been logged yet.'}
+        </PageState>
       )}
 
       {status.kind === 'ready' && status.items.length > 0 && (
@@ -111,7 +106,8 @@ export function AdminAudit() {
           <table className="data-table">
             <thead>
               <tr>
-                <th style={{ width: 170 }}>When</th>
+                <th className="cell-expand" aria-label="Details" />
+                <th style={{ width: 150 }}>When</th>
                 <th>Action</th>
                 <th>Actor</th>
                 <th>Target</th>
@@ -119,23 +115,34 @@ export function AdminAudit() {
               </tr>
             </thead>
             <tbody>
-              {status.items.map((e) => (
-                <tr key={e.id} {...clickableRow(() => setSelected(e))}>
-                  <td className="text-muted" title={absDateTime(e.ts)}>
-                    {relativeTime(e.ts)}
-                  </td>
-                  <td>
-                    <ActionBadge action={e.action} />
-                  </td>
-                  <td className="text-muted">{e.actorEmail ?? e.actorId ?? '—'}</td>
-                  <td className="text-muted">
-                    {e.target ? <code style={{ fontSize: 11 }}>{e.target}</code> : '—'}
-                  </td>
-                  <td className="text-muted" style={{ maxWidth: 360 }}>
-                    <MetaSummary meta={e.meta} />
-                  </td>
-                </tr>
-              ))}
+              {status.items.map((e) => {
+                const open = expanded.isOpen(e.id)
+                return (
+                  <Fragment key={e.id}>
+                    <tr {...expandableRow(open, () => expanded.toggle(e.id))}>
+                      <ExpandCell open={open} />
+                      <td className="text-muted" title={absDateTime(e.ts)}>
+                        {relativeTime(e.ts)}
+                      </td>
+                      <td>
+                        <ActionBadge action={e.action} />
+                      </td>
+                      <td className="text-muted">{e.actorEmail ?? e.actorId ?? '—'}</td>
+                      <td className="text-muted">
+                        {e.target ? <code style={{ fontSize: 11 }}>{e.target}</code> : '—'}
+                      </td>
+                      <td className="text-muted" style={{ maxWidth: 360 }}>
+                        <MetaSummary meta={e.meta} />
+                      </td>
+                    </tr>
+                    {open && (
+                      <DetailRow colSpan={6}>
+                        <EntryDetail entry={e} />
+                      </DetailRow>
+                    )}
+                  </Fragment>
+                )
+              })}
             </tbody>
           </table>
 
@@ -154,72 +161,41 @@ export function AdminAudit() {
         </>
       )}
 
-      {selected && <EntryDrawer entry={selected} onClose={() => setSelected(null)} />}
-    </>
+    </ListPageShell>
   )
 }
 
-// ----- Row drawer --------------------------------------------------------
+// ----- Opened row ---------------------------------------------------------
 
-function EntryDrawer({ entry, onClose }: { entry: AuditLogEntry; onClose: () => void }) {
+function EntryDetail({ entry }: { entry: AuditLogEntry }) {
   const metaJson = entry.meta != null ? JSON.stringify(entry.meta, null, 2) : null
   return (
-    <Drawer
-      opened
-      onClose={onClose}
-      title={`Audit · ${entry.action}`}
-      position="right"
-      size="md"
-      padding="md"
-    >
-      <Stack gap="md">
-        <Section title="When">
-          <Text fz="sm">
-            {absDateTime(entry.ts)}{' '}
-            <Text component="span" fz="xs" c="dimmed">
-              ({relativeTime(entry.ts)})
-            </Text>
-          </Text>
-        </Section>
-        <Section title="Actor">
-          <Text fz="sm">
-            {entry.actorEmail ?? (
-              <Text component="span" c="dimmed">
-                unknown email
+    <Stack gap={4}>
+      <KV k="When" v={absDateTime(entry.ts)} />
+      <KV
+        k="Actor"
+        v={
+          <>
+            {entry.actorEmail ?? 'unknown email'}
+            {entry.actorId && (
+              <Text component="span" fz="xs" c="dimmed">
+                {' '}
+                <code>{entry.actorId}</code>
               </Text>
             )}
-          </Text>
-          {entry.actorId && (
-            <Text fz="xs" c="dimmed">
-              <code>{entry.actorId}</code>
-            </Text>
-          )}
-        </Section>
-        <Section title="Target">
-          {entry.target ? (
-            <code style={{ fontSize: 12 }}>{entry.target}</code>
-          ) : (
-            <Text fz="xs" c="dimmed">
-              No target.
-            </Text>
-          )}
-        </Section>
-        <Section title="Meta">
-          {metaJson ? (
-            <Code block style={{ fontSize: 12, whiteSpace: 'pre-wrap' }}>
-              {metaJson}
-            </Code>
-          ) : (
-            <Text fz="xs" c="dimmed">
-              No metadata.
-            </Text>
-          )}
-        </Section>
-        <Section title="Entry id">
-          <code style={{ fontSize: 11 }}>{entry.id}</code>
-        </Section>
-      </Stack>
-    </Drawer>
+          </>
+        }
+      />
+      <KV k="Target" v={entry.target ? <code>{entry.target}</code> : '—'} />
+      <KV k="Entry id" v={<code>{entry.id}</code>} />
+      {metaJson ? (
+        <Code block mt={6} style={{ fontSize: 12, whiteSpace: 'pre-wrap' }}>
+          {metaJson}
+        </Code>
+      ) : (
+        <KV k="Meta" v="—" />
+      )}
+    </Stack>
   )
 }
 
@@ -270,8 +246,8 @@ function MetaSummary({ meta }: { meta: unknown }) {
   if (typeof meta !== 'object') return <span>{String(meta)}</span>
   const entries = Object.entries(meta as Record<string, unknown>)
   if (entries.length === 0) return <span>{'{}'}</span>
-  // First couple of keys give the reader the gist; click-through opens
-  // the drawer with the full JSON.
+  // First couple of keys give the reader the gist; opening the row shows
+  // the full JSON.
   const preview = entries
     .slice(0, 3)
     .map(([k, v]) => `${k}=${formatScalar(v)}`)

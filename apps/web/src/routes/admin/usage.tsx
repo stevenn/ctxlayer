@@ -22,6 +22,7 @@ import { AsyncJobsTable } from '../../components/usage/async-jobs-table'
 import { LanesTable } from '../../components/usage/lanes-table'
 import { LaneFilter, laneClientsLabel, useUsageLane } from '../../components/usage/lane-filter'
 import { useUsageRange } from '../../lib/use-usage-range'
+import { Loading } from '../../components/page-state'
 
 /**
  * Admin org-wide usage dashboard. Hits `/api/admin/usage` which is
@@ -124,7 +125,7 @@ export function AdminUsage() {
           {status.message}
         </Alert>
       )}
-      {status.kind === 'loading' && <Text c="dimmed">Loading…</Text>}
+      {status.kind === 'loading' && <Loading />}
 
       {status.kind === 'ready' && (
         <AdminUsageBody
