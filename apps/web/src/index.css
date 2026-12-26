@@ -1360,10 +1360,12 @@ table:hover .bn-table-cell-handle {
   flex: none;
 }
 /* It swings its dangling legs at rest, and kicks fast when tickled. */
-.mascot-ticklish .mascot-leg-l {
+.mascot-ticklish .mascot-leg-l,
+.mascot-stand-in .mascot-leg-l {
   animation: mascot-kick 1.8s steps(1) infinite;
 }
-.mascot-ticklish .mascot-leg-r {
+.mascot-ticklish .mascot-leg-r,
+.mascot-stand-in .mascot-leg-r {
   animation: mascot-kick 1.8s steps(1) -0.9s infinite;
 }
 .mascot-ticklish .mascot--tickled .mascot-leg-l {
