@@ -55,9 +55,10 @@ it('names ctxlayer, and gives a viewer details only', async () => {
   expect(screen.queryByRole('button', { name: /^Comments/ })).toBeNull()
   expect(screen.queryByRole('button', { name: /^Share/ })).toBeNull()
   fireEvent.click(screen.getByRole('button', { name: 'Page details and options' }))
-  const text = (await screen.findByText(/^Hosted on ctxlayer/)).textContent
-  expect(text).toContain('Owned by Ann')
-  expect(text).toContain('published by Ben')
+  const facts = (await screen.findByText('Owner')).closest('dl')
+  expect(facts).toHaveTextContent('OwnerAnn')
+  expect(facts).toHaveTextContent('Published byBen')
+  expect(facts).toHaveTextContent('AccessOrganization')
   expect(screen.queryAllByRole('menuitem')).toEqual([])
 })
 
@@ -84,5 +85,5 @@ it('lets the owner share, delete, and leave or restore an earlier version', asyn
 it('says that a page saves data, to those who may change it', async () => {
   show('comment', null, true)
   fireEvent.click(screen.getByRole('button', { name: 'Page details and options' }))
-  await screen.findByText(/What you change on this page is saved with your name/)
+  await screen.findByText('Saved with your name')
 })

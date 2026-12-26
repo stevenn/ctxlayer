@@ -1,5 +1,5 @@
 import { Link } from 'react-router-dom'
-import { Menu, Text, UnstyledButton } from '@mantine/core'
+import { Menu, UnstyledButton } from '@mantine/core'
 import type { ArtifactDetail } from '@ctxlayer/shared'
 import { BrandMark } from '../../components/brand-mark'
 import { TicklishMascot } from '../../components/mascot'
@@ -74,10 +74,14 @@ export function ArtifactBar({
           </UnstyledButton>
         </Menu.Target>
         <Menu.Dropdown>
-          <Text fz="xs" c="dimmed" px="sm" py={6}>
-            {details(artifact)}
-            {savesData && ` ${SAVES_DATA}`}
-          </Text>
+          <dl className="artifact-facts">
+            {facts(artifact, savesData).map(([label, value]) => (
+              <div key={label}>
+                <dt>{label}</dt>
+                <dd>{value}</dd>
+              </div>
+            ))}
+          </dl>
           {canEdit && (
             <>
               <Menu.Divider />
@@ -146,24 +150,21 @@ export function ArtifactBar({
   )
 }
 
-const SAVES_DATA =
-  'What you change on this page is saved with your name. Everyone who can open the page can see it.'
-
-function details(a: ArtifactDetail): string {
+/** The page's facts as label/value pairs: no sentences, nothing to read through. */
+function facts(a: ArtifactDetail, savesData: boolean): [string, string][] {
   const { createdBy: owner, publishedBy } = a
-  const who = owner
-    ? `${personLabel(owner)}, a member of your organization`
-    : 'a former member of your organization'
+  const rows: [string, string][] = [['Owner', owner ? personLabel(owner) : 'Former member']]
   // Someone with edit access can publish too, so say so when it was not the owner.
-  const publisher =
-    publishedBy && publishedBy.id !== owner?.id
-      ? ` This version was published by ${personLabel(publishedBy)}.`
-      : ''
-  return `Hosted on ctxlayer. Owned by ${who}.${publisher} Updated ${relativeTime(a.updatedAt)}. ${sharingLine(a)}`
+  if (publishedBy && publishedBy.id !== owner?.id) {
+    rows.push(['Published by', personLabel(publishedBy)])
+  }
+  rows.push(['Updated', relativeTime(a.updatedAt)], ['Access', access(a)])
+  if (savesData) rows.push(['Your edits', 'Saved with your name'])
+  return rows
 }
 
-function sharingLine(a: ArtifactDetail): string {
-  if (a.visibility === 'org') return 'Shared with the organization.'
-  if (isPrivate(a)) return 'Private.'
-  return a.level === 'owner' ? 'Shared with people or teams by name.' : 'Shared with you.'
+function access(a: ArtifactDetail): string {
+  if (a.visibility === 'org') return 'Organization'
+  if (isPrivate(a)) return 'Private'
+  return a.level === 'owner' ? 'People and teams' : 'Shared with you'
 }
