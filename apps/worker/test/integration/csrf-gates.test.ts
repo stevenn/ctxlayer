@@ -72,6 +72,7 @@ const CASES: GateCase[] = [
   { method: 'DELETE', path: '/api/admin/teams/t1/members/u1' },
   { method: 'POST', path: '/api/admin/artifacts/a1/transfer' },
   { method: 'DELETE', path: '/api/admin/artifacts/a1' },
+  { method: 'DELETE', path: '/api/admin/artifacts/a1/public-link' },
   // --- admin: products + team-products
   { method: 'POST', path: '/api/admin/products' },
   { method: 'PATCH', path: '/api/admin/products/p1' },
@@ -165,6 +166,8 @@ const CASES: GateCase[] = [
   { method: 'PUT', path: '/api/artifacts/a1/data' },
   { method: 'DELETE', path: '/api/artifacts/a1/data' },
   { method: 'PUT', path: '/api/artifacts/a1/data/access' },
+  { method: 'PUT', path: '/api/artifacts/a1/public-link' },
+  { method: 'DELETE', path: '/api/artifacts/a1/public-link' },
   { method: 'POST', path: '/api/skill-attachments' },
   { method: 'DELETE', path: '/api/skill-attachments' },
   { method: 'POST', path: '/api/doc-attachments' },

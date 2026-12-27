@@ -16,6 +16,7 @@ import {
   reserveArtifact,
   SHOW_URL_NOTE
 } from '../../artifacts/publish'
+import { publicLinksOn } from '../../artifacts/public-links'
 import { queueArtifactIndexing } from '../../artifacts/search-index'
 import { changeArtifactSharing } from '../../artifacts/sharing'
 import { signSourceToken, SOURCE_TOKEN_TTL_SECONDS } from '../../artifacts/source-token'
@@ -26,6 +27,7 @@ import {
   type ArtifactGrantRow,
   type GrantChange
 } from '../../db/queries/artifact-grants'
+import { getPublicLink, type PublicLinkRow } from '../../db/queries/artifact-public-links'
 import {
   parseArtifactTags,
   patchArtifact,
@@ -47,10 +49,20 @@ import { errText } from '../tool-result'
 import { findArtifact, hasArtifactHost } from './artifact-target'
 import { defineBuiltin, jsonResult } from './types'
 
-type Sharing = { visibility: ArtifactHead['visibility']; grants: ArtifactGrantRow[] }
+type Sharing = {
+  visibility: ArtifactHead['visibility']
+  grants: ArtifactGrantRow[]
+  publicLink?: PublicLinkRow | null
+}
 
 /** Who can open it, in words. For its owner, who may know everyone it names. */
-function audience({ visibility, grants }: Sharing): string {
+function audience({ publicLink, ...sharing }: Sharing): string {
+  if (!publicLink) return insideAudience(sharing)
+  const date = new Date(publicLink.revision_created_at * 1000).toISOString().slice(0, 16)
+  return `${insideAudience(sharing)} It also has a public link, where anyone can open the version of ${date}Z. Later versions are not public until the owner chooses that, under Share on the page.`
+}
+
+function insideAudience({ visibility, grants }: Omit<Sharing, 'publicLink'>): string {
   const named = grants.map((g) => {
     const who = g.kind === 'team' ? `team ${g.name}` : g.name ? `${g.name} <${g.email}>` : g.email
     return `${who} (can ${g.level})`
@@ -70,9 +82,14 @@ async function sharingFields(env: Env, row: ArtifactHead, userId: string) {
   if (row.created_by !== userId && visibility === 'private') {
     return { visibility, audience: 'Its owner, and the people and teams they shared it with.' }
   }
-  const grants = row.created_by === userId ? await listArtifactGrants(env, row.id) : []
+  const isOwner = row.created_by === userId
+  const grants = isOwner ? await listArtifactGrants(env, row.id) : []
+  const publicLink = isOwner && publicLinksOn(env) ? await getPublicLink(env, row.id) : null
   // Names are other people's text: data for the model.
-  return { visibility, audience: sanitizeUntrustedText(audience({ visibility, grants })) }
+  return {
+    visibility,
+    audience: sanitizeUntrustedText(audience({ visibility, grants, publicLink }))
+  }
 }
 
 /** `publish_artifact` — a new page, or a new version of an existing one. */

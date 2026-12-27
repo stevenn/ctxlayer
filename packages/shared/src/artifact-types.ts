@@ -59,6 +59,8 @@ export const ArtifactSummary = z.object({
   level: ArtifactLevel,
   // People and teams it is shared with by name. For its owner only.
   grantCount: z.number().nullish(),
+  // It has a public link. For its owner only.
+  isPublic: z.boolean().nullish(),
   // Open threads, and comments that are new to the caller. Null when they may not
   // read comments.
   comments: z.object({ open: z.number(), new: z.number() }).nullish(),
@@ -67,6 +69,24 @@ export const ArtifactSummary = z.object({
 })
 export type ArtifactSummary = z.infer<typeof ArtifactSummary>
 
+/**
+ * An address on the artifact host where anyone can open ONE version of an artifact,
+ * without signing in. New versions do not show there until the owner says so.
+ */
+export const ArtifactPublicLink = z.object({
+  url: z.string(),
+  // As visitors see it. Like the version, it does not follow the artifact.
+  title: z.string(),
+  revisionId: z.string(),
+  // When the version it shows was published.
+  revisionCreatedAt: z.number()
+})
+export type ArtifactPublicLink = z.infer<typeof ArtifactPublicLink>
+
+/** Which version the public link shows. Makes the link if there is none. */
+export const SetArtifactPublicLinkRequest = z.object({ revisionId: z.string().min(1) })
+export type SetArtifactPublicLinkRequest = z.infer<typeof SetArtifactPublicLinkRequest>
+
 export const ArtifactDetail = ArtifactSummary.extend({
   currentRevId: z.string(),
   // Who published the current version. Null once their account is deleted.
@@ -74,7 +94,9 @@ export const ArtifactDetail = ArtifactSummary.extend({
   byteSize: z.number(),
   // Its shared data: whether everyone who can view may change it, and whether there
   // is any. For its owner only.
-  data: z.object({ open: z.boolean(), any: z.boolean() }).nullish()
+  data: z.object({ open: z.boolean(), any: z.boolean() }).nullish(),
+  // For its owner only, and null where the deployment has no public links.
+  publicAccess: z.object({ link: ArtifactPublicLink.nullable() }).nullish()
 })
 export type ArtifactDetail = z.infer<typeof ArtifactDetail>
 
@@ -106,7 +128,8 @@ export const AdminArtifact = z.object({
   title: z.string(),
   updatedAt: z.number(),
   // Null once their account is deleted.
-  owner: UserSummary.nullable()
+  owner: UserSummary.nullable(),
+  publicLink: ArtifactPublicLink.nullish()
 })
 export type AdminArtifact = z.infer<typeof AdminArtifact>
 

@@ -18,6 +18,10 @@ export interface Env {
   // from the app host. Empty/unset ⇒ artifact hosting is off. Read it through
   // artifactHostUrl() (util/artifact-host.ts). Not a secret.
   ARTIFACT_PUBLIC_URL?: string
+  // 'on' lets the owner of an artifact give it a public link: one version, open
+  // to anyone without signing in. Anything else = off, and existing links stop.
+  // Read it through publicLinksOn() (artifacts/public-links.ts). Not a secret.
+  ARTIFACT_PUBLIC_LINKS?: string
   ALLOWED_GOOGLE_HD: string
   ALLOWED_GOOGLE_EMAILS: string
   ALLOWED_GITHUB_ORG: string
@@ -99,6 +103,8 @@ export interface Env {
   JOBS_QUEUE: Queue
   // Cloudflare Email Service; see EMAIL_FROM and notifications/email.ts.
   EMAIL?: SendEmail
+  // Limits visits to public artifact pages, per address. Absent = no limit.
+  PUBLIC_PAGE_LIMITER?: { limit(options: { key: string }): Promise<{ success: boolean }> }
   MCP_SESSION_DO: DurableObjectNamespace
   DOC_ROOM_DO: DurableObjectNamespace
 

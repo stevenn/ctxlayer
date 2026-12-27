@@ -18,7 +18,7 @@
  * viewer: only the app may frame a page, and nothing may frame the app.
  *
  * @param {{ version: number, quoteMax: number, contextMax: number, valueMax: number,
- *   keyMax: number, changesPerMinute: number }} limits
+ *   keyMax: number, changesPerMinute: number, standalone: boolean }} limits
  */
 export function pageScript(limits) {
   // A page that was published with a copy of this script in it, as a saved page has.
@@ -73,7 +73,7 @@ export function pageScript(limits) {
 
   function ask(message) {
     // Opened outside the viewer: nobody will answer.
-    if (top === window) return Promise.reject(failure('unavailable'))
+    if (top === window || limits.standalone) return Promise.reject(failure('unavailable'))
     const n = ++requestCount
     return new Promise((resolve, reject) => {
       requests.set(n, { resolve, reject })

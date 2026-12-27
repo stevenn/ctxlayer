@@ -4,8 +4,8 @@
  * title, description or tags: those come from the publishing agent only. Gates live in
  * artifacts/artifact-access.ts. The HTML itself is never served from here: it
  * is untrusted script and this is the app host (see artifacts/view-route.ts).
- * Comments and shared data are in artifact-comments.ts and artifact-data.ts, behind
- * the same middleware.
+ * Comments, shared data and the public link are in artifact-comments.ts,
+ * artifact-data.ts and artifact-public-link.ts, behind the same middleware.
  */
 
 import { Hono } from 'hono'
@@ -28,6 +28,7 @@ import { auditFromCtx } from '../audit/log'
 import { atLeast } from '../artifacts/artifact-access'
 import { listReadableArtifacts, type ReadableArtifact } from '../artifacts/artifact-lookup'
 import { commentCounts } from '../artifacts/comments'
+import { publicLinksOn, toPublicLink } from '../artifacts/public-links'
 import { queueArtifactIndexing } from '../artifacts/search-index'
 import { changeArtifactSharing } from '../artifacts/sharing'
 import { signViewToken } from '../artifacts/view-token'
@@ -37,6 +38,7 @@ import {
   type GrantChange,
   type GranteeKind
 } from '../db/queries/artifact-grants'
+import { getPublicLink } from '../db/queries/artifact-public-links'
 import {
   hasStoredArtifactRevision,
   listArtifactRevisions,
@@ -47,6 +49,7 @@ import { getTeamById } from '../db/queries/teams'
 import { artifactHostUrl } from '../util/artifact-host'
 import { artifactCommentsRoute } from './artifact-comments'
 import { artifactDataRoute } from './artifact-data'
+import { artifactPublicLinkRoute } from './artifact-public-link'
 import { handOver, isActiveUser, removeArtifact } from './artifact-ownership'
 import { inApp, loadArtifact, type ArtifactCtx } from './artifact-request'
 import { notFound, parseJsonBody } from './respond'
@@ -61,24 +64,28 @@ artifactsRoute.use('*', async (c, next) => {
 })
 artifactsRoute.route('/', artifactCommentsRoute)
 artifactsRoute.route('/', artifactDataRoute)
+artifactsRoute.route('/', artifactPublicLinkRoute)
 
 artifactsRoute.get('/', async (c) => {
   const { userId } = c.get('user')
   const rows = await listReadableArtifacts(c.env, userId)
   const countsOf = await commentCounts(c.env, userId, rows)
-  return c.json(rows.map((row) => toSummary(row, countsOf(row.id))))
+  return c.json(rows.map((row) => toSummary(c.env, row, countsOf(row.id))))
 })
 
 artifactsRoute.get('/:id', async (c) => {
   const row = await loadArtifact(c, 'view')
   if (row instanceof Response) return row
   const countsOf = await commentCounts(c.env, c.get('user').userId, [row])
+  const mayPublish = row.level === 'owner' && publicLinksOn(c.env)
+  const link = mayPublish ? await getPublicLink(c.env, row.id) : null
   const body: ArtifactDetail = {
-    ...toSummary(row, countsOf(row.id)),
+    ...toSummary(c.env, row, countsOf(row.id)),
     currentRevId: row.current_rev_id,
     publishedBy: person(row.published_by, row.published_by_email, row.published_by_name),
     byteSize: row.byte_size,
-    data: row.level === 'owner' ? { open: !!row.data_open, any: !!row.has_data } : null
+    data: row.level === 'owner' ? { open: !!row.data_open, any: !!row.has_data } : null,
+    publicAccess: mayPublish ? { link: link && toPublicLink(c.env, link) } : null
   }
   return c.json(body)
 })
@@ -205,7 +212,11 @@ function granteeFrom(c: ArtifactCtx): { kind: GranteeKind; id: string } | null {
   return id && (kind === 'user' || kind === 'team') ? { kind, id } : null
 }
 
-function toSummary(row: ReadableArtifact, comments: CommentCounts | null): ArtifactSummary {
+function toSummary(
+  env: Env,
+  row: ReadableArtifact,
+  comments: CommentCounts | null
+): ArtifactSummary {
   const isOwner = row.level === 'owner'
   return {
     id: row.id,
@@ -219,6 +230,7 @@ function toSummary(row: ReadableArtifact, comments: CommentCounts | null): Artif
     createdBy: person(row.created_by, row.created_by_email, row.created_by_name),
     level: row.level,
     grantCount: isOwner ? row.grant_count : null,
+    isPublic: isOwner ? !!row.has_public_link && publicLinksOn(env) : null,
     comments,
     canWrite: isOwner
   }

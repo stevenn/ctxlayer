@@ -347,3 +347,13 @@ it('answers at once when the page is not in the viewer', async () => {
   serve('<p>x</p>', window)
   await expect(api().load()).rejects.toMatchObject({ code: 'unavailable' })
 })
+
+it('tells a page outside the viewer at once that it has no data', async () => {
+  const added = new TextDecoder().decode(withPageScript(new Uint8Array(), { standalone: true }))
+  const source = added.match(/^\n<script>([\s\S]*)<\/script>$/)?.[1] ?? ''
+  // In the frame for visitors, `top` is not the page itself either.
+  new Function('top', source)(viewer)
+  const { data } = (window as unknown as { ctxlayer: { data: { load(): Promise<unknown> } } })
+    .ctxlayer
+  await expect(data.load()).rejects.toMatchObject({ code: 'unavailable' })
+})

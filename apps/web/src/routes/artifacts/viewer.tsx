@@ -165,7 +165,7 @@ function Viewer({ id }: { id: string }) {
       title: 'Delete this artifact?',
       message: onlyTheirs
         ? 'The link stops working.'
-        : 'The link stops working for everyone it is shared with.',
+        : `The link stops working for everyone it is shared with${artifact?.isPublic ? ', and so does the public link' : ''}.`,
       confirmLabel: 'Delete',
       danger: true
     })

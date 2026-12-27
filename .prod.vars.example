@@ -32,6 +32,9 @@ PUBLIC_BASE_URL=https://your-worker.workers.dev
 # Artifact hosting. Origin of a second hostname routed to the same Worker, used
 # only to serve hosted HTML pages. Unset = the feature is off. See README, Optional features.
 # ARTIFACT_PUBLIC_URL=https://artifacts.example.com
+# Lets owners put a version of their page on the internet, for anyone with the link.
+# Unset = off.
+# ARTIFACT_PUBLIC_LINKS=on
 
 # Email about unread notifications: the sender, on a domain set up in Cloudflare
 # Email Service. Unset = no email. See README, Optional features.

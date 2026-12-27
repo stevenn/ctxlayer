@@ -39,6 +39,8 @@ export interface ArtifactRow {
   grant_level: ArtifactGrantLevel | null
   /** People and teams it is shared with by name. */
   grant_count: number
+  /** 1 when it has a public link, whether or not the deployment serves those. */
+  has_public_link: number
   /** 1 when everyone who can view it may change its shared data. */
   data_open: number
   /** Goes up with every change to its shared data. */
@@ -70,6 +72,7 @@ const SELECT_ARTIFACT = `
          p.email AS published_by_email, p.name AS published_by_name,
          ${grantLevelSql('?1')} AS grant_level,
          (SELECT COUNT(*) FROM artifact_grants c WHERE c.artifact_id = a.id) AS grant_count,
+         EXISTS (SELECT 1 FROM artifact_public_links l WHERE l.artifact_id = a.id) AS has_public_link,
          a.data_open, a.data_version,
          EXISTS (SELECT 1 FROM artifact_data d WHERE d.artifact_id = a.id) AS has_data,
          (SELECT json_group_array(json_array(t.tag_kind, t.tag_value))

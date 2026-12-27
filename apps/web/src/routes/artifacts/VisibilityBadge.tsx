@@ -1,15 +1,16 @@
 import { Badge } from '@mantine/core'
 import type { ArtifactSummary } from '@ctxlayer/shared'
 
-type Sharing = Pick<ArtifactSummary, 'visibility' | 'level' | 'grantCount'>
+type Sharing = Pick<ArtifactSummary, 'visibility' | 'level' | 'grantCount' | 'isPublic'>
 
-/** Not open to the organization, nor shared with anyone by name. */
+/** Not open to the public or the organization, nor shared with anyone by name. */
 export const isPrivate = (a: Sharing) =>
-  a.visibility === 'private' && a.level === 'owner' && !a.grantCount
+  a.visibility === 'private' && a.level === 'owner' && !a.grantCount && !a.isPublic
 
 export function VisibilityBadge({ artifact }: { artifact: Sharing }) {
-  const [label, color] =
-    artifact.visibility === 'org'
+  const [label, color] = artifact.isPublic
+    ? ['Public link', 'orange']
+    : artifact.visibility === 'org'
       ? ['Organization', 'green']
       : isPrivate(artifact)
         ? ['Private', 'gray']

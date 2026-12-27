@@ -159,6 +159,7 @@ function facts(a: ArtifactDetail, savesData: boolean): [string, string][] {
     rows.push(['Published by', personLabel(publishedBy)])
   }
   rows.push(['Updated', relativeTime(a.updatedAt)], ['Access', access(a)])
+  if (a.isPublic) rows.push(['Public link', 'Anyone, one version'])
   if (savesData) rows.push(['Your edits', 'Saved with your name'])
   return rows
 }
@@ -166,5 +167,6 @@ function facts(a: ArtifactDetail, savesData: boolean): [string, string][] {
 function access(a: ArtifactDetail): string {
   if (a.visibility === 'org') return 'Organization'
   if (isPrivate(a)) return 'Private'
+  if (a.level === 'owner' && !a.grantCount) return 'Only you'
   return a.level === 'owner' ? 'People and teams' : 'Shared with you'
 }

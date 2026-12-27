@@ -1,11 +1,12 @@
 import { MantineProvider } from '@mantine/core'
-import { fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { beforeEach, expect, it, vi } from 'vitest'
 
 const api = vi.hoisted(() => ({
   accountIdOf: vi.fn(),
   adminDeleteArtifact: vi.fn(),
   adminFetchArtifacts: vi.fn(),
+  adminRemovePublicLink: vi.fn(),
   adminTransferArtifact: vi.fn(),
   fetchPeople: vi.fn()
 }))
@@ -62,4 +63,29 @@ it('deletes only when that is confirmed', async () => {
   confirm.mockResolvedValueOnce(true)
   fireEvent.click(screen.getByLabelText('Delete Plans'))
   await waitFor(() => expect(api.adminDeleteArtifact).toHaveBeenCalledWith('a1'))
+})
+
+it('shows a public page and removes its link when that is confirmed', async () => {
+  cleanup()
+  const publicLink = {
+    url: 'https://pages.test/p',
+    title: 'P',
+    revisionId: 'r',
+    revisionCreatedAt: 1
+  }
+  api.adminFetchArtifacts.mockResolvedValue([
+    { id: 'a1', title: 'Plans', updatedAt: 1, owner: ann, publicLink }
+  ])
+  render(
+    <MantineProvider>
+      <AdminArtifacts />
+    </MantineProvider>
+  )
+  expect(await screen.findByRole('link', { name: 'Public page of Plans' })).toHaveAttribute(
+    'href',
+    publicLink.url
+  )
+  confirm.mockResolvedValueOnce(true)
+  fireEvent.click(screen.getByLabelText('Remove public link of Plans'))
+  await waitFor(() => expect(api.adminRemovePublicLink).toHaveBeenCalledWith('a1'))
 })

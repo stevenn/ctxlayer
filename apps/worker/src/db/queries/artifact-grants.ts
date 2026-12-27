@@ -94,7 +94,8 @@ export async function applyArtifactSharing(
 }
 
 /**
- * Hand an artifact to another person. The previous owner keeps 'edit'. Every
+ * Hand an artifact to another person. The previous owner keeps 'edit'. A public link
+ * goes: whether the page is public is for the new owner to decide. Every
  * statement requires that `from` is still the owner, so of two transfers at the
  * same time only one happens. Returns whether this one did.
  */
@@ -109,7 +110,10 @@ export async function transferArtifact(
     env.DB.prepare(
       `DELETE FROM artifact_grants
        WHERE artifact_id = ?1 AND user_id = ?3 AND EXISTS ${stillOwned}`
-    ).bind(artifactId, from, to)
+    ).bind(artifactId, from, to),
+    env.DB.prepare(
+      `DELETE FROM artifact_public_links WHERE artifact_id = ?1 AND EXISTS ${stillOwned}`
+    ).bind(artifactId, from)
   ]
   if (from !== null) {
     statements.push(

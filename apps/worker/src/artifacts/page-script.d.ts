@@ -6,4 +6,5 @@ export function pageScript(limits: {
   valueMax: number
   keyMax: number
   changesPerMinute: number
+  standalone: boolean
 }): void

@@ -15,7 +15,7 @@ to the deployment, without a claude.ai account.
 | In v1 | Not in v1 |
 |---|---|
 | One self-contained HTML file per artifact, up to 10 MiB | Multi-file sites, separate assets |
-| Private or org-wide visibility; since [Q](Q-artifact-comments-and-data.md) also named people and teams | Anonymous public links |
+| Private or org-wide visibility; since [Q](Q-artifact-comments-and-data.md) also named people and teams | Anonymous public links (added later, see [Public links](#public-links)) |
 | Immutable versions, revert; since [Q](Q-artifact-comments-and-data.md) also comments | Collaborative editing |
 | Publish and read over MCP | Inline rendering in the Claude conversation |
 | Search through `search_docs` / `/api/search` | Live data, shared storage, `window.claude.*` |
@@ -246,12 +246,46 @@ described in [Q](Q-artifact-comments-and-data.md), phase 1.
   - It is owner-only, so an admin's agent cannot expose someone else's private page.
   - The tool description limits it to an explicit request from the user. This is
     guidance, not enforcement.
-  - Reach is the organization. There is no public link, and no tool transfers
-    ownership.
+  - Reach is the organization. No tool makes or changes a [public link](#public-links),
+    and none transfers ownership.
   - Each change is audited, marked `via: agent` when a tool made it, and the owner
     can reverse it.
 - A new version of a shared artifact is live immediately. The agent is told so in
   the tool result.
+
+## Public links
+
+With `ARTIFACT_PUBLIC_LINKS = "on"`, the owner can give an artifact one public link:
+`<artifact host>/_artifact/public/<random id>`, open to anyone without signing in.
+It is on the artifact host because the app host may be behind an access gateway.
+
+- **Fixed version.** The link shows the version, and the title, that the owner made
+  public. Publishing and restoring do not change it. The owner moves it to the current
+  version under Share. Otherwise anyone who can edit, or an agent acting for them,
+  could put text on the internet by updating the page.
+- **People only.** There is no tool for it. `publish_artifact` and `share_artifact` tell
+  the owner's agent that a public link exists.
+- **When it ends.** The owner or an admin removes it, the artifact is deleted or handed
+  over, the owner's account is suspended or deleted, or the setting is turned off. A
+  removed address never returns. After a suspension or the setting, it does.
+- **Our own frame.** The address serves a page of ours, without script: a notice, and
+  the artifact in a sandboxed `<iframe>` from `…/page`. Its `frame-src` is what stops the
+  artifact navigating to another site with what a visitor typed, as the app's does.
+  `…/page` opened by itself redirects to the frame.
+- **Not included.** Comments, and shared data: `window.ctxlayer.data` answers
+  `unavailable`.
+- **Not indexed.** `X-Robots-Tag: noindex` on every response. Search engines that
+  ignore it, and copies people made, are out of reach.
+- **Rate limit.** 300 requests a minute per address, through the `PUBLIC_PAGE_LIMITER`
+  binding. A visit takes two.
+- **Audit.** `artifact.public_link_create`, `_update` and `_remove`.
+
+Stored in `artifact_public_links` (migration `0056`), and not as a third `visibility`:
+changing that `CHECK` means rebuilding a table that seven others reference.
+
+What remains: a page can imitate a sign-in form below the notice, a link that is clicked
+can carry data to another site, and a page that is reported for abuse can harm the
+reputation of the domain.
 
 ## Interfaces
 
@@ -443,6 +477,8 @@ the upload fails.
 |---|---|
 | `ARTIFACT_PUBLIC_URL` | New `[vars]` entry and `env.ts` field |
 | Route | Additional `custom_domain` route, rendered like the MCP host |
+| `ARTIFACT_PUBLIC_LINKS` | Optional `[vars]` entry: `on` allows public links |
+| `PUBLIC_PAGE_LIMITER` | Rate limit binding for public pages |
 | `run_worker_first` | Add `/_artifact/*` |
 | `scripts/deploy.mjs` | Replace `frame-src` per deployment |
 | Local dev | `https://127.0.0.1:8787`. The mkcert certificate already covers it, and it is a different host from `localhost` |

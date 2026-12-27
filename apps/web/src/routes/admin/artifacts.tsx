@@ -1,11 +1,16 @@
 import { useState } from 'react'
-import { Alert, Button, Group, Modal, Stack, Text } from '@mantine/core'
+import { Alert, Anchor, Button, Group, Modal, Stack, Text } from '@mantine/core'
 import type { AdminArtifact } from '@ctxlayer/shared'
 import { SortTh } from '../../components/admin-bits'
 import { ListPageShell } from '../../components/list-page-shell'
 import { ListSearch, ListToolbar, NoMatches } from '../../components/list-toolbar'
 import { PersonSearch, type Person } from '../../components/person-search'
-import { adminDeleteArtifact, adminFetchArtifacts, adminTransferArtifact } from '../../lib/api'
+import {
+  adminDeleteArtifact,
+  adminFetchArtifacts,
+  adminRemovePublicLink,
+  adminTransferArtifact
+} from '../../lib/api'
 import { useDialogs } from '../../lib/dialogs'
 import { personLabel } from '../../lib/person'
 import { relativeTime } from '../../lib/time'
@@ -19,7 +24,7 @@ const ownerOf = (a: AdminArtifact) => (a.owner ? personLabel(a.owner) : 'No owne
 
 /**
  * Admin · Artifacts: every page by title and owner, to hand one over or delete it.
- * It opens none: a page that is not shared with an admin is private to them too.
+ * Public links are shown, and can be removed. It opens no page itself: a page that is not shared with an admin is private to them too.
  */
 export function AdminArtifacts() {
   const dialogs = useDialogs()
@@ -27,7 +32,12 @@ export function AdminArtifacts() {
   const { data: items, error, reload } = useLoad(adminFetchArtifacts, [], { explain })
   const { busy, error: failed, run } = useBusyAction({ explain })
 
-  const search = useListSearch(items, (a) => [a.title, ownerOf(a), a.owner?.email])
+  const search = useListSearch(items, (a) => [
+    a.title,
+    ownerOf(a),
+    a.owner?.email,
+    a.publicLink && 'public'
+  ])
   const sort = useTableSort(
     search.filtered,
     {
@@ -53,6 +63,20 @@ export function AdminArtifacts() {
     }, 'Delete')
   }
 
+  async function unpublish(a: AdminArtifact) {
+    const ok = await dialogs.confirm({
+      title: `Remove the public link of "${a.title}"?`,
+      message: 'The public address stops working for good. Access inside the organization stays.',
+      confirmLabel: 'Remove link',
+      danger: true
+    })
+    if (!ok) return
+    await run(async () => {
+      await adminRemovePublicLink(a.id)
+      await reload()
+    }, 'Remove')
+  }
+
   return (
     <>
       <ListPageShell
@@ -71,8 +95,8 @@ export function AdminArtifacts() {
         }
         description={
           <Text fz="sm" c="dimmed" mb="md">
-            Hand a page over or delete it, for example when its owner has left. You can open only the
-            pages that are yours or shared with you.
+            Hand a page over or delete it, for example when its owner has left. You can open only
+            the pages that are yours or shared with you.
           </Text>
         }
         error={error ?? failed}
@@ -95,13 +119,38 @@ export function AdminArtifacts() {
             <tbody>
               {shown.map((a) => (
                 <tr key={a.id}>
-                  <td style={{ fontWeight: 500 }}>{a.title}</td>
+                  <td style={{ fontWeight: 500 }}>
+                    {a.title}
+                    {a.publicLink && (
+                      <Anchor
+                        href={a.publicLink.url}
+                        target="_blank"
+                        rel="noreferrer"
+                        fz="xs"
+                        ml="xs"
+                        aria-label={`Public page of ${a.title}`}
+                      >
+                        Public
+                      </Anchor>
+                    )}
+                  </td>
                   <td className="text-muted" title={a.owner?.email || undefined}>
                     {ownerOf(a)}
                   </td>
                   <td className="text-muted">{relativeTime(a.updatedAt)}</td>
                   <td>
                     <Group gap="xs" justify="flex-end" wrap="nowrap">
+                      {a.publicLink && (
+                        <Button
+                          size="compact-xs"
+                          variant="default"
+                          disabled={busy}
+                          aria-label={`Remove public link of ${a.title}`}
+                          onClick={() => void unpublish(a)}
+                        >
+                          Remove public link…
+                        </Button>
+                      )}
                       <Button
                         size="compact-xs"
                         variant="default"
@@ -167,6 +216,7 @@ function TransferModal({
             <Text fz="sm">
               Make {to.name || to.email} the owner? They can then open, share and delete it.
               {artifact.owner ? ` ${ownerOf(artifact)} keeps edit access.` : ''}
+              {artifact.publicLink ? ' The public link stops working.' : ''}
             </Text>
             <Group justify="flex-end" gap="xs">
               <Button size="xs" variant="default" onClick={() => setTo(null)}>

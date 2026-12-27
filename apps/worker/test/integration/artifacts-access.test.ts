@@ -451,7 +451,8 @@ describe('the admin list', () => {
         id,
         title: expect.any(String),
         updatedAt: expect.any(Number),
-        owner: { id: 'ac-alice', email: 'alice@ac.test', name: 'Alice' }
+        owner: { id: 'ac-alice', email: 'alice@ac.test', name: 'Alice' },
+        publicLink: null
       }
     ])
   })

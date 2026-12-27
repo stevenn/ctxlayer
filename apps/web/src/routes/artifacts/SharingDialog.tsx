@@ -29,6 +29,7 @@ import { useBusyAction } from '../../lib/use-busy'
 import { useLoad } from '../../lib/use-load'
 import { explain } from './helpers'
 import { CloseIcon } from './icons'
+import { PublicLinkSection } from './PublicLinkSection'
 
 const LEVELS: { value: ArtifactGrantLevel; label: string }[] = [
   { value: 'view', label: 'Can view' },
@@ -69,7 +70,7 @@ export function SharingDialog({
     (grants ?? []).filter((g) => g.kind === kind).map((g) => g.id)
   const freeTeams = (teams ?? []).filter((t) => !has('team').includes(t.id))
 
-  const change = (label: string, action: () => Promise<void>) =>
+  const change = (label: string, action: () => Promise<unknown>) =>
     run(async () => {
       await action()
       await Promise.all([reload(), onChanged()])
@@ -172,6 +173,13 @@ export function SharingDialog({
           remove people, share with teams or delete the page.
         </Text>
 
+        {artifact.publicAccess && (
+          <>
+            <Divider />
+            <PublicLinkSection artifact={artifact} busy={busy} change={change} />
+          </>
+        )}
+
         {(usesData || artifact.data?.any || artifact.data?.open) && (
           <>
             <Divider />
@@ -226,6 +234,7 @@ export function SharingDialog({
             <Text fz="sm">
               Make {newOwner.name || newOwner.email} the owner?{' '}
               {owner ? `${personLabel(owner)} keeps edit access. ` : ''}
+              {artifact.isPublic ? 'The public link stops working. ' : ''}
               Only the new owner or an admin can reverse this.
             </Text>
             <Group justify="flex-end" gap="xs">

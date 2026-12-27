@@ -70,6 +70,9 @@ const configText = readFileSync(
 const artifactOverride = process.env.ARTIFACT_PUBLIC_URL ?? fileVars.ARTIFACT_PUBLIC_URL
 const artifactUrl = (!configPath && artifactOverride) || artifactUrlFromToml(configText)
 
+// Public links to artifacts for the BASE deploy ('on' or off), same injection.
+const artifactPublicLinks = process.env.ARTIFACT_PUBLIC_LINKS ?? fileVars.ARTIFACT_PUBLIC_LINKS
+
 if (!publicBaseUrl || /YOUR-WORKER|example\.workers\.dev/.test(publicBaseUrl)) {
   console.error(
     '\n[deploy] PUBLIC_BASE_URL is not set.\n' +
@@ -96,6 +99,7 @@ if (!configPath && accessPolicy) vars.push(['ACCESS_POLICY', accessPolicy])
 if (!configPath && skillPublishPolicy) vars.push(['SKILL_PUBLISH_POLICY', skillPublishPolicy])
 if (!configPath && emailFrom) vars.push(['EMAIL_FROM', emailFrom])
 if (!configPath && artifactUrl) vars.push(['ARTIFACT_PUBLIC_URL', artifactUrl])
+if (!configPath && artifactPublicLinks) vars.push(['ARTIFACT_PUBLIC_LINKS', artifactPublicLinks])
 const varArgs = vars.flatMap(([k, v]) => ['--var', `${k}:${v}`])
 const configArgs = configPath ? ['-c', configPath] : []
 const wranglerArgs = preview

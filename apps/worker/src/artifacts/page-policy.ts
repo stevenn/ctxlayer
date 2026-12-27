@@ -28,7 +28,39 @@ const SCRIPT_CDNS = [
   'https://code.jquery.com'
 ].join(' ')
 
-export function artifactPageHeaders(publicBaseUrl: string): Record<string, string> {
+export const artifactPageHeaders = (publicBaseUrl: string) =>
+  pageHeaders(frameAncestors(publicBaseUrl))
+
+/** The same page in our own frame for visitors (public-route.ts), on this host. */
+export const publicPageHeaders = (artifactHost: string) => ({
+  ...pageHeaders(artifactHost),
+  ...NOT_INDEXED
+})
+
+/** That frame. It has no script, and `frame-src` keeps the page inside it. */
+export const publicFrameHeaders = (artifactHost: string): Record<string, string> => ({
+  'content-security-policy': [
+    `default-src 'none'`,
+    `style-src 'unsafe-inline'`,
+    `frame-src ${artifactHost}`,
+    `form-action 'none'`,
+    `base-uri 'none'`,
+    `frame-ancestors 'none'`
+  ].join('; '),
+  ...COMMON_HEADERS,
+  ...NOT_INDEXED
+})
+
+const NOT_INDEXED = { 'x-robots-tag': 'noindex, nofollow, noarchive' }
+
+const COMMON_HEADERS = {
+  'content-type': 'text/html; charset=utf-8',
+  'x-content-type-options': 'nosniff',
+  'referrer-policy': 'no-referrer',
+  'cache-control': 'private, no-store'
+}
+
+function pageHeaders(ancestors: string): Record<string, string> {
   const csp = [
     `sandbox ${ARTIFACT_SANDBOX}`,
     `default-src 'none'`,
@@ -41,15 +73,9 @@ export function artifactPageHeaders(publicBaseUrl: string): Record<string, strin
     `connect-src 'none'`,
     `form-action 'none'`,
     `base-uri 'none'`,
-    `frame-ancestors ${frameAncestors(publicBaseUrl)}`
+    `frame-ancestors ${ancestors}`
   ].join('; ')
-  return {
-    'content-security-policy': csp,
-    'content-type': 'text/html; charset=utf-8',
-    'x-content-type-options': 'nosniff',
-    'referrer-policy': 'no-referrer',
-    'cache-control': 'private, no-store'
-  }
+  return { 'content-security-policy': csp, ...COMMON_HEADERS }
 }
 
 /** The app origin; in local dev any localhost port, since Vite serves the SPA. */
@@ -93,14 +119,16 @@ const LIMITS = {
 }
 
 // The bundler wraps functions in its own `__name` helper, which a page lacks.
-const PAGE_SCRIPT = `\n<script>{const __name=(f)=>f;(${pageScript.toString()})(${JSON.stringify(LIMITS)})}</script>`
+const scriptTag = (standalone: boolean) =>
+  `\n<script>{const __name=(f)=>f;(${pageScript.toString()})(${JSON.stringify({ ...LIMITS, standalone })})}</script>`
 
 /**
  * The page with ctxlayer's own script (page-script.js) at the end, where the parser
  * puts it in `body`. Only what is served has it: the stored file stays as published.
+ * `standalone`: outside the viewer, where the page is told at once that it has no data.
  */
-export function withPageScript(document: Uint8Array): Uint8Array {
-  const script = new TextEncoder().encode(PAGE_SCRIPT)
+export function withPageScript(document: Uint8Array, { standalone = false } = {}): Uint8Array {
+  const script = new TextEncoder().encode(scriptTag(standalone))
   const out = new Uint8Array(document.byteLength + script.byteLength)
   out.set(document)
   out.set(script, document.byteLength)

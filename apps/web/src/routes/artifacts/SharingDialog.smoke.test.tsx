@@ -11,6 +11,8 @@ const api = vi.hoisted(() => ({
   fetchTeams: vi.fn(),
   patchArtifact: vi.fn(),
   removeArtifactGrant: vi.fn(),
+  removeArtifactPublicLink: vi.fn(),
+  setArtifactPublicLink: vi.fn(),
   fetchPeople: vi.fn(),
   setArtifactGrant: vi.fn(),
   transferArtifact: vi.fn()
@@ -121,4 +123,34 @@ it('offers the data settings only for a page that has data, and asks before clea
   expect(api.clearArtifactData).not.toHaveBeenCalled()
   fireEvent.click(screen.getByRole('button', { name: 'Clear' }))
   await waitFor(() => expect(api.clearArtifactData).toHaveBeenCalledWith('a1'))
+})
+
+it('offers a public link only where the deployment has them, and asks first', async () => {
+  expect(screen.queryByText(/public link/i)).toBeNull()
+  cleanup()
+  show({ ...artifact, title: 'T', currentRevId: 'r2', publicAccess: { link: null } })
+  fireEvent.click(screen.getByRole('button', { name: 'Create public link…' }))
+  expect(api.setArtifactPublicLink).not.toHaveBeenCalled()
+  fireEvent.click(screen.getByRole('button', { name: 'Make public' }))
+  // The version on screen, not whatever is newest on the server.
+  await waitFor(() => expect(api.setArtifactPublicLink).toHaveBeenCalledWith('a1', 'r2'))
+})
+
+it('says when the public page is behind, and removes the link only when confirmed', async () => {
+  const link = { url: 'https://pages.test/p', title: 'T', revisionId: 'r2', revisionCreatedAt: 1 }
+  const shared = { ...artifact, title: 'T', currentRevId: 'r2', isPublic: true }
+  cleanup()
+  show({ ...shared, publicAccess: { link } })
+  screen.getByText(link.url)
+  const update = 'Make current version public'
+  expect(screen.queryByRole('button', { name: update })).toBeNull()
+  cleanup()
+  show({ ...shared, currentRevId: 'r3', publicAccess: { link } })
+  fireEvent.click(screen.getByRole('button', { name: update }))
+  await waitFor(() => expect(api.setArtifactPublicLink).toHaveBeenCalledWith('a1', 'r3'))
+  await waitFor(() => expect(screen.getByRole('button', { name: update })).toBeEnabled())
+  fireEvent.click(screen.getByRole('button', { name: 'Remove public link…' }))
+  expect(api.removeArtifactPublicLink).not.toHaveBeenCalled()
+  fireEvent.click(screen.getByRole('button', { name: 'Remove link' }))
+  await waitFor(() => expect(api.removeArtifactPublicLink).toHaveBeenCalledWith('a1'))
 })

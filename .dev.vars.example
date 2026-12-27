@@ -37,6 +37,8 @@ GITHUB_CLIENT_SECRET=
 # Artifact hosting, locally. 127.0.0.1 is a different host from localhost and the
 # mkcert certificate covers both. Unset = the Artifacts pages stay hidden.
 # ARTIFACT_PUBLIC_URL=https://127.0.0.1:8787
+# Lets owners make public links to their artifacts. Unset = off.
+# ARTIFACT_PUBLIC_LINKS=on
 
 # Comma-separated emails auto-promoted to admin on first sign-in. Set this to
 # your own email so the admin pages are reachable in local dev.

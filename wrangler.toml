@@ -104,6 +104,13 @@ index_name = "ctxlayer-docs-lexical"
 [[send_email]]
 name = "EMAIL"
 
+# Visits to public artifact pages, per address: used only when ARTIFACT_PUBLIC_LINKS
+# is "on". The namespace id only has to differ from other rate limits on the account.
+[[ratelimits]]
+name = "PUBLIC_PAGE_LIMITER"
+namespace_id = "5601"
+simple = { limit = 300, period = 60 }
+
 [ai]
 binding = "AI"
 # Workers AI runs on Cloudflare's infrastructure; there is no local
@@ -221,6 +228,10 @@ GATEWAY_ALIAS = ""
 # differ from PUBLIC_BASE_URL, because the pages run untrusted script.
 # Empty ⇒ the feature is off.
 ARTIFACT_PUBLIC_URL = ""
+# "on" ⇒ the owner of an artifact can give it a public link, open to anyone on the
+# internet without signing in (docs/plan/P-artifacts.md, "Public links").
+# Empty ⇒ off, and links that were made before stop working.
+ARTIFACT_PUBLIC_LINKS = ""
 # Email about unread notifications: the sender, e.g.
 # "notifications@notify.example.com". Its domain has to be set up in Cloudflare
 # Email Service first (README, Optional features). Empty ⇒ no email.

@@ -45,6 +45,7 @@ import { skillsRoute } from './api/skills'
 import { skillPublishingRoute } from './api/skill-publishing'
 import { artifactsRoute } from './api/artifacts'
 import { notificationsRoute } from './api/notifications'
+import { artifactPublicRoute } from './artifacts/public-route'
 import { artifactUploadRoute } from './artifacts/upload-route'
 import { artifactViewRoute } from './artifacts/view-route'
 import { skillAttachmentsRoute } from './api/skill-attachments'
@@ -100,6 +101,7 @@ app.route('/api/doc-attachments', docAttachmentsRoute)
 app.route('/api/artifacts', artifactsRoute)
 app.route('/_artifact', artifactViewRoute)
 app.route('/_artifact', artifactUploadRoute)
+app.route('/_artifact', artifactPublicRoute)
 app.route('/api/notifications', notificationsRoute)
 // Admin REST. All inner routes gate on requireAdmin so non-admins
 // hitting these endpoints get 403, not 401.

@@ -135,7 +135,7 @@ architecture & data-model reference, **[`CLAUDE.md`](CLAUDE.md)** /
 An agent that builds a report, a dashboard or a prototype as an HTML page can
 publish it to ctxlayer. The page gets a permanent address (`/a/<id>`) that any
 colleague who is signed in can open, without a claude.ai account. It stays
-inside the org: there are no public links.
+inside the org, unless the deployment allows public links.
 
 <p align="center">
   <img src="docs/screenshots/artifact.png" alt="A published artifact with its comments panel open" width="760"><br>
@@ -149,6 +149,9 @@ inside the org: there are no public links.
   with teams, or with the whole org. Each grant has a level (`view`,
   `comment`, `edit`), and ownership can be transferred. An agent never gets
   more than its user's own level.
+- **Public link** — off by default. Where it is on, a page's owner can put one
+  version of it on the internet for anyone with the link. A new version is not
+  public until the owner says so, and agents cannot make or change the link.
 - **Comment** — threads on the page, or attached to a passage of its text.
   Mentioning a colleague tells them, in the app and by email. Agents read and
   answer comments with `list_artifact_comments` and `comment_on_artifact`.
@@ -553,6 +556,13 @@ feature is off.
    `frame-src` header; a bare `wrangler deploy` does not, and pages then stay blank.
 3. Behind Cloudflare Access: leave this hostname out of the Access application. A
    page is opened with a signed URL that is valid for 60 seconds.
+
+**Public links.** Set `ARTIFACT_PUBLIC_LINKS=on` to let the owner of a page give it a
+link that anyone can open without signing in. It is off by default: decide first whether
+people may publish on the internet from your domain. Visitors see a fixed version, under
+a notice that a user made it. Admins see and remove public links under
+**Admin · Artifacts**. Taking the setting away stops all of them. A visitor's browser
+contacts Google Fonts and the script CDNs if the page uses them.
 
 To tell agents when and how to publish, import
 [`skills/publish-artifact/SKILL.md`](skills/publish-artifact/SKILL.md) as an org

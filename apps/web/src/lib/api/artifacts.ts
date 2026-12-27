@@ -2,10 +2,12 @@ import {
   AdminArtifact,
   ArtifactDetail,
   ArtifactGrant,
+  ArtifactPublicLink,
   ArtifactRevisionSummary,
   ArtifactSummary,
   ArtifactViewUrl,
   SetArtifactGrantRequest,
+  SetArtifactPublicLinkRequest,
   TransferArtifactRequest,
   UpdateArtifactRequest,
   type ArtifactGrantLevel
@@ -75,6 +77,18 @@ export function transferArtifact(id: string, userId: string): Promise<void> {
   })
 }
 
+/** Make the public link, or have it show this version. */
+export function setArtifactPublicLink(id: string, revisionId: string): Promise<ArtifactPublicLink> {
+  return request(path(id, '/public-link'), (b) => ArtifactPublicLink.parse(b), {
+    method: 'PUT',
+    body: JSON.stringify(SetArtifactPublicLinkRequest.parse({ revisionId }))
+  })
+}
+
+export function removeArtifactPublicLink(id: string): Promise<void> {
+  return request(path(id, '/public-link'), () => undefined, { method: 'DELETE' })
+}
+
 /** A signed URL for the iframe, valid for about a minute. Load it at once. */
 export function fetchArtifactViewUrl(
   id: string,
@@ -101,8 +115,7 @@ export function revertArtifact(id: string, revisionId: string): Promise<{ revisi
 
 // ----- admin: any page, by title and owner ----------------------------------
 
-const adminPath = (id: string, rest = '') =>
-  `/api/admin/artifacts/${encodeURIComponent(id)}${rest}`
+const adminPath = (id: string, rest = '') => `/api/admin/artifacts/${encodeURIComponent(id)}${rest}`
 
 export function adminFetchArtifacts(signal?: AbortSignal): Promise<AdminArtifact[]> {
   return request('/api/admin/artifacts', (b) => AdminList.parse(b), { signal })
@@ -114,6 +127,10 @@ export function adminTransferArtifact(id: string, userId: string): Promise<void>
     method: 'POST',
     body: JSON.stringify(TransferArtifactRequest.parse({ userId }))
   })
+}
+
+export function adminRemovePublicLink(id: string): Promise<void> {
+  return request(adminPath(id, '/public-link'), () => undefined, { method: 'DELETE' })
 }
 
 export function adminDeleteArtifact(id: string): Promise<void> {
