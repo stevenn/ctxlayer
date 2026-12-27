@@ -6,7 +6,8 @@
  * dependency-free by design.
  *
  * Handles at block level: paragraphs, ATX headings (#…######), bullet
- * lists (`-` / `*`), numbered lists (`1.`), fenced code blocks
+ * lists (`-` / `*`), numbered lists (`1.`), either nested in the other,
+ * fenced code blocks
  * (```...```), GFM pipe tables (`|`-fenced header + `---` separator).
  * Inline within a block: backtick-code, **bold**, *italic*,
  * _italic_, [text](url).
@@ -18,8 +19,8 @@
  * `styles.{bold,italic,code}` and a `link` leaf — and avoid constructs it
  * can't emit.
  *
- * Out of scope: blockquotes, images, HTML, nested lists, setext
- * headings, hard breaks, escapes (incl. `\|` inside table cells). The
+ * Out of scope: blockquotes, images, HTML, setext headings,
+ * code blocks and paragraphs inside a list item, hard breaks, escapes (incl. `\|` inside table cells). The
  * author can polish in the SPA editor.
  */
 
@@ -56,6 +57,7 @@ interface Block {
   type: string
   props?: Record<string, unknown>
   content: Inline[] | TableContent
+  children?: Block[]
 }
 
 export function markdownToBlocks(md: string): Block[] {
@@ -120,29 +122,11 @@ export function markdownToBlocks(md: string): Block[] {
       continue
     }
 
-    // Bullet list (consume contiguous lines starting with - or *)
-    if (/^[-*]\s+/.test(line)) {
-      while (i < lines.length && /^[-*]\s+/.test(lines[i] ?? '')) {
-        const item = (lines[i] ?? '').replace(/^[-*]\s+/, '')
-        out.push({
-          type: 'bulletListItem',
-          content: parseInline(item)
-        })
-        i++
-      }
-      continue
-    }
-
-    // Numbered list
-    if (/^\d+\.\s+/.test(line)) {
-      while (i < lines.length && /^\d+\.\s+/.test(lines[i] ?? '')) {
-        const item = (lines[i] ?? '').replace(/^\d+\.\s+/, '')
-        out.push({
-          type: 'numberedListItem',
-          content: parseInline(item)
-        })
-        i++
-      }
+    // Bullet or numbered list, with the lists nested in it
+    if (listItem(line)) {
+      const list = parseList(lines, i)
+      out.push(...list.blocks)
+      i = list.next
       continue
     }
 
@@ -154,8 +138,7 @@ export function markdownToBlocks(md: string): Block[] {
       if (
         l.trim() === '' ||
         /^#{1,6}\s+/.test(l) ||
-        /^[-*]\s+/.test(l) ||
-        /^\d+\.\s+/.test(l) ||
+        listItem(l) ||
         /^```/.test(l) ||
         isTableStart(lines, i)
       ) {
@@ -171,6 +154,66 @@ export function markdownToBlocks(md: string): Block[] {
   }
   return out
 }
+
+// ----- list parser ------------------------------------------------------
+
+interface ListItem {
+  indent: number
+  type: 'bulletListItem' | 'numberedListItem'
+  text: string
+}
+
+function listItem(line: string): ListItem | null {
+  const m = line.match(/^(\s*)([-*]|\d+\.)\s+(.*)$/)
+  if (!m) return null
+  return {
+    indent: m[1]!.replace(/\t/g, '    ').length,
+    type: /\d/.test(m[2]!) ? 'numberedListItem' : 'bulletListItem',
+    text: m[3]!
+  }
+}
+
+/**
+ * The list that starts at `start`. An item indented by two or more spaces from
+ * another is nested in it, as a child block. Two also under a number, where
+ * CommonMark asks for three: renderBlocksToMarkdown writes two, and agents save
+ * what they were served.
+ */
+function parseList(lines: string[], start: number): { blocks: Block[]; next: number } {
+  const blocks: Block[] = []
+  // The item being read and those it is nested in, outermost first.
+  const open: Array<{ indent: number; block: Block }> = []
+  let i = start
+  while (i < lines.length) {
+    const line = lines[i] ?? ''
+    const item = listItem(line)
+    if (item) {
+      while (open.length > 0 && item.indent < open.at(-1)!.indent + 2) open.pop()
+      let text = item.text
+      i++
+      // The rest of an item that is wrapped over several lines.
+      while (i < lines.length && isWrappedText(lines[i] ?? '')) {
+        text += ` ${(lines[i] ?? '').trim()}`
+        i++
+      }
+      const block: Block = { type: item.type, content: parseInline(text) }
+      const parent = open.at(-1)?.block
+      if (parent) parent.children = [...(parent.children ?? []), block]
+      else blocks.push(block)
+      open.push({ indent: item.indent, block })
+      continue
+    }
+    // Blank lines may separate the items of one list.
+    let next = i
+    while (next < lines.length && (lines[next] ?? '').trim() === '') next++
+    if (next === i || !listItem(lines[next] ?? '')) break
+    i = next
+  }
+  return { blocks, next: i }
+}
+
+const isWrappedText = (line: string) =>
+  /^\s+\S/.test(line) && !listItem(line) && !/^\s*(```|\|)/.test(line)
 
 // ----- table parser -----------------------------------------------------
 

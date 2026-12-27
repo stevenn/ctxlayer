@@ -73,3 +73,43 @@ describe('markdownToBlocks — pipe tables', () => {
     expect(blocks.map((b) => b.type)).toEqual(['table', 'paragraph'])
   })
 })
+
+describe('markdownToBlocks — nested lists', () => {
+  const render = (md: string) => renderBlocksToMarkdown(markdownToBlocks(md))
+
+  it('nests bullets in a numbered step, and keeps counting after it', () => {
+    const md = ['1. Sort it:', '   - `one`', '   - two', '2. Ask.', '3. Tell.'].join('\n')
+    const blocks = markdownToBlocks(md)
+    expect(blocks.map((b) => b.type)).toEqual(Array(3).fill('numberedListItem'))
+    expect(blocks[0]!.children?.map((b) => b.type)).toEqual(Array(2).fill('bulletListItem'))
+    expect(render(md)).toBe('1. Sort it:\n  - `one`\n  - two\n\n2. Ask.\n\n3. Tell.')
+  })
+
+  it('reads back what it was rendered to, however deep', () => {
+    const once = render('- a\n  1. b\n     - c\n     - d\n  2. e\n- f')
+    expect(once).toBe('- a\n  1. b\n    - c\n    - d\n  2. e\n\n- f')
+    expect(render(once)).toBe(once)
+  })
+
+  it('nests across blank lines and tabs', () => {
+    const expected = '- a\n  - b\n  - c\n\n- d'
+    expect(render('- a\n\n  - b\n\n  - c\n\n- d')).toBe(expected)
+    expect(render('- a\n\t- b\n\t- c\n- d')).toBe(expected)
+  })
+
+  it('takes a one-space difference as the same level', () => {
+    expect(markdownToBlocks('- a\n - b\n- c')).toHaveLength(3)
+  })
+
+  it('keeps a wrapped item together', () => {
+    expect(render('- a long\n  item\n  - nested\n    too\n- b')).toBe(
+      '- a long item\n  - nested too\n\n- b'
+    )
+  })
+
+  it('ends the list at other text', () => {
+    const md = '- a\n  - b\n\nText.\n\n1. c'
+    expect(render(md)).toBe(md)
+    expect(render('Intro:\n- a\n  - b')).toBe('Intro:\n\n- a\n  - b')
+  })
+})
