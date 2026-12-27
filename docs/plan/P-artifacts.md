@@ -268,23 +268,29 @@ It is on the artifact host because the app host may be behind an access gateway.
 - **When it ends.** The owner or an admin removes it, the artifact is deleted or handed
   over, the owner's account is suspended or deleted, or the setting is turned off. A
   removed address never returns. After a suspension or the setting, it does.
-- **Our own frame.** The address serves a page of ours, without script: a notice, and
-  the artifact in a sandboxed `<iframe>` from `…/page`. Its `frame-src` is what stops the
+- **Our own frame.** The address serves an empty page of ours, without script, that
+  the artifact fills in a sandboxed `<iframe>` from `…/page`. Visitors see only the
+  artifact. Its `frame-src` is what stops the
   artifact navigating to another site with what a visitor typed, as the app's does.
   `…/page` opened by itself redirects to the frame.
+- **Home screen.** A visitor can add the page to the home screen of a phone. It then
+  opens full screen, under its pinned title and a plain icon that is the same for every
+  page: `home-screen.ts`. There is no service worker, on purpose: a copy for offline use
+  would still open after the link was removed.
 - **Not included.** Comments, and shared data: `window.ctxlayer.data` answers
   `unavailable`.
 - **Not indexed.** `X-Robots-Tag: noindex` on every response. Search engines that
   ignore it, and copies people made, are out of reach.
 - **Rate limit.** 300 requests a minute per address, through the `PUBLIC_PAGE_LIMITER`
-  binding. A visit takes two.
+  binding. A visit takes three: the frame, the page and the manifest.
 - **Audit.** `artifact.public_link_create`, `_update` and `_remove`.
 
 Stored in `artifact_public_links` (migration `0056`), and not as a third `visibility`:
 changing that `CHECK` means rebuilding a table that seven others reference.
 
-What remains: a page can imitate a sign-in form below the notice, a link that is clicked
-can carry data to another site, and a page that is reported for abuse can harm the
+What remains: a page can imitate a sign-in form, and nothing tells visitors that a user
+made it (from the home screen they do not see the address either); a link that is clicked
+can carry data to another site; and a page that is reported for abuse can harm the
 reputation of the domain.
 
 ## Interfaces

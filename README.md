@@ -559,10 +559,11 @@ feature is off.
 
 **Public links.** Set `ARTIFACT_PUBLIC_LINKS=on` to let the owner of a page give it a
 link that anyone can open without signing in. It is off by default: decide first whether
-people may publish on the internet from your domain. Visitors see a fixed version, under
-a notice that a user made it. Admins see and remove public links under
-**Admin · Artifacts**. Taking the setting away stops all of them. A visitor's browser
-contacts Google Fonts and the script CDNs if the page uses them.
+people may publish on the internet from your domain. Visitors see a fixed version,
+and nothing that says who made it or that it is hosted by ctxlayer. They can add it to
+the home screen of a phone, where it opens full screen. Admins see and remove public
+links under **Admin · Artifacts**. Taking the setting away stops all of them. A visitor's
+browser contacts Google Fonts and the script CDNs if the page uses them.
 
 To tell agents when and how to publish, import
 [`skills/publish-artifact/SKILL.md`](skills/publish-artifact/SKILL.md) as an org

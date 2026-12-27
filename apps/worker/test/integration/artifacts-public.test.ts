@@ -109,7 +109,8 @@ describe('a public page', () => {
     expect(csp).not.toContain('script-src')
     expect(outer.headers.get('x-robots-tag')).toContain('noindex')
     const frame = await outer.text()
-    expect(frame).toContain('made by a user')
+    // Visitors see the page and nothing of ours.
+    expect(frame).not.toMatch(/ctxlayer|<header/i)
     expect(frame).toContain('Plan &lt;b&gt;')
     expect(frame).not.toContain('<b>')
     // Nothing about the organization's side of it.
@@ -150,6 +151,30 @@ describe('a public page', () => {
     expect(moved).toMatchObject({ url: link.url, revisionId: v2, title: 'Secret name' })
     expect(await text()).toContain('<p>second')
     expect(await audited(id)).toEqual(['create', 'update'])
+  })
+
+  it('can be put on a home screen under its own name', async () => {
+    const { url } = await makePublic(await create())
+    const path = new URL(url).pathname
+    const frame = await (await visit(url)).text()
+    expect(frame).toContain('name="apple-mobile-web-app-capable" content="yes"')
+    expect(frame).toContain('name="apple-mobile-web-app-title" content="Plan &lt;b&gt;"')
+    expect(frame).toContain(`rel="manifest" href="${path}/manifest.webmanifest"`)
+
+    const res = await visit(`${url}/manifest.webmanifest`)
+    expect(res.headers.get('content-type')).toBe('application/manifest+json')
+    const manifest = (await res.json()) as { icons: { src: string }[] }
+    expect(manifest).toMatchObject({ name: 'Plan <b>', start_url: path, display: 'standalone' })
+    expect(JSON.stringify(manifest)).not.toMatch(/ctxlayer|alice/i)
+
+    const icon = await visit(`${ART}${manifest.icons[0]?.src}`)
+    expect(icon.headers.get('content-type')).toBe('image/png')
+    expect([...new Uint8Array(await icon.arrayBuffer()).slice(1, 4)]).toEqual([80, 78, 71])
+    expect((await visit(`${ART}${manifest.icons[0]?.src}`, off)).status).toBe(404)
+
+    await on.DB.prepare('DELETE FROM artifact_public_links').run()
+    expect((await visit(`${url}/manifest.webmanifest`)).status).toBe(404)
+    expect(await (await visit(url)).text()).not.toContain('manifest')
   })
 
   it('is limited per address', async () => {

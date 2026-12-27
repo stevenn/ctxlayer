@@ -42,6 +42,8 @@ export const publicFrameHeaders = (artifactHost: string): Record<string, string>
   'content-security-policy': [
     `default-src 'none'`,
     `style-src 'unsafe-inline'`,
+    `img-src 'self'`,
+    `manifest-src 'self'`,
     `frame-src ${artifactHost}`,
     `form-action 'none'`,
     `base-uri 'none'`,
@@ -51,7 +53,7 @@ export const publicFrameHeaders = (artifactHost: string): Record<string, string>
   ...NOT_INDEXED
 })
 
-const NOT_INDEXED = { 'x-robots-tag': 'noindex, nofollow, noarchive' }
+export const NOT_INDEXED = { 'x-robots-tag': 'noindex, nofollow, noarchive' }
 
 const COMMON_HEADERS = {
   'content-type': 'text/html; charset=utf-8',
