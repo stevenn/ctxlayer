@@ -18,6 +18,7 @@ One self-contained HTML file, up to 10 MB.
 - Only this file is published. Images, CSS, scripts and data in a project folder do not go with it, so put them in the file. See "Embed local files" below.
 - Scripts may load from cdnjs.cloudflare.com, cdn.jsdelivr.net, unpkg.com, cdn.tailwindcss.com and code.jquery.com. Styles and fonts may also come from Google Fonts.
 - Every other request is blocked, `fetch` included. `localStorage`, cookies and claude.ai's own storage do not work. To keep what people fill in, see "Shared data" below; keep other state in memory.
+- Give links to phone numbers, email and other apps (`tel:`, `sms:`, `mailto:`) `target="_blank"`, as links to websites. Without it, tapping them does nothing on an iPhone.
 - Leave out passwords, keys and personal data the audience should not see.
 
 ## Build for a phone

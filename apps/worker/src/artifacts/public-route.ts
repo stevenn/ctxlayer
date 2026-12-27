@@ -61,7 +61,7 @@ artifactPublicRoute.get('/public/:id', gate, limited, async (c) => {
     c,
     200,
     page.title,
-    `<iframe src="${publicPagePath(c.req.param('id'))}/page" title="${escapeHtml(page.title)}"
+    `${TOP_EDGE}<iframe src="${publicPagePath(c.req.param('id'))}/page" title="${escapeHtml(page.title)}"
        sandbox="${ARTIFACT_SANDBOX}" referrerpolicy="no-referrer"></iframe>`,
     homeScreenTags(publicPagePath(c.req.param('id')), page.title)
   )
@@ -100,13 +100,21 @@ const gone = (c: Context<Bindings>) => message(c, 404, 'This page is not availab
 const message = (c: Context<Bindings>, status: 404 | 429, text: string) =>
   frame(c, status, 'Page', `<p class="message">${text}</p>`)
 
+// From the home screen, iOS blurs the top of the page unless it finds something fixed
+// there, full width and over 10px high. It then fills the strip behind the clock with
+// that background colour. Clipped to text it does not have, this one paints nothing.
+const TOP_EDGE = '<div class="top-edge" aria-hidden="true"></div>'
+
 const STYLE = `
   html,body{height:100%;margin:0}
   body{font:15px/22px system-ui,sans-serif;color:#1a1d24;background:#fff}
   iframe{display:block;width:100%;height:100%;border:0;background:#fff}
+  .top-edge{position:fixed;top:0;left:0;right:0;height:12px;z-index:1;pointer-events:none;
+    background-color:#fff;-webkit-background-clip:text;background-clip:text}
   .message{padding:32px 16px;margin:0}
   @media (prefers-color-scheme:dark){
     body{color:#ecebe6;background:#16181d}
+    .top-edge{background-color:#16181d}
   }`
 
 function frame(

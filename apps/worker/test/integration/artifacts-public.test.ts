@@ -159,6 +159,8 @@ describe('a public page', () => {
     const frame = await (await visit(url)).text()
     expect(frame).toContain('name="apple-mobile-web-app-capable" content="yes"')
     expect(frame).toContain('name="apple-mobile-web-app-title" content="Plan &lt;b&gt;"')
+    // Without this fixed strip iOS blurs the top of the page.
+    expect(frame).toContain('<div class="top-edge"')
     expect(frame).toContain(`rel="manifest" href="${path}/manifest.webmanifest"`)
 
     const res = await visit(`${url}/manifest.webmanifest`)
