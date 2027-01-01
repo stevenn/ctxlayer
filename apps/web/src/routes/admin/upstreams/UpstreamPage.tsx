@@ -236,6 +236,7 @@ export function UpstreamPage() {
         {
           value: 'tools',
           label: `Tools (${row.toolsCount})`,
+          wide: true,
           content: (
             <ToolsTab
               row={row}

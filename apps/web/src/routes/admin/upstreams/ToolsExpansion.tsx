@@ -1,9 +1,28 @@
 import { useState } from 'react'
-import { Alert, Badge, Button, Group, Stack, Text, Tooltip } from '@mantine/core'
+import {
+  Alert,
+  Badge,
+  Button,
+  CopyButton,
+  Group,
+  Spoiler,
+  Stack,
+  Text,
+  Tooltip,
+  UnstyledButton
+} from '@mantine/core'
 import { mangleToolName } from '@ctxlayer/shared'
+import { ListSearch, ListToolbar, NoMatches } from '../../../components/list-toolbar'
+import { useListSearch } from '../../../lib/use-list-search'
 import { relativeTime } from '../../../lib/time'
 import type { ToolsState } from './helpers'
 import { UpstreamSkillAttachModal } from './AttachModal'
+
+/** Descriptions run to whole pages: show four 18px lines, the rest on request. */
+const DESCRIPTION_FOLD = 72
+
+/** From this many tools on, the table gets a search. */
+const SEARCH_FROM = 8
 
 /**
  * Body of the expanded tools row. Three states:
@@ -32,6 +51,12 @@ export function ToolsExpansion({
 }) {
   const [attachOpen, setAttachOpen] = useState<{ toolName: string } | null>(null)
 
+  const search = useListSearch(state?.kind === 'ready' ? state.tools : null, (t) => [
+    t.toolName,
+    mangleToolName(slug, t.toolName),
+    t.description
+  ])
+
   if (!state || state.kind === 'loading') {
     return (
       <Text c="dimmed" fz="xs">
@@ -46,6 +71,7 @@ export function ToolsExpansion({
       </Alert>
     )
   }
+  const shown = search.filtered ?? state.tools
   return (
     <>
       {/* Whole-upstream attachments (tool_name='') */}
@@ -92,33 +118,56 @@ export function ToolsExpansion({
         )}
       </Group>
 
+      {state.tools.length >= SEARCH_FROM && (
+        <ListToolbar shown={shown.length} total={state.tools.length} noun="tool">
+          <ListSearch
+            label="Search tools"
+            placeholder="Search by name or description…"
+            value={search.query}
+            onChange={search.setQuery}
+          />
+        </ListToolbar>
+      )}
+
       {state.tools.length === 0 ? (
         <Text c="dimmed" fz="xs">
           No tools cached yet. Open the upstream and click <strong>Refresh tools</strong> on its Tools tab to
           populate.
         </Text>
+      ) : shown.length === 0 ? (
+        <NoMatches onClear={() => search.setQuery('')} />
       ) : (
         <table className="data-table" style={{ marginTop: 0 }}>
           <thead>
             <tr>
-              <th style={{ width: '20%' }}>Agent-visible name</th>
-              <th style={{ width: '16%' }}>Upstream tool</th>
-              <th>Description</th>
-              <th style={{ width: '24%' }}>Attached / schema</th>
-              <th style={{ width: 80 }}></th>
+              <th style={{ width: '23%', minWidth: 180 }}>Tool</th>
+              <th style={{ minWidth: 280 }}>Description</th>
+              <th style={{ width: '15%' }}>Attached / schema</th>
+              {canAttach && <th style={{ width: 90 }} aria-label="Actions" />}
             </tr>
           </thead>
           <tbody>
-            {state.tools.map((t) => (
+            {shown.map((t) => (
               <tr key={t.toolName}>
-                <td>
-                  <code style={{ fontSize: 11 }}>{mangleToolName(slug, t.toolName)}</code>
+                <td style={{ overflowWrap: 'anywhere' }}>
+                  <code style={{ fontSize: 12, fontWeight: 500 }}>{t.toolName}</code>
+                  <AgentName name={mangleToolName(slug, t.toolName)} />
                 </td>
                 <td className="text-muted">
-                  <code style={{ fontSize: 11 }}>{t.toolName}</code>
-                </td>
-                <td className="text-muted" style={{ fontSize: 12 }}>
-                  {t.description ?? <span style={{ opacity: 0.5 }}>—</span>}
+                  {t.description ? (
+                    <Spoiler
+                      maxHeight={DESCRIPTION_FOLD}
+                      showLabel="Show more"
+                      hideLabel="Show less"
+                      styles={{ control: { fontSize: 12 } }}
+                    >
+                      <div style={{ fontSize: 12, lineHeight: '18px', whiteSpace: 'pre-line', overflowWrap: 'anywhere' }}>
+                        {t.description.trim()}
+                      </div>
+                    </Spoiler>
+                  ) : (
+                    <span style={{ opacity: 0.5 }}>—</span>
+                  )}
                 </td>
                 <td>
                   <Stack gap={2}>
@@ -164,17 +213,17 @@ export function ToolsExpansion({
                     ) : null}
                   </Stack>
                 </td>
-                <td>
-                  {canAttach && (
+                {canAttach && (
+                  <td>
                     <Button
-                      size="xs"
+                      size="compact-xs"
                       variant="subtle"
                       onClick={() => setAttachOpen({ toolName: t.toolName })}
                     >
                       Attach
                     </Button>
-                  )}
-                </td>
+                  </td>
+                )}
               </tr>
             ))}
           </tbody>
@@ -194,5 +243,24 @@ export function ToolsExpansion({
         />
       )}
     </>
+  )
+}
+
+/** The name the model sees, under the tool's own name; click to copy. */
+function AgentName({ name }: { name: string }) {
+  return (
+    <CopyButton value={name}>
+      {({ copied, copy }) => (
+        <Tooltip label={copied ? 'Copied!' : 'Name agents see — click to copy'} withArrow>
+          <UnstyledButton
+            onClick={copy}
+            aria-label={`Copy agent-visible name ${name}`}
+            style={{ display: 'block', marginTop: 2 }}
+          >
+            <code style={{ fontSize: 11, color: 'var(--text-dim)' }}>{name}</code>
+          </UnstyledButton>
+        </Tooltip>
+      )}
+    </CopyButton>
   )
 }

@@ -50,6 +50,7 @@ vi.mock('../../../lib/api', () => ({
   fetchAdminUpstreamToolAccess: vi.fn().mockResolvedValue({ rules: [] })
 }))
 
+import { fetchAdminUpstreamTools } from '../../../lib/api'
 import { UpstreamPage } from './UpstreamPage'
 
 function open(search = '') {
@@ -106,5 +107,29 @@ describe('UpstreamPage (render smoke)', () => {
     })
     expect(screen.getByText(/signs every user out/)).toBeInTheDocument()
     expect(screen.getByText('Unsaved changes')).toBeInTheDocument()
+  })
+
+  it('finds a tool by its own or its agent-visible name', async () => {
+    const tool = (toolName: string) => ({
+      toolName,
+      description: `What ${toolName} does.`,
+      inputSchema: {},
+      cachedAt: 1_700_000_000,
+      attachedSkills: [],
+      attachedDocs: []
+    })
+    vi.mocked(fetchAdminUpstreamTools).mockResolvedValueOnce({
+      upstreamId: 'u1',
+      slug: 'up-github',
+      tools: ['a', 'b', 'c', 'd', 'e', 'f', 'g', 'get_me'].map(tool),
+      attachedSkills: [],
+      attachedDocs: []
+    })
+    open('?tab=tools')
+    const search = await screen.findByLabelText('Search tools')
+    fireEvent.change(search, { target: { value: 'up-github__get_me' } })
+    expect(screen.getByText('get_me')).toBeVisible()
+    expect(screen.getByText('up-github__get_me')).toBeVisible()
+    expect(screen.queryByText('What a does.')).toBeNull()
   })
 })

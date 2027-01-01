@@ -7,6 +7,8 @@ export interface DetailTab {
   value: string
   label: string
   content: ReactNode
+  /** Use the full page width: for a tab that is a table, not a form. */
+  wide?: boolean
 }
 
 /**
@@ -87,7 +89,7 @@ export function DetailPage({
         )}
         {tabs.map((t) => (
           <Tabs.Panel key={t.value} value={t.value}>
-            <Stack gap="lg" maw={760}>
+            <Stack gap="lg" maw={t.wide ? undefined : 760}>
               {t.content}
             </Stack>
           </Tabs.Panel>

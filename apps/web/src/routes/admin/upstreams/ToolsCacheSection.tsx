@@ -1,6 +1,6 @@
-import { Alert, Button, Group, Stack, Text } from '@mantine/core'
+import { Button, Group, Text } from '@mantine/core'
+import { Link } from 'react-router-dom'
 import type { AdminUpstreamRow } from '@ctxlayer/shared'
-import { Section } from './helpers'
 
 export function ToolsCacheSection({
   row,
@@ -16,39 +16,22 @@ export function ToolsCacheSection({
     row.authStrategy === 'user_bearer' || row.authStrategy === 'user_oauth'
 
   return (
-    <Section title="Tool catalogue cache">
-      <Stack gap={6}>
-        <Group gap="md">
-          <div>
-            <Text fz="xs" c="dimmed">
-              Cached tools
-            </Text>
-            <Text fw={600} fz="lg">
-              {row.toolsCount}
-            </Text>
-          </div>
-          <div>
-            <Text fz="xs" c="dimmed">
-              Last refreshed
-            </Text>
-            <Text fz="sm">{cachedAt}</Text>
-          </div>
-        </Group>
+    <Group justify="space-between" align="center" gap="md">
+      <div style={{ flex: '1 1 320px', minWidth: 0 }}>
+        <Text fz="sm">
+          {row.toolsCount} cached {row.toolsCount === 1 ? 'tool' : 'tools'} · last refreshed {cachedAt}
+        </Text>
         {needsAdminConnection && (
-          <Alert color="gray" variant="light" radius="sm">
-            <Text fz="xs">
-              Refresh uses <strong>your own</strong> connection. If you haven't{' '}
-              {row.authStrategy === 'user_oauth' ? 'completed the OAuth flow' : 'pasted a token'}{' '}
-              for this upstream on <code>/upstreams</code> yet, do that first.
-            </Text>
-          </Alert>
+          <Text fz="xs" c="dimmed">
+            Refresh uses <strong>your own</strong> connection. If you haven't{' '}
+            {row.authStrategy === 'user_oauth' ? 'completed the OAuth flow' : 'pasted a token'} for
+            this upstream on <Link to="/app/upstreams">My connections</Link> yet, do that first.
+          </Text>
         )}
-        <Group justify="flex-end">
-          <Button size="xs" variant="default" onClick={onRefresh} disabled={busy}>
-            Refresh now
-          </Button>
-        </Group>
-      </Stack>
-    </Section>
+      </div>
+      <Button size="xs" variant="default" onClick={onRefresh} disabled={busy}>
+        Refresh now
+      </Button>
+    </Group>
   )
 }
